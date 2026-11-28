@@ -145,7 +145,8 @@ class DashboardActivity : AppCompatActivity() {
 
     // Tab containers
     private lateinit var sectionWard: FrameLayout
-    private lateinit var sectionAssess: ScrollView
+    private lateinit var sectionAssess: LinearLayout
+    private lateinit var scrollAssess: ScrollView
     private lateinit var sectionAlerts: LinearLayout
     private lateinit var sectionProfile: ScrollView
 
@@ -438,6 +439,7 @@ class DashboardActivity : AppCompatActivity() {
 
         sectionWard = findViewById(R.id.section_ward)
         sectionAssess = findViewById(R.id.section_assess)
+        scrollAssess = findViewById(R.id.scroll_assess)
         sectionAlerts = findViewById(R.id.section_alerts)
         sectionProfile = findViewById(R.id.section_profile)
 
@@ -541,7 +543,7 @@ class DashboardActivity : AppCompatActivity() {
                 }
                 R.id.nav_assess -> {
                     tvToolbarTitle.text = "Assess"
-                    sectionAssess.post { sectionAssess.scrollTo(0, 0) }
+                    scrollAssess.post { scrollAssess.scrollTo(0, 0) }
                 }
                 R.id.nav_alerts -> {
                     tvToolbarTitle.text = "Alerts"
@@ -571,6 +573,10 @@ class DashboardActivity : AppCompatActivity() {
         }
 
         cardSelectPatient.setOnClickListener { showPatientPickerDialog() }
+        tileIrTemp.setOnClickListener { etIrTemp.requestFocus() }
+        tileCtrlTemp.setOnClickListener { etCtrlTemp.requestFocus() }
+        tileSpo2.setOnClickListener { etSpo2.requestFocus() }
+        tileDoppler.setOnClickListener { etDoppler.requestFocus() }
 
         findViewById<MaterialButton>(R.id.btn_open_camera).setOnClickListener { launchFlapCamera() }
         findViewById<MaterialButton>(R.id.btn_pick_gallery).setOnClickListener { suppressNextAppLock = true; flapGalleryLauncher.launch("image/*") }
@@ -877,8 +883,8 @@ class DashboardActivity : AppCompatActivity() {
     }
 
     private fun updateWardFilterChipStyles() {
-        val activeBg = ContextCompat.getColor(this, R.color.fg_primary)
-        val activeFg = ContextCompat.getColor(this, R.color.white)
+        val activeBg = ContextCompat.getColor(this, R.color.fg_ink_active)
+        val activeFg = ContextCompat.getColor(this, R.color.fg_ink_on_active)
         val idleBg = ContextCompat.getColor(this, R.color.fg_surface)
         val idleFg = ContextCompat.getColor(this, R.color.fg_text_secondary)
         val pairs = listOf(
@@ -991,21 +997,32 @@ class DashboardActivity : AppCompatActivity() {
     private fun buildExamRow(container: LinearLayout, key: String, options: List<ExamOption>) {
         container.removeAllViews()
         val views = mutableListOf<Pair<TextView, ExamOption>>()
+        val elev = resources.displayMetrics.density * 1.5f
         fun renderRow() {
             val chosen = examSelection[key]
-            val colPrimary = ContextCompat.getColor(this, R.color.fg_primary)
             val colDanger = ContextCompat.getColor(this, R.color.fg_danger)
-            val colWhite = ContextCompat.getColor(this, R.color.white)
-            val colIdleText = ContextCompat.getColor(this, R.color.fg_text_secondary)
+            val colDangerBg = ContextCompat.getColor(this, R.color.fg_danger_bg)
+            val colActiveText = ContextCompat.getColor(this, R.color.fg_text_primary)
+            val colIdleText = ContextCompat.getColor(this, R.color.fg_text_muted)
             for ((tv, opt) in views) {
                 val active = (chosen == opt.backendValue)
                 if (active) {
-                    tv.setBackgroundResource(R.drawable.bg_segment_pill)
-                    tv.backgroundTintList = ColorStateList.valueOf(if (opt.abnormal) colDanger else colPrimary)
-                    tv.setTextColor(colWhite)
+                    if (opt.abnormal) {
+                        tv.setBackgroundResource(R.drawable.bg_segment_pill)
+                        tv.backgroundTintList = ColorStateList.valueOf(colDangerBg)
+                        tv.setTextColor(colDanger)
+                        tv.elevation = 0f
+                    } else {
+                        tv.setBackgroundResource(R.drawable.bg_segment_active)
+                        tv.backgroundTintList = null
+                        tv.setTextColor(colActiveText)
+                        tv.elevation = elev
+                    }
                     tv.setTypeface(null, Typeface.BOLD)
                 } else {
                     tv.background = null
+                    tv.backgroundTintList = null
+                    tv.elevation = 0f
                     tv.setTextColor(colIdleText)
                     tv.setTypeface(null, Typeface.NORMAL)
                 }
@@ -1135,16 +1152,26 @@ class DashboardActivity : AppCompatActivity() {
         tabAlertsActive.text = if (activeList.isNotEmpty()) "Needs Action (${activeList.size})" else "Needs Action"
         tabAlertsHistory.text = if (reviewedRaw.isNotEmpty()) "History (${reviewedRaw.size})" else "History"
 
-        val activeBg = ContextCompat.getColor(this, R.color.fg_primary)
-        val activeFg = ContextCompat.getColor(this, R.color.white)
-        val idleBg = android.graphics.Color.TRANSPARENT
-        val idleFg = ContextCompat.getColor(this, R.color.fg_text_secondary)
-
+        val activeFg = ContextCompat.getColor(this, R.color.fg_text_primary)
+        val idleFg = ContextCompat.getColor(this, R.color.fg_text_muted)
+        val elev = resources.displayMetrics.density * 1.5f
         val showingActive = (alertTabMode == "ACTIVE")
-        tabAlertsActive.backgroundTintList = ColorStateList.valueOf(if (showingActive) activeBg else idleBg)
-        tabAlertsActive.setTextColor(if (showingActive) activeFg else idleFg)
-        tabAlertsHistory.backgroundTintList = ColorStateList.valueOf(if (!showingActive) activeBg else idleBg)
-        tabAlertsHistory.setTextColor(if (!showingActive) activeFg else idleFg)
+
+        if (showingActive) {
+            tabAlertsActive.setBackgroundResource(R.drawable.bg_segment_active)
+            tabAlertsActive.elevation = elev
+            tabAlertsActive.setTextColor(activeFg)
+            tabAlertsHistory.background = null
+            tabAlertsHistory.elevation = 0f
+            tabAlertsHistory.setTextColor(idleFg)
+        } else {
+            tabAlertsHistory.setBackgroundResource(R.drawable.bg_segment_active)
+            tabAlertsHistory.elevation = elev
+            tabAlertsHistory.setTextColor(activeFg)
+            tabAlertsActive.background = null
+            tabAlertsActive.elevation = 0f
+            tabAlertsActive.setTextColor(idleFg)
+        }
 
         val displayList = if (showingActive) activeList else groupedHistory
         tvAlertsSummary.text = if (showingActive) {
@@ -1565,6 +1592,7 @@ class DashboardActivity : AppCompatActivity() {
                 if (res.ok) {
                     clearExamSelections()
                     showPredictionCard(res.json.getJSONObject("reading"))
+                    scrollAssess.post { scrollAssess.fullScroll(View.FOCUS_DOWN) }
                     fetchPatients()
                     fetchAlerts(silent = false)
                 } else if (res.statusCode == 0) {
@@ -1597,7 +1625,7 @@ class DashboardActivity : AppCompatActivity() {
                         bottomNav.selectedItemId = R.id.nav_assess
                     }
                     showPredictionCard(res.json.getJSONObject("reading"))
-                    sectionAssess.post { sectionAssess.fullScroll(View.FOCUS_DOWN) }
+                    scrollAssess.post { scrollAssess.fullScroll(View.FOCUS_DOWN) }
                     fetchPatients()
                     fetchAlerts(silent = false)
                 } else {

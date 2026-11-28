@@ -99,9 +99,6 @@ class PatientChartActivity : AppCompatActivity() {
         if (schedLabel.isNotBlank()) {
             tvSched.visibility = View.VISIBLE
             tvSched.text = schedLabel
-            tvSched.backgroundTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(this, if (schedOverdue) R.color.fg_danger_bg else R.color.fg_accent_soft)
-            )
             tvSched.setTextColor(
                 ContextCompat.getColor(this, if (schedOverdue) R.color.fg_danger else R.color.fg_accent)
             )
@@ -155,11 +152,7 @@ class PatientChartActivity : AppCompatActivity() {
             .trim()
             .ifBlank { "No sensor assessments logged yet for this patient." }
         findViewById<TextView>(R.id.tv_detail_summary).text = cleanGuidance
-        val guidanceCard = findViewById<MaterialCardView>(R.id.card_chart_guidance)
-        if (riskTier == "Critical") {
-            guidanceCard.strokeColor = ContextCompat.getColor(this, R.color.fg_danger_border)
-            guidanceCard.strokeWidth = dp(1) + 1
-        }
+        // Borderless calm hierarchy — no pink wireframe box on Critical card
 
         if (bedsideExam.isNotBlank()) {
             findViewById<MaterialCardView>(R.id.card_chart_exam).visibility = View.VISIBLE
@@ -228,18 +221,16 @@ class PatientChartActivity : AppCompatActivity() {
     }
 
     private fun applyTrendAndConfidence(trend: String, conf: String, ood: Boolean) {
-        tvTrendBadge.text = trend
+        tvTrendBadge.text = "· $trend"
         val isWorsening = trend.contains("Deteriorat", true) || trend.contains("Compromise", true)
         val isImproving = trend.contains("Improv", true)
-        val (tBg, tFg) = when {
-            isWorsening -> R.color.fg_danger_bg to R.color.fg_danger
-            isImproving -> R.color.fg_success_bg to R.color.fg_success
-            else -> R.color.fg_primary_soft to R.color.fg_primary_text
+        val tFg = when {
+            isWorsening -> R.color.fg_danger
+            isImproving -> R.color.fg_success
+            else -> R.color.fg_primary_text
         }
-        tvTrendBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, tBg))
         tvTrendBadge.setTextColor(ContextCompat.getColor(this, tFg))
-
-        tvConfBadge.text = "Rel: ${conf.substringBefore(" —")}"
+        tvConfBadge.text = "· Rel: ${conf.substringBefore(" —")}"
         tvOodWarning.visibility = if (ood) View.VISIBLE else View.GONE
     }
 
@@ -251,10 +242,9 @@ class PatientChartActivity : AppCompatActivity() {
             TrendChartView.MetricMode.DOPPLER -> "Alert < 12 cm/s"
             TrendChartView.MetricMode.RISK -> "Critical ≥ 70%"
         }
-        val activeBg = ContextCompat.getColor(this, R.color.fg_primary)
-        val activeFg = ContextCompat.getColor(this, R.color.white)
-        val idleBg = ContextCompat.getColor(this, R.color.fg_surface_soft)
-        val idleFg = ContextCompat.getColor(this, R.color.fg_text_secondary)
+        val activeFg = ContextCompat.getColor(this, R.color.fg_text_primary)
+        val idleFg = ContextCompat.getColor(this, R.color.fg_text_muted)
+        val elev = resources.displayMetrics.density * 1.5f
 
         val tabs = listOf(
             tabSpo2 to TrendChartView.MetricMode.SPO2,
@@ -264,8 +254,15 @@ class PatientChartActivity : AppCompatActivity() {
         )
         for ((tv, m) in tabs) {
             val active = (m == mode)
-            tv.backgroundTintList = ColorStateList.valueOf(if (active) activeBg else idleBg)
-            tv.setTextColor(if (active) activeFg else idleFg)
+            if (active) {
+                tv.setBackgroundResource(R.drawable.bg_segment_active)
+                tv.elevation = elev
+                tv.setTextColor(activeFg)
+            } else {
+                tv.background = null
+                tv.elevation = 0f
+                tv.setTextColor(idleFg)
+            }
         }
     }
 

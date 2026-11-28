@@ -152,12 +152,12 @@ class SbarHandoffActivity : AppCompatActivity() {
             val oodFlag = p.optBoolean("ood_flag", false)
             val pid = p.optInt("patient_id", -1)
 
-            cardView.findViewById<TextView>(R.id.tv_sbar_rank).text = (i + 1).toString()
+            cardView.findViewById<TextView>(R.id.tv_sbar_rank).text = String.format(Locale.US, "%02d", i + 1)
             cardView.findViewById<TextView>(R.id.tv_sbar_name).text = p.optString("patient_name")
             cardView.findViewById<TextView>(R.id.tv_sbar_mrn).text = p.optString("mrn")
 
             val tvTier = cardView.findViewById<TextView>(R.id.tv_sbar_tier)
-            tvTier.text = if (tier == "Low") "Healthy" else tier
+            tvTier.text = if (tier == "Low") "● Healthy" else "● $tier"
             val (tBg, tFg) = when (tier) {
                 "Critical" -> ContextCompat.getColor(this, R.color.fg_danger_bg) to colDanger
                 "High" -> ContextCompat.getColor(this, R.color.fg_warning_bg) to colWarning
@@ -168,18 +168,10 @@ class SbarHandoffActivity : AppCompatActivity() {
             tvTier.backgroundTintList = ColorStateList.valueOf(tBg)
             tvTier.setTextColor(tFg)
 
-            if (tier == "Critical") {
-                card.strokeColor = ContextCompat.getColor(this, R.color.fg_danger_border)
-                card.strokeWidth = (1.5f * density).toInt()
-            }
-
             val tvSched = cardView.findViewById<TextView>(R.id.tv_sbar_sched)
             if (schedLbl.isNotBlank()) {
                 tvSched.visibility = View.VISIBLE
-                tvSched.text = schedLbl
-                tvSched.backgroundTintList = ColorStateList.valueOf(
-                    ContextCompat.getColor(this, if (overdue) R.color.fg_danger_bg else R.color.fg_accent_soft)
-                )
+                tvSched.text = "· $schedLbl"
                 tvSched.setTextColor(
                     ContextCompat.getColor(this, if (overdue) R.color.fg_danger else R.color.fg_accent)
                 )
@@ -252,8 +244,7 @@ class SbarHandoffActivity : AppCompatActivity() {
                 else -> ContextCompat.getColor(this, R.color.fg_success_bg) to ContextCompat.getColor(this, R.color.fg_success)
             }
             boxR.backgroundTintList = ColorStateList.valueOf(rBg)
-            badgeR.backgroundTintList = ColorStateList.valueOf(rFg)
-            badgeR.setTextColor(ContextCompat.getColor(this, R.color.white))
+            badgeR.setTextColor(rFg)
 
             card.setOnClickListener {
                 if (pid > 0) {

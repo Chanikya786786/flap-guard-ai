@@ -1,48 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Primary Surgical Navy & Clinical Teal (Daylight) -->
-    <color name="fg_primary">#0B3D60</color>
-    <color name="fg_primary_dark">#072942</color>
-    <color name="fg_primary_text">#0B3D60</color>
-    <color name="fg_primary_soft">#EBF3FA</color>
+    <!-- Primary Surgical Ink & Clinical Teal (Daylight) -->
+    <color name="fg_primary">#0F3554</color>
+    <color name="fg_primary_dark">#092338</color>
+    <color name="fg_primary_text">#0F3554</color>
+    <color name="fg_primary_soft">#E9F1F8</color>
     <color name="fg_accent">#0D8A7E</color>
-    <color name="fg_accent_soft">#E6F5F3</color>
+    <color name="fg_accent_soft">#E5F4F2</color>
 
-    <!-- Flat Two-Tier Industrial Surfaces -->
-    <color name="fg_bg">#F7F9FB</color>
+    <!-- Active Segmented & Filter Contrast -->
+    <color name="fg_ink_active">#0F172A</color>
+    <color name="fg_ink_on_active">#FFFFFF</color>
+    <color name="fg_track_bg">#E6EBF1</color>
+    <color name="fg_segment_surface">#FFFFFF</color>
+
+    <!-- Borderless Depth Surfaces -->
+    <color name="fg_bg">#F1F4F8</color>
     <color name="fg_surface">#FFFFFF</color>
-    <color name="fg_surface_soft">#F1F5F9</color>
-    <color name="fg_input_bg">#F8FAFC</color>
+    <color name="fg_surface_soft">#EEF2F6</color>
+    <color name="fg_input_bg">#F2F5F9</color>
 
-    <!-- High-Contrast Clinical Typography -->
+    <!-- Crisp Typographic Hierarchy -->
     <color name="fg_text_primary">#0F172A</color>
     <color name="fg_text_secondary">#334155</color>
     <color name="fg_text_muted">#64748B</color>
+    <color name="fg_placeholder">#94A3B8</color>
 
-    <!-- Crisp 1dp Hairlines -->
-    <color name="fg_divider">#E8EEF4</color>
-    <color name="fg_border">#DCE4EE</color>
+    <!-- Hairlines Only (Never Wireframe Boxes) -->
+    <color name="fg_divider">#EDF1F6</color>
+    <color name="fg_border">#E2E8F0</color>
     <color name="fg_border_strong">#CBD5E1</color>
 
-    <!-- Switch Off Visibility (Daylight) -->
-    <color name="fg_switch_track_off">#CBD5E1</color>
+    <!-- Sleek Borderless Switches -->
+    <color name="fg_switch_track_off">#D5DCE5</color>
     <color name="fg_switch_thumb_off">#FFFFFF</color>
 
-    <!-- Strict Physiological Status Semantics -->
-    <color name="fg_danger">#DC2626</color>
-    <color name="fg_danger_bg">#FEF2F2</color>
-    <color name="fg_danger_border">#FECACA</color>
-    <color name="fg_warning">#D97706</color>
-    <color name="fg_warning_bg">#FFFBEB</color>
-    <color name="fg_info">#2563EB</color>
-    <color name="fg_info_bg">#EFF6FF</color>
-    <color name="fg_success">#059669</color>
-    <color name="fg_success_bg">#ECFDF5</color>
+    <!-- Calm Physiological Semantics -->
+    <color name="fg_danger">#C81E2B</color>
+    <color name="fg_danger_bg">#FDECEE</color>
+    <color name="fg_danger_border">#F8C4CA</color>
+    <color name="fg_warning">#B45309</color>
+    <color name="fg_warning_bg">#FEF5E7</color>
+    <color name="fg_info">#1D4ED8</color>
+    <color name="fg_info_bg">#ECF3FE</color>
+    <color name="fg_success">#047857</color>
+    <color name="fg_success_bg">#E7F7F0</color>
 
     <!-- Native-Scale Chart Bands -->
-    <color name="fg_chart_grid">#E2E8F0</color>
-    <color name="fg_chart_safe_band">#12059669</color>
-    <color name="fg_chart_danger_band">#12DC2626</color>
+    <color name="fg_chart_grid">#E8EDF3</color>
+    <color name="fg_chart_safe_band">#10047857</color>
+    <color name="fg_chart_danger_band">#10C81E2B</color>
 
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>

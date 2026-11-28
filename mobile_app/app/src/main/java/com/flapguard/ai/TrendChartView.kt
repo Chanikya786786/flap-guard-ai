@@ -11,6 +11,7 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -46,13 +47,14 @@ class TrendChartView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = sp(10f)
+        textSize = sp(10.5f)
         fontFeatureSettings = "tnum"
+        typeface = ResourcesCompat.getFont(context, R.font.inter_medium)
     }
     private val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = sp(10.5f)
-        isFakeBoldText = true
+        textSize = sp(11f)
         fontFeatureSettings = "tnum"
+        typeface = ResourcesCompat.getFont(context, R.font.inter_semibold)
     }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE

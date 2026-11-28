@@ -32,50 +32,29 @@ class PatientAdapter(
     override fun onBindViewHolder(holder: PatientViewHolder, position: Int) {
         val item = getItem(position)
         val ctx = holder.itemView.context
-        val density = ctx.resources.displayMetrics.density
 
         holder.tvName.text = item.fullName
-        holder.tvMrn.text = String.format(Locale.US, "%s  •  %dy  •  %.1fh post-op", item.mrn, item.age, item.hoursPostOp)
+        holder.tvMrn.text = String.format(Locale.US, "%s  ·  %dy  ·  %.1fh post-op", item.mrn, item.age, item.hoursPostOp)
         holder.tvFlap.text = "${item.flapType} — ${item.surgerySite}"
 
-        val (badgeLabel, badgeBgRes, badgeFgRes, barRes) = when (item.riskTier) {
-            "Critical" -> Quad("Critical", R.color.fg_danger_bg, R.color.fg_danger, R.color.fg_danger)
-            "High" -> Quad("High Risk", R.color.fg_warning_bg, R.color.fg_warning, R.color.fg_warning)
-            "Moderate" -> Quad("Moderate", R.color.fg_info_bg, R.color.fg_info, R.color.fg_info)
-            "Low" -> Quad("Healthy", R.color.fg_success_bg, R.color.fg_success, R.color.fg_success)
-            else -> Quad("New", R.color.fg_surface_soft, R.color.fg_text_muted, R.color.fg_border_strong)
+        val (badgeLabel, badgeBgRes, badgeFgRes) = when (item.riskTier) {
+            "Critical" -> Triple("● Critical", R.color.fg_danger_bg, R.color.fg_danger)
+            "High" -> Triple("● High Risk", R.color.fg_warning_bg, R.color.fg_warning)
+            "Moderate" -> Triple("● Watch", R.color.fg_info_bg, R.color.fg_info)
+            "Low" -> Triple("● Healthy", R.color.fg_success_bg, R.color.fg_success)
+            else -> Triple("New", R.color.fg_surface_soft, R.color.fg_text_muted)
         }
-
-        val badgeBg = ContextCompat.getColor(ctx, badgeBgRes)
-        val badgeFg = ContextCompat.getColor(ctx, badgeFgRes)
-        val barCol = ContextCompat.getColor(ctx, barRes)
 
         holder.tvBadge.text = badgeLabel
-        holder.tvBadge.backgroundTintList = ColorStateList.valueOf(badgeBg)
-        holder.tvBadge.setTextColor(badgeFg)
-        holder.viewStatusBar.backgroundTintList = ColorStateList.valueOf(barCol)
-
-        if (item.riskTier == "Critical") {
-            holder.card.strokeColor = ContextCompat.getColor(ctx, R.color.fg_danger_border)
-            holder.card.strokeWidth = (1.5f * density).toInt()
-        } else {
-            holder.card.strokeColor = ContextCompat.getColor(ctx, R.color.fg_border)
-            holder.card.strokeWidth = (1f * density).toInt()
-        }
+        holder.tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, badgeBgRes))
+        holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, badgeFgRes))
 
         if (item.checkScheduleLabel.isNotBlank()) {
             holder.tvCheckSchedule.visibility = View.VISIBLE
             holder.tvCheckSchedule.text = item.checkScheduleLabel
-            val schedBg = ContextCompat.getColor(
-                ctx,
-                if (item.checkOverdue) R.color.fg_danger_bg else R.color.fg_accent_soft
+            holder.tvCheckSchedule.setTextColor(
+                ContextCompat.getColor(ctx, if (item.checkOverdue) R.color.fg_danger else R.color.fg_accent)
             )
-            val schedFg = ContextCompat.getColor(
-                ctx,
-                if (item.checkOverdue) R.color.fg_danger else R.color.fg_accent
-            )
-            holder.tvCheckSchedule.backgroundTintList = ColorStateList.valueOf(schedBg)
-            holder.tvCheckSchedule.setTextColor(schedFg)
         } else {
             holder.tvCheckSchedule.visibility = View.GONE
         }
@@ -90,7 +69,7 @@ class PatientAdapter(
             holder.tvVitals.visibility = View.GONE
             holder.tvMetricDelta.text = String.format(Locale.US, "%.1f°C", item.tempDeltaC)
             holder.tvMetricSpo2.text = String.format(Locale.US, "%.1f%%", item.spo2Pct)
-            holder.tvMetricDoppler.text = String.format(Locale.US, "%.1f cm/s", item.dopplerCmS)
+            holder.tvMetricDoppler.text = String.format(Locale.US, "%.1f", item.dopplerCmS)
 
             holder.tvMetricDelta.setTextColor(if (item.tempDeltaC >= 1.8) colDanger else colNormal)
             holder.tvMetricSpo2.setTextColor(if (item.spo2Pct < 90.0) colDanger else colNormal)
@@ -105,8 +84,6 @@ class PatientAdapter(
         holder.card.setOnClickListener { onCardClick(item) }
     }
 
-    private data class Quad(val a: String, val b: Int, val c: Int, val d: Int)
-
     companion object {
         private val DIFF = object : DiffUtil.ItemCallback<PatientItem>() {
             override fun areItemsTheSame(oldItem: PatientItem, newItem: PatientItem): Boolean =
@@ -119,7 +96,6 @@ class PatientAdapter(
 
     class PatientViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val card: MaterialCardView = view.findViewById(R.id.card_patient)
-        val viewStatusBar: View = view.findViewById(R.id.view_status_bar)
         val tvName: TextView = view.findViewById(R.id.tv_patient_name)
         val tvMrn: TextView = view.findViewById(R.id.tv_patient_mrn)
         val tvBadge: TextView = view.findViewById(R.id.tv_risk_badge)

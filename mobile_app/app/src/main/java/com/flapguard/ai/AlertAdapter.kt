@@ -60,17 +60,10 @@ class AlertAdapter(
     override fun onBindViewHolder(holder: AlertViewHolder, position: Int) {
         val item = getItem(position)
         val ctx = holder.itemView.context
-        val density = ctx.resources.displayMetrics.density
 
         holder.tvPatient.text = item.patientName
-
         val formattedTime = formatTimestamp(item.createdAtIso)
-        holder.tvTime.visibility = View.VISIBLE
-        holder.tvTime.text = if (formattedTime.isNotBlank()) {
-            "$formattedTime  ·  Open chart"
-        } else {
-            "Open patient chart"
-        }
+        holder.tvTime.text = if (formattedTime.isNotBlank()) "$formattedTime  ·  Tap to open chart" else "Tap to open chart"
 
         val cleanMsg = item.message
             .replace(Regex("""^(URGENT|WARNING|WATCH|MONITOR)\s*\[[^\]]+\]:\s*""", RegexOption.IGNORE_CASE), "")
@@ -82,16 +75,13 @@ class AlertAdapter(
         if (item.acknowledged) {
             val colOk = ContextCompat.getColor(ctx, R.color.fg_success)
             val colOkBg = ContextCompat.getColor(ctx, R.color.fg_success_bg)
-            holder.viewAccent.backgroundTintList = ColorStateList.valueOf(colOk)
-            holder.tvTier.text = if (item.groupedCount > 1) "Reviewed ×${item.groupedCount}" else "Reviewed"
+            holder.tvTier.text = if (item.groupedCount > 1) "✓ Reviewed ×${item.groupedCount}" else "✓ Reviewed"
             holder.tvTier.backgroundTintList = ColorStateList.valueOf(colOkBg)
             holder.tvTier.setTextColor(colOk)
-            holder.card.strokeColor = ContextCompat.getColor(ctx, R.color.fg_border)
-            holder.card.strokeWidth = (1f * density).toInt()
             holder.btnAck.visibility = View.GONE
             holder.tvAckedBy.visibility = View.VISIBLE
             holder.tvAckedBy.text = if (item.groupedCount > 1) {
-                "Reviewed by ${item.acknowledgedBy}  ·  ${item.groupedCount} similar events"
+                "Reviewed by ${item.acknowledgedBy}  ·  ${item.groupedCount} events"
             } else {
                 "Reviewed by ${item.acknowledgedBy}"
             }
@@ -99,18 +89,12 @@ class AlertAdapter(
             val isCrit = item.riskTier == "Critical"
             val accent = ContextCompat.getColor(ctx, if (isCrit) R.color.fg_danger else R.color.fg_warning)
             val bg = ContextCompat.getColor(ctx, if (isCrit) R.color.fg_danger_bg else R.color.fg_warning_bg)
-            holder.viewAccent.backgroundTintList = ColorStateList.valueOf(accent)
-            holder.tvTier.text = item.riskTier
+            holder.tvTier.text = "● ${item.riskTier}"
             holder.tvTier.backgroundTintList = ColorStateList.valueOf(bg)
             holder.tvTier.setTextColor(accent)
-            holder.card.strokeColor = ContextCompat.getColor(
-                ctx,
-                if (isCrit) R.color.fg_danger_border else R.color.fg_border
-            )
-            holder.card.strokeWidth = ((if (isCrit) 1.5f else 1f) * density).toInt()
             holder.btnAck.visibility = View.VISIBLE
-            holder.btnAck.setTextColor(accent)
-            holder.btnAck.backgroundTintList = ColorStateList.valueOf(bg)
+            holder.btnAck.setTextColor(ContextCompat.getColor(ctx, R.color.fg_primary_text))
+            holder.btnAck.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.fg_primary_soft))
             holder.tvAckedBy.visibility = View.GONE
             holder.btnAck.setOnClickListener { onAcknowledge(item) }
         }
@@ -128,7 +112,6 @@ class AlertAdapter(
 
     class AlertViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val card: MaterialCardView = view.findViewById(R.id.card_alert)
-        val viewAccent: View = view.findViewById(R.id.view_alert_accent)
         val tvPatient: TextView = view.findViewById(R.id.tv_alert_patient)
         val tvTime: TextView = view.findViewById(R.id.tv_alert_time)
         val tvTier: TextView = view.findViewById(R.id.tv_alert_tier)

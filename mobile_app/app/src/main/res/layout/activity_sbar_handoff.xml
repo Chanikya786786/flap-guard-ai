@@ -6,17 +6,16 @@
     android:background="@color/fg_bg"
     android:orientation="vertical">
 
-    <!-- Flat Top Bar -->
+    <!-- Seamless Top Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/fg_surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="8dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp">
 
         <ImageButton
             android:id="@+id/btn_sbar_back"
@@ -39,10 +38,11 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:text="Shift Handoff (SBAR)"
+                android:fontFamily="@font/inter_bold"
+                android:letterSpacing="-0.02"
+                android:text="Shift Handoff"
                 android:textColor="@color/fg_text_primary"
-                android:textSize="17sp" />
+                android:textSize="20sp" />
 
             <TextView
                 android:id="@+id/tv_sbar_meta"
@@ -53,13 +53,12 @@
                 android:maxLines="1"
                 android:text="Syncing ward summary..."
                 android:textColor="@color/fg_text_muted"
-                android:textSize="11.5sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <FrameLayout
             android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_circle_white">
+            android:layout_height="36dp">
 
             <ImageButton
                 android:id="@+id/btn_sbar_refresh"
@@ -67,7 +66,7 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Refresh Handoff"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_refresh"
                 app:tint="@color/fg_text_secondary" />
 
@@ -81,11 +80,6 @@
         </FrameLayout>
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/fg_divider" />
-
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -96,25 +90,26 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:paddingStart="16dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="18dp">
 
-            <!-- Compact 4-Metric Ward Strip -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="14dp"
                 app:cardBackgroundColor="@color/fg_surface"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/fg_border"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="18dp"
+                app:cardElevation="1dp"
+                app:strokeWidth="0dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:paddingTop="11dp"
-                    android:paddingBottom="11dp">
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -127,21 +122,21 @@
                             android:id="@+id/tv_sbar_kpi_total"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="@font/inter_bold"
                             android:fontFeatureSettings="tnum"
                             android:text="0"
                             android:textColor="@color/fg_text_primary"
-                            android:textSize="18sp" />
+                            android:textSize="20sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Active"
                             android:textColor="@color/fg_text_muted"
-                            android:textSize="10sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
 
-                    <View android:layout_width="1dp" android:layout_height="26dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+                    <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -154,21 +149,21 @@
                             android:id="@+id/tv_sbar_kpi_crit"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="@font/inter_bold"
                             android:fontFeatureSettings="tnum"
                             android:text="0"
                             android:textColor="@color/fg_danger"
-                            android:textSize="18sp" />
+                            android:textSize="20sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Crit/High"
                             android:textColor="@color/fg_text_muted"
-                            android:textSize="10sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
 
-                    <View android:layout_width="1dp" android:layout_height="26dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+                    <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -181,21 +176,21 @@
                             android:id="@+id/tv_sbar_kpi_overdue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="@font/inter_bold"
                             android:fontFeatureSettings="tnum"
                             android:text="0"
                             android:textColor="@color/fg_warning"
-                            android:textSize="18sp" />
+                            android:textSize="20sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Overdue"
                             android:textColor="@color/fg_text_muted"
-                            android:textSize="10sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
 
-                    <View android:layout_width="1dp" android:layout_height="26dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+                    <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -208,18 +203,18 @@
                             android:id="@+id/tv_sbar_kpi_alerts"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="@font/inter_bold"
                             android:fontFeatureSettings="tnum"
                             android:text="0"
                             android:textColor="@color/fg_primary_text"
-                            android:textSize="18sp" />
+                            android:textSize="20sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Alerts"
                             android:textColor="@color/fg_text_muted"
-                            android:textSize="10sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -232,7 +227,7 @@
                 android:padding="24dp"
                 android:text="Generating priority-sorted handoff cards..."
                 android:textColor="@color/fg_text_muted"
-                android:textSize="12.5sp" />
+                android:textSize="13sp" />
 
             <LinearLayout
                 android:id="@+id/ll_sbar_cards"
@@ -252,45 +247,47 @@
         android:layout_height="wrap_content"
         android:background="@color/fg_surface"
         android:orientation="horizontal"
-        android:paddingStart="14dp"
+        android:paddingStart="16dp"
         android:paddingTop="10dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="12dp">
+        android:paddingEnd="16dp"
+        android:paddingBottom="14dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_sbar_copy"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="10dp"
             android:layout_weight="1"
+            android:fontFamily="@font/inter_semibold"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Copy Text"
             android:textAllCaps="false"
-            android:textColor="@color/fg_primary_text"
+            android:textColor="@color/fg_text_primary"
             android:textSize="13.5sp"
-            app:cornerRadius="10dp"
+            app:backgroundTint="@color/fg_surface_soft"
+            app:cornerRadius="13dp"
             app:icon="@drawable/ic_copy"
             app:iconGravity="textStart"
             app:iconSize="16dp"
-            app:iconTint="@color/fg_primary_text"
-            app:strokeColor="@color/fg_border_strong" />
+            app:iconTint="@color/fg_text_primary" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_sbar_share"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1.2"
+            android:fontFamily="@font/inter_semibold"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Share Handoff"
             android:textAllCaps="false"
             android:textColor="@color/white"
-            android:textSize="13.5sp"
-            android:textStyle="bold"
+            android:textSize="14sp"
             app:backgroundTint="@color/fg_primary"
-            app:cornerRadius="10dp"
+            app:cornerRadius="13dp"
+            app:elevation="0dp"
             app:icon="@drawable/ic_share"
             app:iconGravity="textStart"
             app:iconSize="16dp"

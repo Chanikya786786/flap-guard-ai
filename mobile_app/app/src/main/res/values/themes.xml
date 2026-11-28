@@ -1,5 +1,7 @@
 <resources>
     <style name="Base.Theme.FlapGuardAI" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
         <item name="colorPrimary">@color/fg_primary</item>
         <item name="colorOnPrimary">@color/white</item>
         <item name="colorPrimaryContainer">@color/fg_primary_soft</item>
@@ -15,7 +17,7 @@
         <item name="colorOutline">@color/fg_border</item>
         <item name="materialSwitchStyle">@style/Widget.FlapGuard.Switch</item>
         <item name="android:windowBackground">@color/fg_bg</item>
-        <item name="android:statusBarColor">@color/fg_surface</item>
+        <item name="android:statusBarColor">@color/fg_bg</item>
         <item name="android:navigationBarColor">@color/fg_surface</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
@@ -25,7 +27,7 @@
     <style name="Widget.FlapGuard.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
         <item name="trackTint">@color/switch_track_tint</item>
         <item name="thumbTint">@color/switch_thumb_tint</item>
-        <item name="trackDecorationTint">@color/fg_border_strong</item>
+        <item name="trackDecorationTint">@android:color/transparent</item>
     </style>
 
     <style name="Widget.FlapGuard.BottomNav.Indicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
@@ -36,11 +38,11 @@
         <item name="boxBackgroundColor">@color/fg_input_bg</item>
         <item name="boxStrokeWidth">0dp</item>
         <item name="boxStrokeWidthFocused">1.5dp</item>
-        <item name="boxStrokeColor">@color/fg_primary_text</item>
-        <item name="boxCornerRadiusTopStart">12dp</item>
-        <item name="boxCornerRadiusTopEnd">12dp</item>
-        <item name="boxCornerRadiusBottomStart">12dp</item>
-        <item name="boxCornerRadiusBottomEnd">12dp</item>
+        <item name="boxStrokeColor">@color/fg_primary</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
         <item name="hintTextColor">@color/fg_text_muted</item>
     </style>
 </resources>
