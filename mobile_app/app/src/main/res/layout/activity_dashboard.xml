@@ -7,7 +7,7 @@
     android:background="@color/fg_bg"
     android:orientation="vertical">
 
-    <!-- Clean Editorial Top Header -->
+    <!-- Authentic iOS Large Navigation Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -27,7 +27,7 @@
             android:letterSpacing="-0.03"
             android:text="Ward"
             android:textColor="@color/fg_text_primary"
-            android:textSize="27sp" />
+            android:textSize="29sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_ward_handoff"
@@ -40,17 +40,17 @@
             android:insetBottom="0dp"
             android:minWidth="0dp"
             android:paddingStart="12dp"
-            android:paddingEnd="12dp"
+            android:paddingEnd="13dp"
             android:text="SBAR"
             android:textAllCaps="false"
-            android:textColor="@color/fg_text_primary"
-            android:textSize="12.5sp"
+            android:textColor="@color/fg_primary_text"
+            android:textSize="13sp"
             android:visibility="gone"
-            app:backgroundTint="@color/fg_surface_soft"
+            app:backgroundTint="@color/fg_surface"
             app:cornerRadius="17dp"
             app:icon="@drawable/ic_handoff"
             app:iconSize="14dp"
-            app:iconTint="@color/fg_text_secondary" />
+            app:iconTint="@color/fg_primary_text" />
 
         <ImageButton
             android:id="@+id/btn_ward_add"
@@ -67,23 +67,21 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_ack_all"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="34dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="4dp"
             android:fontFamily="@font/inter_semibold"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:text="Review All"
             android:textAllCaps="false"
-            android:textColor="@color/fg_text_primary"
-            android:textSize="12sp"
-            android:visibility="gone"
-            app:backgroundTint="@color/fg_surface_soft"
-            app:cornerRadius="17dp" />
+            android:textColor="@color/fg_primary_text"
+            android:textSize="13.5sp"
+            android:visibility="gone" />
 
         <FrameLayout
             android:id="@+id/layout_refresh_container"
@@ -99,26 +97,25 @@
                 android:padding="6dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_refresh"
-                app:tint="@color/fg_text_secondary" />
+                app:tint="@color/fg_primary_text" />
 
             <ProgressBar
                 android:id="@+id/progress_sync"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_gravity="center"
-                android:indeterminateTint="@color/fg_text_primary"
+                android:indeterminateTint="@color/fg_primary_text"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Main Tab Frame -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
         <!-- =============================================================== -->
-        <!-- TAB 1: WARD — Full-Bleed Live Telemetry Feed                    -->
+        <!-- TAB 1: WARD — Apple Health Summary Feed                         -->
         <!-- =============================================================== -->
         <FrameLayout
             android:id="@+id/section_ward"
@@ -134,8 +131,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingStart="18dp"
-                    android:paddingEnd="18dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
                     android:paddingBottom="12dp">
 
                     <com.google.android.material.card.MaterialCardView
@@ -156,13 +153,10 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/inter_medium"
-                            android:paddingStart="13dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="13dp"
-                            android:paddingBottom="9dp"
+                            android:padding="11dp"
                             android:text=""
                             android:textColor="@color/fg_warning"
-                            android:textSize="12sp" />
+                            android:textSize="12.5sp" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -184,13 +178,13 @@
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
                             android:paddingStart="13dp"
-                            android:paddingTop="9dp"
+                            android:paddingTop="10dp"
                             android:paddingEnd="11dp"
-                            android:paddingBottom="9dp">
+                            android:paddingBottom="10dp">
 
                             <View
-                                android:layout_width="7dp"
-                                android:layout_height="7dp"
+                                android:layout_width="8dp"
+                                android:layout_height="8dp"
                                 android:layout_marginEnd="9dp"
                                 android:background="@drawable/bg_dot"
                                 android:backgroundTint="@color/fg_danger" />
@@ -204,7 +198,7 @@
                                 android:fontFeatureSettings="tnum"
                                 android:text=""
                                 android:textColor="@color/fg_danger"
-                                android:textSize="12.5sp" />
+                                android:textSize="13sp" />
 
                             <ImageView
                                 android:layout_width="16dp"
@@ -215,7 +209,6 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <!-- Search + Triage Filters -->
                     <LinearLayout
                         android:id="@+id/layout_ward_triage_bar"
                         android:layout_width="match_parent"
@@ -224,12 +217,12 @@
 
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="40dp"
+                            android:layout_height="38dp"
                             android:background="@drawable/bg_search_box"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="8dp">
+                            android:paddingStart="11dp"
+                            android:paddingEnd="6dp">
 
                             <ImageView
                                 android:layout_width="16dp"
@@ -245,13 +238,13 @@
                                 android:layout_marginStart="8dp"
                                 android:layout_weight="1"
                                 android:background="@null"
-                                android:hint="Search name, MRN, or flap"
+                                android:hint="Search"
                                 android:imeOptions="actionSearch"
                                 android:inputType="text"
                                 android:maxLines="1"
                                 android:textColor="@color/fg_text_primary"
                                 android:textColorHint="@color/fg_text_muted"
-                                android:textSize="13.5sp" />
+                                android:textSize="14.5sp" />
 
                             <ImageButton
                                 android:id="@+id/btn_clear_ward_search"
@@ -279,66 +272,61 @@
                                 <TextView
                                     android:id="@+id/chip_filter_all"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="31dp"
+                                    android:layout_height="32dp"
                                     android:layout_marginEnd="7dp"
                                     android:background="@drawable/bg_pill_outline"
-                                    android:fontFamily="@font/inter_medium"
+                                    android:fontFamily="@font/inter_semibold"
                                     android:fontFeatureSettings="tnum"
                                     android:gravity="center"
-                                    android:paddingStart="13dp"
-                                    android:paddingEnd="13dp"
+                                    android:paddingStart="14dp"
+                                    android:paddingEnd="14dp"
                                     android:text="All 0"
-                                    android:textSize="12sp" />
+                                    android:textSize="12.5sp" />
 
                                 <TextView
                                     android:id="@+id/chip_filter_critical"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="31dp"
+                                    android:layout_height="32dp"
                                     android:layout_marginEnd="7dp"
                                     android:background="@drawable/bg_pill_outline"
                                     android:fontFamily="@font/inter_medium"
                                     android:fontFeatureSettings="tnum"
                                     android:gravity="center"
-                                    android:paddingStart="13dp"
-                                    android:paddingEnd="13dp"
+                                    android:paddingStart="14dp"
+                                    android:paddingEnd="14dp"
                                     android:text="Critical 0"
-                                    android:textSize="12sp" />
+                                    android:textSize="12.5sp" />
 
                                 <TextView
                                     android:id="@+id/chip_filter_overdue"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="31dp"
+                                    android:layout_height="32dp"
                                     android:layout_marginEnd="7dp"
                                     android:background="@drawable/bg_pill_outline"
                                     android:fontFamily="@font/inter_medium"
                                     android:fontFeatureSettings="tnum"
                                     android:gravity="center"
-                                    android:paddingStart="13dp"
-                                    android:paddingEnd="13dp"
+                                    android:paddingStart="14dp"
+                                    android:paddingEnd="14dp"
                                     android:text="Overdue 0"
-                                    android:textSize="12sp" />
+                                    android:textSize="12.5sp" />
 
                                 <TextView
                                     android:id="@+id/chip_filter_healthy"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="31dp"
+                                    android:layout_height="32dp"
                                     android:background="@drawable/bg_pill_outline"
                                     android:fontFamily="@font/inter_medium"
                                     android:fontFeatureSettings="tnum"
                                     android:gravity="center"
-                                    android:paddingStart="13dp"
-                                    android:paddingEnd="13dp"
+                                    android:paddingStart="14dp"
+                                    android:paddingEnd="14dp"
                                     android:text="Healthy 0"
-                                    android:textSize="12sp" />
+                                    android:textSize="12.5sp" />
                             </LinearLayout>
                         </HorizontalScrollView>
                     </LinearLayout>
                 </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/fg_divider" />
 
                 <TextView
                     android:id="@+id/tv_ward_filter_empty"
@@ -348,16 +336,18 @@
                     android:padding="32dp"
                     android:text="No patients match the current search or filter."
                     android:textColor="@color/fg_text_muted"
-                    android:textSize="13sp"
+                    android:textSize="13.5sp"
                     android:visibility="gone" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_empty_ward"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
                     android:visibility="gone"
                     app:cardBackgroundColor="@color/fg_surface"
-                    app:cardCornerRadius="0dp"
+                    app:cardCornerRadius="16dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -366,7 +356,7 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="40dp">
+                        android:padding="32dp">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -374,7 +364,7 @@
                             android:fontFamily="@font/inter_semibold"
                             android:text="No Active Ward Patients"
                             android:textColor="@color/fg_text_primary"
-                            android:textSize="16sp" />
+                            android:textSize="16.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -398,7 +388,7 @@
         </FrameLayout>
 
         <!-- =============================================================== -->
-        <!-- TAB 2: ASSESS — Clean Hairline Sections + Sticky Obsidian CTA   -->
+        <!-- TAB 2: ASSESS — Apple Health Horizontal Inset Grouped Form      -->
         <!-- =============================================================== -->
         <LinearLayout
             android:id="@+id/section_assess"
@@ -406,11 +396,6 @@
             android:layout_height="match_parent"
             android:orientation="vertical"
             android:visibility="gone">
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/fg_divider" />
 
             <ScrollView
                 android:id="@+id/scroll_assess"
@@ -425,18 +410,22 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="16dp"
                     android:paddingBottom="20dp">
 
-                    <!-- Slim Full-Bleed Patient Picker Row -->
+                    <!-- Pure White Patient Picker Card -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/card_select_patient"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginBottom="16dp"
                         android:clickable="true"
                         android:focusable="true"
                         android:foreground="?attr/selectableItemBackground"
                         app:cardBackgroundColor="@color/fg_surface"
-                        app:cardCornerRadius="0dp"
+                        app:cardCornerRadius="16dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
@@ -445,21 +434,19 @@
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
-                            android:paddingTop="13dp"
-                            android:paddingEnd="18dp"
-                            android:paddingBottom="13dp">
+                            android:padding="14dp">
 
                             <TextView
                                 android:id="@+id/tv_selected_avatar"
-                                android:layout_width="38dp"
-                                android:layout_height="38dp"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
                                 android:background="@drawable/bg_circle_soft"
+                                android:backgroundTint="@color/fg_primary_soft"
                                 android:fontFamily="@font/inter_semibold"
                                 android:gravity="center"
                                 android:text="PT"
-                                android:textColor="@color/fg_text_primary"
-                                android:textSize="13sp" />
+                                android:textColor="@color/fg_primary_text"
+                                android:textSize="13.5sp" />
 
                             <LinearLayout
                                 android:layout_width="0dp"
@@ -478,7 +465,7 @@
                                     android:maxLines="1"
                                     android:text="No patients yet"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textSize="15.5sp" />
+                                    android:textSize="16sp" />
 
                                 <TextView
                                     android:id="@+id/tv_selected_patient_sub"
@@ -488,604 +475,394 @@
                                     android:fontFeatureSettings="tnum"
                                     android:text="Tap Switch to select a patient"
                                     android:textColor="@color/fg_text_muted"
-                                    android:textSize="11.5sp" />
+                                    android:textSize="12sp" />
                             </LinearLayout>
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:background="@drawable/bg_pill_outline"
                                 android:fontFamily="@font/inter_semibold"
-                                android:paddingStart="11dp"
-                                android:paddingTop="5dp"
-                                android:paddingEnd="11dp"
-                                android:paddingBottom="5dp"
                                 android:text="Switch"
-                                android:textColor="@color/fg_text_primary"
-                                android:textSize="11.5sp" />
+                                android:textColor="@color/fg_primary_text"
+                                android:textSize="13.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/fg_divider" />
-
-                    <!-- Section 1: Bedside Vitals Grid -->
+                    <!-- Section Header: Bedside Vitals + Live ΔT Preview -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="16dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="16dp">
+                        android:layout_marginStart="6dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_marginBottom="7dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter_semibold"
+                            android:letterSpacing="0.05"
+                            android:text="BEDSIDE VITALS"
+                            android:textColor="@color/fg_text_muted"
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:id="@+id/tv_live_delta_preview"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge"
+                            android:backgroundTint="@color/fg_surface"
+                            android:fontFamily="@font/inter_semibold"
+                            android:fontFeatureSettings="tnum"
+                            android:paddingStart="10dp"
+                            android:paddingTop="2.5dp"
+                            android:paddingEnd="10dp"
+                            android:paddingBottom="2.5dp"
+                            android:text="Min. 2 readings"
+                            android:textColor="@color/fg_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <!-- Apple Health Inset Grouped Horizontal Numeric Rows (Zero Cursor Overlap!) -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="16dp"
+                        app:cardBackgroundColor="@color/fg_surface"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginBottom="12dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:orientation="vertical">
 
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:fontFamily="@font/inter_semibold"
-                                android:text="Bedside Vitals"
-                                android:textColor="@color/fg_text_primary"
-                                android:textSize="15sp" />
-
-                            <TextView
-                                android:id="@+id/tv_live_delta_preview"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="@drawable/bg_badge"
-                                android:backgroundTint="@color/fg_surface_soft"
-                                android:fontFamily="@font/inter_medium"
-                                android:fontFeatureSettings="tnum"
-                                android:paddingStart="10dp"
-                                android:paddingTop="3dp"
-                                android:paddingEnd="10dp"
-                                android:paddingBottom="3dp"
-                                android:text="Min. 2 readings"
-                                android:textColor="@color/fg_text_muted"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal">
-
+                            <!-- Row 1: Flap Temp -->
                             <LinearLayout
                                 android:id="@+id/tile_ir_temp"
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="8dp"
-                                android:layout_weight="1"
                                 android:addStatesFromChildren="true"
-                                android:background="@drawable/bg_vital_input"
-                                android:orientation="vertical"
-                                android:paddingStart="13dp"
-                                android:paddingTop="11dp"
-                                android:paddingEnd="13dp"
-                                android:paddingBottom="11dp">
+                                android:background="@drawable/bg_vital_row"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="16dp"
+                                android:paddingTop="12dp"
+                                android:paddingEnd="16dp"
+                                android:paddingBottom="12dp">
 
-                                <TextView
-                                    android:layout_width="wrap_content"
+                                <LinearLayout
+                                    android:layout_width="0dp"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/inter_medium"
-                                    android:text="Flap Temp (°C)"
-                                    android:textColor="@color/fg_text_secondary"
-                                    android:textSize="11.5sp" />
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFamily="@font/inter_medium"
+                                        android:text="Flap Temp"
+                                        android:textColor="@color/fg_text_primary"
+                                        android:textSize="15sp" />
+
+                                    <TextView
+                                        android:id="@+id/tv_hint_ir_temp"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFeatureSettings="tnum"
+                                        android:text="Ref 35.5–37.5°C"
+                                        android:textColor="@color/fg_text_muted"
+                                        android:textSize="11.5sp" />
+                                </LinearLayout>
 
                                 <EditText
                                     android:id="@+id/et_ir_temp"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="38dp"
-                                    android:layout_marginTop="2dp"
+                                    android:layout_width="86dp"
+                                    android:layout_height="36dp"
                                     android:background="@null"
                                     android:fontFamily="@font/inter_semibold"
                                     android:fontFeatureSettings="tnum"
+                                    android:gravity="end|center_vertical"
                                     android:hint="--.-"
                                     android:imeOptions="actionNext"
                                     android:inputType="numberDecimal"
                                     android:maxLines="1"
                                     android:textColor="@color/fg_text_primary"
                                     android:textColorHint="@color/fg_placeholder"
-                                    android:textSize="22sp" />
+                                    android:textSize="20sp" />
 
                                 <TextView
-                                    android:id="@+id/tv_hint_ir_temp"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="38dp"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFeatureSettings="tnum"
-                                    android:text="Ref 35.5–37.5°C"
+                                    android:layout_marginStart="5dp"
+                                    android:text="°C"
                                     android:textColor="@color/fg_text_muted"
-                                    android:textSize="10.5sp" />
+                                    android:textSize="13sp" />
                             </LinearLayout>
 
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="0.75dp"
+                                android:layout_marginStart="16dp"
+                                android:background="@color/fg_divider" />
+
+                            <!-- Row 2: Control Skin -->
                             <LinearLayout
                                 android:id="@+id/tile_ctrl_temp"
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
                                 android:addStatesFromChildren="true"
-                                android:background="@drawable/bg_vital_input"
-                                android:orientation="vertical"
-                                android:paddingStart="13dp"
-                                android:paddingTop="11dp"
-                                android:paddingEnd="13dp"
-                                android:paddingBottom="11dp">
+                                android:background="@drawable/bg_vital_row"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="16dp"
+                                android:paddingTop="12dp"
+                                android:paddingEnd="16dp"
+                                android:paddingBottom="12dp">
 
-                                <TextView
-                                    android:layout_width="wrap_content"
+                                <LinearLayout
+                                    android:layout_width="0dp"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/inter_medium"
-                                    android:text="Control Skin (°C)"
-                                    android:textColor="@color/fg_text_secondary"
-                                    android:textSize="11.5sp" />
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFamily="@font/inter_medium"
+                                        android:text="Control Skin"
+                                        android:textColor="@color/fg_text_primary"
+                                        android:textSize="15sp" />
+
+                                    <TextView
+                                        android:id="@+id/tv_hint_ctrl_temp"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFeatureSettings="tnum"
+                                        android:text="Normal ΔT &lt; 1.5°C"
+                                        android:textColor="@color/fg_text_muted"
+                                        android:textSize="11.5sp" />
+                                </LinearLayout>
 
                                 <EditText
                                     android:id="@+id/et_ctrl_temp"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="38dp"
-                                    android:layout_marginTop="2dp"
+                                    android:layout_width="86dp"
+                                    android:layout_height="36dp"
                                     android:background="@null"
                                     android:fontFamily="@font/inter_semibold"
                                     android:fontFeatureSettings="tnum"
+                                    android:gravity="end|center_vertical"
                                     android:hint="--.-"
                                     android:imeOptions="actionNext"
                                     android:inputType="numberDecimal"
                                     android:maxLines="1"
                                     android:textColor="@color/fg_text_primary"
                                     android:textColorHint="@color/fg_placeholder"
-                                    android:textSize="22sp" />
+                                    android:textSize="20sp" />
 
                                 <TextView
-                                    android:id="@+id/tv_hint_ctrl_temp"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="38dp"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFeatureSettings="tnum"
-                                    android:text="Normal ΔT &lt; 1.5°C"
+                                    android:layout_marginStart="5dp"
+                                    android:text="°C"
                                     android:textColor="@color/fg_text_muted"
-                                    android:textSize="10.5sp" />
+                                    android:textSize="13sp" />
                             </LinearLayout>
-                        </LinearLayout>
 
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:orientation="horizontal">
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="0.75dp"
+                                android:layout_marginStart="16dp"
+                                android:background="@color/fg_divider" />
 
+                            <!-- Row 3: Tissue SpO2 -->
                             <LinearLayout
                                 android:id="@+id/tile_spo2"
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="8dp"
-                                android:layout_weight="1"
                                 android:addStatesFromChildren="true"
-                                android:background="@drawable/bg_vital_input"
-                                android:orientation="vertical"
-                                android:paddingStart="13dp"
-                                android:paddingTop="11dp"
-                                android:paddingEnd="13dp"
-                                android:paddingBottom="11dp">
+                                android:background="@drawable/bg_vital_row"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="16dp"
+                                android:paddingTop="12dp"
+                                android:paddingEnd="16dp"
+                                android:paddingBottom="12dp">
 
-                                <TextView
-                                    android:layout_width="wrap_content"
+                                <LinearLayout
+                                    android:layout_width="0dp"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/inter_medium"
-                                    android:text="Tissue SpO₂ (%)"
-                                    android:textColor="@color/fg_text_secondary"
-                                    android:textSize="11.5sp" />
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFamily="@font/inter_medium"
+                                        android:text="Tissue SpO₂"
+                                        android:textColor="@color/fg_text_primary"
+                                        android:textSize="15sp" />
+
+                                    <TextView
+                                        android:id="@+id/tv_hint_spo2"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFeatureSettings="tnum"
+                                        android:text="Alert &lt; 90%"
+                                        android:textColor="@color/fg_text_muted"
+                                        android:textSize="11.5sp" />
+                                </LinearLayout>
 
                                 <EditText
                                     android:id="@+id/et_spo2"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="38dp"
-                                    android:layout_marginTop="2dp"
+                                    android:layout_width="86dp"
+                                    android:layout_height="36dp"
                                     android:background="@null"
                                     android:fontFamily="@font/inter_semibold"
                                     android:fontFeatureSettings="tnum"
+                                    android:gravity="end|center_vertical"
                                     android:hint="--.-"
                                     android:imeOptions="actionNext"
                                     android:inputType="numberDecimal"
                                     android:maxLines="1"
                                     android:textColor="@color/fg_text_primary"
                                     android:textColorHint="@color/fg_placeholder"
-                                    android:textSize="22sp" />
+                                    android:textSize="20sp" />
 
                                 <TextView
-                                    android:id="@+id/tv_hint_spo2"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="38dp"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFeatureSettings="tnum"
-                                    android:text="Alert &lt; 90%"
+                                    android:layout_marginStart="5dp"
+                                    android:text="%"
                                     android:textColor="@color/fg_text_muted"
-                                    android:textSize="10.5sp" />
+                                    android:textSize="13sp" />
                             </LinearLayout>
 
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="0.75dp"
+                                android:layout_marginStart="16dp"
+                                android:background="@color/fg_divider" />
+
+                            <!-- Row 4: Doppler Flow -->
                             <LinearLayout
                                 android:id="@+id/tile_doppler"
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
                                 android:addStatesFromChildren="true"
-                                android:background="@drawable/bg_vital_input"
-                                android:orientation="vertical"
-                                android:paddingStart="13dp"
+                                android:background="@drawable/bg_vital_row"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="16dp"
+                                android:paddingTop="12dp"
+                                android:paddingEnd="16dp"
+                                android:paddingBottom="12dp">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFamily="@font/inter_medium"
+                                        android:text="Doppler Flow"
+                                        android:textColor="@color/fg_text_primary"
+                                        android:textSize="15sp" />
+
+                                    <TextView
+                                        android:id="@+id/tv_hint_doppler"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFeatureSettings="tnum"
+                                        android:text="Alert &lt; 12 cm/s"
+                                        android:textColor="@color/fg_text_muted"
+                                        android:textSize="11.5sp" />
+                                </LinearLayout>
+
+                                <EditText
+                                    android:id="@+id/et_doppler"
+                                    android:layout_width="86dp"
+                                    android:layout_height="36dp"
+                                    android:background="@null"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:fontFeatureSettings="tnum"
+                                    android:gravity="end|center_vertical"
+                                    android:hint="--.-"
+                                    android:imeOptions="actionNext"
+                                    android:inputType="numberDecimal"
+                                    android:maxLines="1"
+                                    android:textColor="@color/fg_text_primary"
+                                    android:textColorHint="@color/fg_placeholder"
+                                    android:textSize="20sp" />
+
+                                <TextView
+                                    android:layout_width="38dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="5dp"
+                                    android:text="cm/s"
+                                    android:textColor="@color/fg_text_muted"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="0.75dp"
+                                android:layout_marginStart="16dp"
+                                android:background="@color/fg_divider" />
+
+                            <!-- Row 5: Hours Post-Op -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="16dp"
                                 android:paddingTop="11dp"
-                                android:paddingEnd="13dp"
+                                android:paddingEnd="16dp"
                                 android:paddingBottom="11dp">
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="@font/inter_medium"
-                                    android:text="Doppler (cm/s)"
-                                    android:textColor="@color/fg_text_secondary"
-                                    android:textSize="11.5sp" />
+                                    android:text="Hours Post-Op"
+                                    android:textColor="@color/fg_text_primary"
+                                    android:textSize="15sp" />
 
                                 <EditText
-                                    android:id="@+id/et_doppler"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="38dp"
-                                    android:layout_marginTop="2dp"
+                                    android:id="@+id/et_hours"
+                                    android:layout_width="0dp"
+                                    android:layout_height="34dp"
+                                    android:layout_marginStart="12dp"
+                                    android:layout_weight="1"
                                     android:background="@null"
-                                    android:fontFamily="@font/inter_semibold"
+                                    android:fontFamily="@font/inter_medium"
                                     android:fontFeatureSettings="tnum"
-                                    android:hint="--.-"
-                                    android:imeOptions="actionNext"
+                                    android:gravity="end|center_vertical"
+                                    android:hint="Auto"
+                                    android:imeOptions="actionDone"
                                     android:inputType="numberDecimal"
                                     android:maxLines="1"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textColorHint="@color/fg_placeholder"
-                                    android:textSize="22sp" />
-
-                                <TextView
-                                    android:id="@+id/tv_hint_doppler"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFeatureSettings="tnum"
-                                    android:text="Alert &lt; 12 cm/s"
-                                    android:textColor="@color/fg_text_muted"
-                                    android:textSize="10.5sp" />
+                                    android:textColorHint="@color/fg_text_muted"
+                                    android:textSize="15sp" />
                             </LinearLayout>
                         </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:addStatesFromChildren="true"
-                            android:background="@drawable/bg_vital_input"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingStart="13dp"
-                            android:paddingTop="7dp"
-                            android:paddingEnd="13dp"
-                            android:paddingBottom="7dp">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="@font/inter_medium"
-                                android:text="Hours Post-Op"
-                                android:textColor="@color/fg_text_secondary"
-                                android:textSize="12.5sp" />
-
-                            <EditText
-                                android:id="@+id/et_hours"
-                                android:layout_width="0dp"
-                                android:layout_height="32dp"
-                                android:layout_marginStart="10dp"
-                                android:layout_weight="1"
-                                android:background="@null"
-                                android:fontFamily="@font/inter_medium"
-                                android:fontFeatureSettings="tnum"
-                                android:gravity="end|center_vertical"
-                                android:hint="Auto"
-                                android:imeOptions="actionDone"
-                                android:inputType="numberDecimal"
-                                android:maxLines="1"
-                                android:textColor="@color/fg_text_primary"
-                                android:textColorHint="@color/fg_text_muted"
-                                android:textSize="14sp" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/fg_divider" />
-
-                    <!-- Section 2: Flap Photo (Monochrome Precision) -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="14dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="14dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:fontFamily="@font/inter_semibold"
-                                    android:text="Flap Photo"
-                                    android:textColor="@color/fg_text_primary"
-                                    android:textSize="14.5sp" />
-
-                                <TextView
-                                    android:id="@+id/tv_control_skin_status"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="1dp"
-                                    android:text="Optional CIE-LAB color scan"
-                                    android:textColor="@color/fg_text_muted"
-                                    android:textSize="11.5sp" />
-                            </LinearLayout>
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_open_camera"
-                                style="@style/Widget.Material3.Button.TonalButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="34dp"
-                                android:layout_marginEnd="6dp"
-                                android:fontFamily="@font/inter_semibold"
-                                android:insetTop="0dp"
-                                android:insetBottom="0dp"
-                                android:minWidth="0dp"
-                                android:paddingStart="12dp"
-                                android:paddingEnd="12dp"
-                                android:text="Camera"
-                                android:textAllCaps="false"
-                                android:textColor="@color/fg_text_primary"
-                                android:textSize="12sp"
-                                app:backgroundTint="@color/fg_surface_soft"
-                                app:cornerRadius="17dp"
-                                app:icon="@drawable/ic_camera"
-                                app:iconSize="14dp"
-                                app:iconTint="@color/fg_text_primary" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_pick_gallery"
-                                style="@style/Widget.Material3.Button.TonalButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="34dp"
-                                android:fontFamily="@font/inter_semibold"
-                                android:insetTop="0dp"
-                                android:insetBottom="0dp"
-                                android:minWidth="0dp"
-                                android:paddingStart="12dp"
-                                android:paddingEnd="12dp"
-                                android:text="Gallery"
-                                android:textAllCaps="false"
-                                android:textColor="@color/fg_text_primary"
-                                android:textSize="12sp"
-                                app:backgroundTint="@color/fg_surface_soft"
-                                app:cornerRadius="17dp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_pick_control_skin"
-                            style="@style/Widget.Material3.Button.TextButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_marginTop="4dp"
-                            android:fontFamily="@font/inter_medium"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:minWidth="0dp"
-                            android:minHeight="0dp"
-                            android:paddingStart="0dp"
-                            android:paddingEnd="8dp"
-                            android:text="+ Add adjacent healthy skin reference"
-                            android:textAllCaps="false"
-                            android:textColor="@color/fg_text_secondary"
-                            android:textSize="11.5sp" />
-
-                        <FrameLayout
-                            android:id="@+id/layout_preview_frame"
-                            android:layout_width="match_parent"
-                            android:layout_height="168dp"
-                            android:layout_marginTop="10dp"
-                            android:visibility="gone">
-
-                            <ImageView
-                                android:id="@+id/iv_flap_preview"
-                                android:layout_width="match_parent"
-                                android:layout_height="match_parent"
-                                android:background="#0F172A"
-                                android:contentDescription="Flap image preview"
-                                android:scaleType="centerCrop" />
-
-                            <View
-                                android:layout_width="126dp"
-                                android:layout_height="84dp"
-                                android:layout_gravity="center"
-                                android:background="@drawable/bg_roi_box" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_gravity="bottom|center_horizontal"
-                                android:layout_marginBottom="6dp"
-                                android:background="#990F172A"
-                                android:paddingStart="8dp"
-                                android:paddingTop="2dp"
-                                android:paddingEnd="8dp"
-                                android:paddingBottom="2dp"
-                                android:text="Center 50% Flap ROI"
-                                android:textColor="@color/white"
-                                android:textSize="10sp" />
-                        </FrameLayout>
-
-                        <TextView
-                            android:id="@+id/tv_vision_result"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:text=""
-                            android:textColor="@color/fg_text_secondary"
-                            android:textSize="12sp"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/fg_divider" />
-
-                    <!-- Section 3: Collapsible Bedside Physical Exam -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="14dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="14dp">
-
-                        <LinearLayout
-                            android:id="@+id/row_toggle_exam"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:id="@+id/tv_toggle_exam_label"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:fontFamily="@font/inter_semibold"
-                                android:text="+ Bedside Physical Exam (Optional)"
-                                android:textColor="@color/fg_text_primary"
-                                android:textSize="14.5sp" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:id="@+id/layout_exam_fields"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:orientation="vertical"
-                            android:visibility="gone">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginBottom="5dp"
-                                android:fontFamily="@font/inter_semibold"
-                                android:letterSpacing="0.06"
-                                android:text="CAPILLARY REFILL"
-                                android:textColor="@color/fg_text_muted"
-                                android:textSize="10sp" />
-
-                            <LinearLayout
-                                android:id="@+id/seg_cap_refill"
-                                android:layout_width="match_parent"
-                                android:layout_height="38dp"
-                                android:layout_marginBottom="12dp"
-                                android:background="@drawable/bg_segment_track"
-                                android:orientation="horizontal"
-                                android:padding="3dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginBottom="5dp"
-                                android:fontFamily="@font/inter_semibold"
-                                android:letterSpacing="0.06"
-                                android:text="FLAP TURGOR"
-                                android:textColor="@color/fg_text_muted"
-                                android:textSize="10sp" />
-
-                            <LinearLayout
-                                android:id="@+id/seg_turgor"
-                                android:layout_width="match_parent"
-                                android:layout_height="38dp"
-                                android:layout_marginBottom="12dp"
-                                android:background="@drawable/bg_segment_track"
-                                android:orientation="horizontal"
-                                android:padding="3dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginBottom="5dp"
-                                android:fontFamily="@font/inter_semibold"
-                                android:letterSpacing="0.06"
-                                android:text="PINPRICK BLEEDING"
-                                android:textColor="@color/fg_text_muted"
-                                android:textSize="10sp" />
-
-                            <LinearLayout
-                                android:id="@+id/seg_pinprick"
-                                android:layout_width="match_parent"
-                                android:layout_height="38dp"
-                                android:layout_marginBottom="12dp"
-                                android:background="@drawable/bg_segment_track"
-                                android:orientation="horizontal"
-                                android:padding="3dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginBottom="5dp"
-                                android:fontFamily="@font/inter_semibold"
-                                android:letterSpacing="0.06"
-                                android:text="DOPPLER SIGNAL"
-                                android:textColor="@color/fg_text_muted"
-                                android:textSize="10sp" />
-
-                            <LinearLayout
-                                android:id="@+id/seg_doppler_qual"
-                                android:layout_width="match_parent"
-                                android:layout_height="38dp"
-                                android:background="@drawable/bg_segment_track"
-                                android:orientation="horizontal"
-                                android:padding="3dp" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <!-- AI Result Callout -->
+                    <!-- Pure White Flap Photo Card -->
                     <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/card_prediction_result"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="18dp"
-                        android:layout_marginTop="4dp"
-                        android:layout_marginEnd="18dp"
-                        android:visibility="gone"
-                        app:cardBackgroundColor="@color/fg_surface_soft"
-                        app:cardCornerRadius="14dp"
+                        android:layout_marginBottom="12dp"
+                        app:cardBackgroundColor="@color/fg_surface"
+                        app:cardCornerRadius="16dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
@@ -1095,6 +872,282 @@
                             android:orientation="vertical"
                             android:padding="15dp">
 
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFamily="@font/inter_semibold"
+                                        android:text="Flap Photo"
+                                        android:textColor="@color/fg_text_primary"
+                                        android:textSize="15sp" />
+
+                                    <TextView
+                                        android:id="@+id/tv_control_skin_status"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="1dp"
+                                        android:text="Optional CIE-LAB color scan"
+                                        android:textColor="@color/fg_text_muted"
+                                        android:textSize="11.5sp" />
+                                </LinearLayout>
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btn_open_camera"
+                                    style="@style/Widget.Material3.Button.TonalButton"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="34dp"
+                                    android:layout_marginEnd="6dp"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:insetTop="0dp"
+                                    android:insetBottom="0dp"
+                                    android:minWidth="0dp"
+                                    android:paddingStart="12dp"
+                                    android:paddingEnd="12dp"
+                                    android:text="Camera"
+                                    android:textAllCaps="false"
+                                    android:textColor="@color/fg_primary_text"
+                                    android:textSize="12.5sp"
+                                    app:backgroundTint="@color/fg_primary_soft"
+                                    app:cornerRadius="17dp"
+                                    app:icon="@drawable/ic_camera"
+                                    app:iconSize="14dp"
+                                    app:iconTint="@color/fg_primary_text" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btn_pick_gallery"
+                                    style="@style/Widget.Material3.Button.TonalButton"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="34dp"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:insetTop="0dp"
+                                    android:insetBottom="0dp"
+                                    android:minWidth="0dp"
+                                    android:paddingStart="12dp"
+                                    android:paddingEnd="12dp"
+                                    android:text="Gallery"
+                                    android:textAllCaps="false"
+                                    android:textColor="@color/fg_primary_text"
+                                    android:textSize="12.5sp"
+                                    app:backgroundTint="@color/fg_primary_soft"
+                                    app:cornerRadius="17dp" />
+                            </LinearLayout>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_pick_control_skin"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="@font/inter_medium"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:minWidth="0dp"
+                                android:minHeight="0dp"
+                                android:paddingStart="0dp"
+                                android:paddingEnd="8dp"
+                                android:text="+ Add adjacent healthy skin reference"
+                                android:textAllCaps="false"
+                                android:textColor="@color/fg_primary_text"
+                                android:textSize="12sp" />
+
+                            <FrameLayout
+                                android:id="@+id/layout_preview_frame"
+                                android:layout_width="match_parent"
+                                android:layout_height="168dp"
+                                android:layout_marginTop="10dp"
+                                android:visibility="gone">
+
+                                <ImageView
+                                    android:id="@+id/iv_flap_preview"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:background="#0F172A"
+                                    android:contentDescription="Flap image preview"
+                                    android:scaleType="centerCrop" />
+
+                                <View
+                                    android:layout_width="126dp"
+                                    android:layout_height="84dp"
+                                    android:layout_gravity="center"
+                                    android:background="@drawable/bg_roi_box" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_gravity="bottom|center_horizontal"
+                                    android:layout_marginBottom="6dp"
+                                    android:background="#990F172A"
+                                    android:paddingStart="8dp"
+                                    android:paddingTop="2dp"
+                                    android:paddingEnd="8dp"
+                                    android:paddingBottom="2dp"
+                                    android:text="Center 50% Flap ROI"
+                                    android:textColor="@color/white"
+                                    android:textSize="10sp" />
+                            </FrameLayout>
+
+                            <TextView
+                                android:id="@+id/tv_vision_result"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text=""
+                                android:textColor="@color/fg_text_secondary"
+                                android:textSize="12sp"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- Pure White Bedside Physical Exam Card -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        app:cardBackgroundColor="@color/fg_surface"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="15dp">
+
+                            <LinearLayout
+                                android:id="@+id/row_toggle_exam"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tv_toggle_exam_label"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:text="+ Bedside Physical Exam (Optional)"
+                                    android:textColor="@color/fg_primary_text"
+                                    android:textSize="14.5sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/layout_exam_fields"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginBottom="5dp"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:letterSpacing="0.06"
+                                    android:text="CAPILLARY REFILL"
+                                    android:textColor="@color/fg_text_muted"
+                                    android:textSize="10.5sp" />
+
+                                <LinearLayout
+                                    android:id="@+id/seg_cap_refill"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="36dp"
+                                    android:layout_marginBottom="12dp"
+                                    android:background="@drawable/bg_segment_track"
+                                    android:orientation="horizontal"
+                                    android:padding="2.5dp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginBottom="5dp"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:letterSpacing="0.06"
+                                    android:text="FLAP TURGOR"
+                                    android:textColor="@color/fg_text_muted"
+                                    android:textSize="10.5sp" />
+
+                                <LinearLayout
+                                    android:id="@+id/seg_turgor"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="36dp"
+                                    android:layout_marginBottom="12dp"
+                                    android:background="@drawable/bg_segment_track"
+                                    android:orientation="horizontal"
+                                    android:padding="2.5dp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginBottom="5dp"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:letterSpacing="0.06"
+                                    android:text="PINPRICK BLEEDING"
+                                    android:textColor="@color/fg_text_muted"
+                                    android:textSize="10.5sp" />
+
+                                <LinearLayout
+                                    android:id="@+id/seg_pinprick"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="36dp"
+                                    android:layout_marginBottom="12dp"
+                                    android:background="@drawable/bg_segment_track"
+                                    android:orientation="horizontal"
+                                    android:padding="2.5dp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginBottom="5dp"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:letterSpacing="0.06"
+                                    android:text="DOPPLER SIGNAL"
+                                    android:textColor="@color/fg_text_muted"
+                                    android:textSize="10.5sp" />
+
+                                <LinearLayout
+                                    android:id="@+id/seg_doppler_qual"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="36dp"
+                                    android:background="@drawable/bg_segment_track"
+                                    android:orientation="horizontal"
+                                    android:padding="2.5dp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- AI Result Callout -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/card_prediction_result"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        app:cardBackgroundColor="@color/fg_surface"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
                             <TextView
                                 android:id="@+id/tv_prediction_title"
                                 android:layout_width="wrap_content"
@@ -1103,7 +1156,7 @@
                                 android:fontFeatureSettings="tnum"
                                 android:text="AI Assessment"
                                 android:textColor="@color/fg_text_primary"
-                                android:textSize="15sp" />
+                                android:textSize="15.5sp" />
 
                             <TextView
                                 android:id="@+id/tv_prediction_result"
@@ -1113,25 +1166,25 @@
                                 android:lineSpacingMultiplier="1.25"
                                 android:text=""
                                 android:textColor="@color/fg_text_secondary"
-                                android:textSize="13sp" />
+                                android:textSize="13.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
             </ScrollView>
 
-            <!-- Sticky 1-Thumb Obsidian CTA Bar -->
+            <!-- Sticky Apple Blue Primary CTA Bar -->
             <View
                 android:layout_width="match_parent"
-                android:layout_height="1dp"
+                android:layout_height="0.75dp"
                 android:background="@color/fg_divider" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@color/fg_surface"
-                android:paddingStart="18dp"
+                android:paddingStart="16dp"
                 android:paddingTop="10dp"
-                android:paddingEnd="18dp"
+                android:paddingEnd="16dp"
                 android:paddingBottom="10dp">
 
                 <com.google.android.material.button.MaterialButton
@@ -1144,15 +1197,15 @@
                     android:text="Assess Flap Risk"
                     android:textAllCaps="false"
                     android:textColor="@color/fg_cta_text"
-                    android:textSize="15sp"
+                    android:textSize="15.5sp"
                     app:backgroundTint="@color/fg_cta_bg"
-                    app:cornerRadius="12dp"
+                    app:cornerRadius="14dp"
                     app:elevation="0dp" />
             </LinearLayout>
         </LinearLayout>
 
         <!-- =============================================================== -->
-        <!-- TAB 3: ALERTS — Centered Calm Empty State & Hairline Feed       -->
+        <!-- TAB 3: ALERTS — iOS Segmented Inbox & Centered All-Clear        -->
         <!-- =============================================================== -->
         <LinearLayout
             android:id="@+id/section_alerts"
@@ -1165,17 +1218,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingStart="18dp"
-                android:paddingEnd="18dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
                 android:paddingBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="38dp"
+                    android:layout_height="36dp"
                     android:layout_marginBottom="8dp"
                     android:background="@drawable/bg_segment_track"
                     android:orientation="horizontal"
-                    android:padding="3dp">
+                    android:padding="2.5dp">
 
                     <TextView
                         android:id="@+id/tab_alerts_active"
@@ -1186,7 +1239,7 @@
                         android:fontFeatureSettings="tnum"
                         android:gravity="center"
                         android:text="Needs Action"
-                        android:textSize="12.5sp" />
+                        android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tab_alerts_history"
@@ -1197,32 +1250,27 @@
                         android:fontFeatureSettings="tnum"
                         android:gravity="center"
                         android:text="History"
-                        android:textSize="12.5sp" />
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/tv_alerts_summary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
                     android:fontFeatureSettings="tnum"
                     android:text="0 pending review"
                     android:textColor="@color/fg_text_muted"
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/fg_divider" />
-
-            <!-- Full-Height Centered Empty State (Zero Floating Box Stranded in Blank Space) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_empty_alerts"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/fg_surface"
+                app:cardBackgroundColor="@color/fg_bg"
                 app:cardCornerRadius="0dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -1235,20 +1283,20 @@
                     android:padding="32dp">
 
                     <ImageView
-                        android:layout_width="38dp"
-                        android:layout_height="38dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:layout_marginBottom="14dp"
                         android:contentDescription="All clear"
                         android:src="@drawable/ic_check_circle"
-                        app:tint="@color/fg_success" />
+                        app:tint="@color/ios_green" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/inter_semibold"
-                        android:text="All clear"
+                        android:text="All Clear"
                         android:textColor="@color/fg_text_primary"
-                        android:textSize="17sp" />
+                        android:textSize="18sp" />
 
                     <TextView
                         android:id="@+id/tv_empty_alerts_text"
@@ -1258,7 +1306,7 @@
                         android:gravity="center"
                         android:text="No active flap compromise alerts."
                         android:textColor="@color/fg_text_muted"
-                        android:textSize="13.5sp" />
+                        android:textSize="14sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_empty_view_history"
@@ -1269,14 +1317,14 @@
                         android:fontFamily="@font/inter_semibold"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingStart="18dp"
-                        android:paddingEnd="18dp"
+                        android:paddingStart="20dp"
+                        android:paddingEnd="20dp"
                         android:text="View History"
                         android:textAllCaps="false"
-                        android:textColor="@color/fg_text_primary"
-                        android:textSize="13sp"
+                        android:textColor="@color/fg_primary_text"
+                        android:textSize="13.5sp"
                         android:visibility="gone"
-                        app:backgroundTint="@color/fg_surface_soft"
+                        app:backgroundTint="@color/fg_surface"
                         app:cornerRadius="19dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -1291,7 +1339,7 @@
         </LinearLayout>
 
         <!-- =============================================================== -->
-        <!-- TAB 4: PROFILE — Full-Bleed Hairline Settings (Zero Box Soup)   -->
+        <!-- TAB 4: PROFILE — Authentic iOS Settings Grouped UI              -->
         <!-- =============================================================== -->
         <ScrollView
             android:id="@+id/section_profile"
@@ -1303,293 +1351,317 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="16dp"
                 android:paddingBottom="28dp">
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/fg_divider" />
-
-                <!-- Clinician Identity Header -->
-                <LinearLayout
+                <!-- Apple ID Style Identity Card -->
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="18dp"
-                    android:paddingTop="16dp"
-                    android:paddingEnd="18dp"
-                    android:paddingBottom="16dp">
-
-                    <FrameLayout
-                        android:id="@+id/btn_edit_profile_photo"
-                        android:layout_width="54dp"
-                        android:layout_height="54dp"
-                        android:clickable="true"
-                        android:contentDescription="Change profile photo"
-                        android:focusable="true">
-
-                        <com.google.android.material.card.MaterialCardView
-                            android:layout_width="50dp"
-                            android:layout_height="50dp"
-                            android:layout_gravity="center"
-                            app:cardBackgroundColor="@color/fg_cta_bg"
-                            app:cardCornerRadius="25dp"
-                            app:cardElevation="0dp"
-                            app:strokeWidth="0dp">
-
-                            <FrameLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="match_parent">
-
-                                <TextView
-                                    android:id="@+id/tv_profile_initials"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="match_parent"
-                                    android:fontFamily="@font/inter_semibold"
-                                    android:gravity="center"
-                                    android:text="DR"
-                                    android:textColor="@color/fg_cta_text"
-                                    android:textSize="16.5sp" />
-
-                                <ImageView
-                                    android:id="@+id/iv_profile_photo"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="match_parent"
-                                    android:contentDescription="Clinician photo"
-                                    android:scaleType="centerCrop"
-                                    android:visibility="gone" />
-                            </FrameLayout>
-                        </com.google.android.material.card.MaterialCardView>
-
-                        <com.google.android.material.card.MaterialCardView
-                            android:layout_width="19dp"
-                            android:layout_height="19dp"
-                            android:layout_gravity="bottom|end"
-                            app:cardBackgroundColor="@color/fg_surface_soft"
-                            app:cardCornerRadius="9.5dp"
-                            app:cardElevation="0dp"
-                            app:strokeColor="@color/fg_surface"
-                            app:strokeWidth="1.5dp">
-
-                            <ImageView
-                                android:layout_width="10dp"
-                                android:layout_height="10dp"
-                                android:layout_gravity="center"
-                                android:contentDescription="Edit photo"
-                                android:src="@drawable/ic_edit_camera"
-                                app:tint="@color/fg_text_primary" />
-                        </com.google.android.material.card.MaterialCardView>
-                    </FrameLayout>
+                    android:layout_marginBottom="20dp"
+                    app:cardBackgroundColor="@color/fg_surface"
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="15dp">
+
+                        <FrameLayout
+                            android:id="@+id/btn_edit_profile_photo"
+                            android:layout_width="56dp"
+                            android:layout_height="56dp"
+                            android:clickable="true"
+                            android:contentDescription="Change profile photo"
+                            android:focusable="true">
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="52dp"
+                                android:layout_height="52dp"
+                                android:layout_gravity="center"
+                                app:cardBackgroundColor="@color/ios_blue"
+                                app:cardCornerRadius="26dp"
+                                app:cardElevation="0dp"
+                                app:strokeWidth="0dp">
+
+                                <FrameLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent">
+
+                                    <TextView
+                                        android:id="@+id/tv_profile_initials"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:fontFamily="@font/inter_semibold"
+                                        android:gravity="center"
+                                        android:text="DR"
+                                        android:textColor="@color/white"
+                                        android:textSize="17sp" />
+
+                                    <ImageView
+                                        android:id="@+id/iv_profile_photo"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:contentDescription="Clinician photo"
+                                        android:scaleType="centerCrop"
+                                        android:visibility="gone" />
+                                </FrameLayout>
+                            </com.google.android.material.card.MaterialCardView>
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="bottom|end"
+                                app:cardBackgroundColor="@color/fg_surface"
+                                app:cardCornerRadius="10dp"
+                                app:cardElevation="0dp"
+                                app:strokeColor="@color/fg_divider"
+                                app:strokeWidth="1dp">
+
+                                <ImageView
+                                    android:layout_width="11dp"
+                                    android:layout_height="11dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Edit photo"
+                                    android:src="@drawable/ic_edit_camera"
+                                    app:tint="@color/ios_blue" />
+                            </com.google.android.material.card.MaterialCardView>
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="14dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tv_profile_name"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="8dp"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:maxLines="1"
+                                    android:text="Clinician"
+                                    android:textColor="@color/fg_text_primary"
+                                    android:textSize="16.5sp" />
+
+                                <TextView
+                                    android:id="@+id/tv_profile_role"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="@drawable/bg_badge"
+                                    android:backgroundTint="@color/fg_primary_soft"
+                                    android:fontFamily="@font/inter_semibold"
+                                    android:paddingStart="9dp"
+                                    android:paddingTop="3dp"
+                                    android:paddingEnd="9dp"
+                                    android:paddingBottom="3dp"
+                                    android:text="Surgeon"
+                                    android:textColor="@color/fg_primary_text"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_profile_email"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="clinician@hospital.org"
+                                android:textColor="@color/fg_text_muted"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- PREFERENCES GROUP -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginBottom="6dp"
+                    android:fontFamily="@font/inter_medium"
+                    android:letterSpacing="0.04"
+                    android:text="PREFERENCES"
+                    android:textColor="@color/fg_text_muted"
+                    android:textSize="11.5sp" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="20dp"
+                    app:cardBackgroundColor="@color/fg_surface"
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:orientation="vertical">
 
                         <LinearLayout
+                            android:id="@+id/row_theme_mode"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="14dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="12dp">
+
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_indigo">
+
+                                <ImageView
+                                    android:layout_width="17dp"
+                                    android:layout_height="17dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Appearance"
+                                    android:src="@drawable/ic_appearance"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="13dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/inter_medium"
+                                    android:text="Display Appearance"
+                                    android:textColor="@color/fg_text_primary"
+                                    android:textSize="15sp" />
+
+                                <TextView
+                                    android:id="@+id/tv_active_theme_label"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Follow System"
+                                    android:textColor="@color/fg_text_muted"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                app:tint="@color/fg_border_strong" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="0.75dp"
+                            android:layout_marginStart="56dp"
+                            android:background="@color/fg_divider" />
+
+                        <LinearLayout
+                            android:id="@+id/row_bg_monitor"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:orientation="horizontal"
+                            android:paddingStart="14dp"
+                            android:paddingTop="10dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="10dp">
 
-                            <TextView
-                                android:id="@+id/tv_profile_name"
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_red">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Lock-screen alerts"
+                                    android:src="@drawable/ic_alerts"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
+
+                            <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
+                                android:layout_marginStart="13dp"
                                 android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
-                                android:ellipsize="end"
-                                android:fontFamily="@font/inter_semibold"
-                                android:maxLines="1"
-                                android:text="Clinician"
-                                android:textColor="@color/fg_text_primary"
-                                android:textSize="16sp" />
+                                android:orientation="vertical">
 
-                            <TextView
-                                android:id="@+id/tv_profile_role"
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/inter_medium"
+                                    android:text="Lock-Screen Alerts"
+                                    android:textColor="@color/fg_text_primary"
+                                    android:textSize="15sp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Checks for emergencies while screen is off"
+                                    android:textColor="@color/fg_text_muted"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switch_bg_monitor"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:background="@drawable/bg_badge"
-                                android:backgroundTint="@color/fg_surface_soft"
-                                android:fontFamily="@font/inter_semibold"
-                                android:paddingStart="9dp"
-                                android:paddingTop="3dp"
-                                android:paddingEnd="9dp"
-                                android:paddingBottom="3dp"
-                                android:text="Surgeon"
-                                android:textColor="@color/fg_text_secondary"
-                                android:textSize="11sp" />
+                                android:scaleX="0.86"
+                                android:scaleY="0.86" />
                         </LinearLayout>
-
-                        <TextView
-                            android:id="@+id/tv_profile_email"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="clinician@hospital.org"
-                            android:textColor="@color/fg_text_muted"
-                            android:textSize="12.5sp" />
                     </LinearLayout>
-                </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="6dp"
-                    android:background="@color/fg_surface_soft" />
-
-                <!-- PREFERENCES -->
+                <!-- SECURITY & ACCOUNT GROUP -->
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:letterSpacing="0.07"
-                    android:paddingStart="18dp"
-                    android:paddingTop="14dp"
-                    android:paddingEnd="18dp"
-                    android:paddingBottom="4dp"
-                    android:text="PREFERENCES"
-                    android:textColor="@color/fg_text_muted"
-                    android:textSize="10.5sp" />
-
-                <LinearLayout
-                    android:id="@+id/row_theme_mode"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="18dp"
-                    android:paddingTop="13dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="13dp">
-
-                    <ImageView
-                        android:layout_width="19dp"
-                        android:layout_height="19dp"
-                        android:contentDescription="Appearance"
-                        android:src="@drawable/ic_appearance"
-                        app:tint="@color/fg_text_secondary" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/inter_medium"
-                            android:text="Display Appearance"
-                            android:textColor="@color/fg_text_primary"
-                            android:textSize="14.5sp" />
-
-                        <TextView
-                            android:id="@+id/tv_active_theme_label"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Follow System"
-                            android:textColor="@color/fg_text_muted"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:contentDescription="Open"
-                        android:src="@drawable/ic_chevron_right"
-                        app:tint="@color/fg_placeholder" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="51dp"
-                    android:background="@color/fg_divider" />
-
-                <LinearLayout
-                    android:id="@+id/row_bg_monitor"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="18dp"
-                    android:paddingTop="10dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="12dp">
-
-                    <ImageView
-                        android:layout_width="19dp"
-                        android:layout_height="19dp"
-                        android:contentDescription="Lock-screen alerts"
-                        android:src="@drawable/ic_alerts"
-                        app:tint="@color/fg_text_secondary" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/inter_medium"
-                            android:text="Alert While Phone Is Locked"
-                            android:textColor="@color/fg_text_primary"
-                            android:textSize="14.5sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Checks for emergencies while screen is off"
-                            android:textColor="@color/fg_text_muted"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_bg_monitor"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:scaleX="0.84"
-                        android:scaleY="0.84" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="6dp"
-                    android:background="@color/fg_surface_soft" />
-
-                <!-- SECURITY & ACCOUNT -->
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:letterSpacing="0.07"
-                    android:paddingStart="18dp"
-                    android:paddingTop="14dp"
-                    android:paddingEnd="18dp"
-                    android:paddingBottom="4dp"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginBottom="6dp"
+                    android:fontFamily="@font/inter_medium"
+                    android:letterSpacing="0.04"
                     android:text="SECURITY &amp; ACCOUNT"
                     android:textColor="@color/fg_text_muted"
-                    android:textSize="10.5sp" />
+                    android:textSize="11.5sp" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_profile_security"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginBottom="20dp"
                     app:cardBackgroundColor="@color/fg_surface"
-                    app:cardCornerRadius="0dp"
+                    app:cardCornerRadius="16dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -1604,22 +1676,30 @@
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
+                            android:paddingStart="14dp"
                             android:paddingTop="10dp"
-                            android:paddingEnd="16dp"
+                            android:paddingEnd="14dp"
                             android:paddingBottom="10dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Biometric Lock"
-                                android:src="@drawable/ic_fingerprint"
-                                app:tint="@color/fg_text_secondary" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_blue">
+
+                                <ImageView
+                                    android:layout_width="17dp"
+                                    android:layout_height="17dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Biometric Lock"
+                                    android:src="@drawable/ic_fingerprint"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
@@ -1628,14 +1708,14 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="@font/inter_medium"
-                                    android:text="Unlock with Fingerprint / PIN"
+                                    android:text="Fingerprint / PIN Lock"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textSize="14.5sp" />
+                                    android:textSize="15sp" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Require phone lock when opening FlapGuard"
+                                    android:text="Require phone lock to open FlapGuard"
                                     android:textColor="@color/fg_text_muted"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -1644,14 +1724,14 @@
                                 android:id="@+id/switch_app_lock"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:scaleX="0.84"
-                                android:scaleY="0.84" />
+                                android:scaleX="0.86"
+                                android:scaleY="0.86" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginStart="51dp"
+                            android:layout_height="0.75dp"
+                            android:layout_marginStart="56dp"
                             android:background="@color/fg_divider" />
 
                         <LinearLayout
@@ -1660,22 +1740,30 @@
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
+                            android:paddingStart="14dp"
                             android:paddingTop="10dp"
-                            android:paddingEnd="16dp"
+                            android:paddingEnd="14dp"
                             android:paddingBottom="10dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Hide Screenshots"
-                                android:src="@drawable/ic_visibility_off"
-                                app:tint="@color/fg_text_secondary" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_gray">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Hide Screenshots"
+                                    android:src="@drawable/ic_visibility_off"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
@@ -1684,14 +1772,14 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="@font/inter_medium"
-                                    android:text="Hide Screen from Screenshots"
+                                    android:text="Screen Privacy"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textSize="14.5sp" />
+                                    android:textSize="15sp" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Blocks screenshots &amp; app-switcher previews"
+                                    android:text="Blocks screenshots &amp; app previews"
                                     android:textColor="@color/fg_text_muted"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -1700,14 +1788,14 @@
                                 android:id="@+id/switch_screen_privacy"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:scaleX="0.84"
-                                android:scaleY="0.84" />
+                                android:scaleX="0.86"
+                                android:scaleY="0.86" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginStart="51dp"
+                            android:layout_height="0.75dp"
+                            android:layout_marginStart="56dp"
                             android:background="@color/fg_divider" />
 
                         <LinearLayout
@@ -1719,40 +1807,48 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
-                            android:paddingTop="13dp"
-                            android:paddingEnd="16dp"
-                            android:paddingBottom="13dp">
+                            android:paddingStart="14dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="12dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Password"
-                                android:src="@drawable/ic_lock"
-                                app:tint="@color/fg_text_secondary" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_orange">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Password"
+                                    android:src="@drawable/ic_lock"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_weight="1"
                                 android:fontFamily="@font/inter_medium"
                                 android:text="Change Password"
                                 android:textColor="@color/fg_text_primary"
-                                android:textSize="14.5sp" />
+                                android:textSize="15sp" />
 
                             <ImageView
                                 android:layout_width="18dp"
                                 android:layout_height="18dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                app:tint="@color/fg_placeholder" />
+                                app:tint="@color/fg_border_strong" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginStart="51dp"
+                            android:layout_height="0.75dp"
+                            android:layout_marginStart="56dp"
                             android:background="@color/fg_divider" />
 
                         <LinearLayout
@@ -1764,22 +1860,30 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
-                            android:paddingTop="13dp"
-                            android:paddingEnd="16dp"
-                            android:paddingBottom="13dp">
+                            android:paddingStart="14dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="12dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Sign Out Other Devices"
-                                android:src="@drawable/ic_devices"
-                                app:tint="@color/fg_text_secondary" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_teal">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Sign Out Other Devices"
+                                    android:src="@drawable/ic_devices"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
@@ -1789,7 +1893,7 @@
                                     android:fontFamily="@font/inter_medium"
                                     android:text="Sign Out Other Devices"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textSize="14.5sp" />
+                                    android:textSize="15sp" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
@@ -1804,13 +1908,13 @@
                                 android:layout_height="18dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                app:tint="@color/fg_placeholder" />
+                                app:tint="@color/fg_border_strong" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginStart="51dp"
+                            android:layout_height="0.75dp"
+                            android:layout_marginStart="56dp"
                             android:background="@color/fg_divider" />
 
                         <LinearLayout
@@ -1822,22 +1926,30 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
-                            android:paddingTop="13dp"
-                            android:paddingEnd="16dp"
-                            android:paddingBottom="13dp">
+                            android:paddingStart="14dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="12dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Delete Account"
-                                android:src="@drawable/ic_delete"
-                                app:tint="@color/fg_danger" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_red">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Delete Account"
+                                    android:src="@drawable/ic_delete"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
@@ -1847,7 +1959,7 @@
                                     android:fontFamily="@font/inter_medium"
                                     android:text="Delete Account"
                                     android:textColor="@color/fg_danger"
-                                    android:textSize="14.5sp" />
+                                    android:textSize="15sp" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
@@ -1862,36 +1974,30 @@
                                 android:layout_height="18dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                app:tint="@color/fg_placeholder" />
+                                app:tint="@color/fg_border_strong" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="6dp"
-                    android:background="@color/fg_surface_soft" />
-
-                <!-- DEMO & CONNECTION -->
+                <!-- DEMO & CONNECTION GROUP -->
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:letterSpacing="0.07"
-                    android:paddingStart="18dp"
-                    android:paddingTop="14dp"
-                    android:paddingEnd="18dp"
-                    android:paddingBottom="4dp"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginBottom="6dp"
+                    android:fontFamily="@font/inter_medium"
+                    android:letterSpacing="0.04"
                     android:text="DEMO &amp; CONNECTION"
                     android:textColor="@color/fg_text_muted"
-                    android:textSize="10.5sp" />
+                    android:textSize="11.5sp" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_profile_demo_tools"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginBottom="20dp"
                     app:cardBackgroundColor="@color/fg_surface"
-                    app:cardCornerRadius="0dp"
+                    app:cardCornerRadius="16dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -1909,22 +2015,30 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
-                            android:paddingTop="13dp"
-                            android:paddingEnd="16dp"
-                            android:paddingBottom="13dp">
+                            android:paddingStart="14dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="12dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Simulate Emergency"
-                                android:src="@drawable/ic_science"
-                                app:tint="@color/fg_text_secondary" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_purple">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Simulate Emergency"
+                                    android:src="@drawable/ic_science"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
@@ -1934,7 +2048,7 @@
                                     android:fontFamily="@font/inter_medium"
                                     android:text="Simulate Flap Emergency"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textSize="14.5sp" />
+                                    android:textSize="15sp" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
@@ -1949,13 +2063,13 @@
                                 android:layout_height="18dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                app:tint="@color/fg_placeholder" />
+                                app:tint="@color/fg_border_strong" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginStart="51dp"
+                            android:layout_height="0.75dp"
+                            android:layout_marginStart="56dp"
                             android:background="@color/fg_divider" />
 
                         <LinearLayout
@@ -1967,22 +2081,30 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
-                            android:paddingTop="13dp"
-                            android:paddingEnd="16dp"
-                            android:paddingBottom="13dp">
+                            android:paddingStart="14dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="12dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Ward data"
-                                android:src="@drawable/ic_ward"
-                                app:tint="@color/fg_text_secondary" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_green">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Ward data"
+                                    android:src="@drawable/ic_ward"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
@@ -1992,7 +2114,7 @@
                                     android:fontFamily="@font/inter_medium"
                                     android:text="Sample Ward Cases"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textSize="14.5sp" />
+                                    android:textSize="15sp" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
@@ -2007,13 +2129,13 @@
                                 android:layout_height="18dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                app:tint="@color/fg_placeholder" />
+                                app:tint="@color/fg_border_strong" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginStart="51dp"
+                            android:layout_height="0.75dp"
+                            android:layout_marginStart="56dp"
                             android:background="@color/fg_divider" />
 
                         <LinearLayout
@@ -2025,22 +2147,30 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingStart="18dp"
-                            android:paddingTop="13dp"
-                            android:paddingEnd="16dp"
-                            android:paddingBottom="13dp">
+                            android:paddingStart="14dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="12dp">
 
-                            <ImageView
-                                android:layout_width="19dp"
-                                android:layout_height="19dp"
-                                android:contentDescription="Connection"
-                                android:src="@drawable/ic_cloud"
-                                app:tint="@color/fg_text_secondary" />
+                            <FrameLayout
+                                android:layout_width="29dp"
+                                android:layout_height="29dp"
+                                android:background="@drawable/bg_ios_icon"
+                                android:backgroundTint="@color/ios_blue">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="Connection"
+                                    android:src="@drawable/ic_cloud"
+                                    app:tint="@color/white" />
+                            </FrameLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
+                                android:layout_marginStart="13dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
@@ -2050,7 +2180,7 @@
                                     android:fontFamily="@font/inter_medium"
                                     android:text="Server Connection"
                                     android:textColor="@color/fg_text_primary"
-                                    android:textSize="14.5sp" />
+                                    android:textSize="15sp" />
 
                                 <TextView
                                     android:id="@+id/tv_active_server_label"
@@ -2066,15 +2196,10 @@
                                 android:layout_height="18dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                app:tint="@color/fg_placeholder" />
+                                app:tint="@color/fg_border_strong" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="6dp"
-                    android:background="@color/fg_surface_soft" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/btn_logout"
@@ -2084,7 +2209,7 @@
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"
                     app:cardBackgroundColor="@color/fg_surface"
-                    app:cardCornerRadius="0dp"
+                    app:cardCornerRadius="16dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
@@ -2093,36 +2218,29 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/inter_semibold"
                         android:gravity="center"
-                        android:padding="16dp"
+                        android:padding="15dp"
                         android:text="Sign Out"
                         android:textColor="@color/fg_danger"
-                        android:textSize="14.5sp" />
+                        android:textSize="15sp" />
                 </com.google.android.material.card.MaterialCardView>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/fg_divider" />
 
                 <TextView
                     android:id="@+id/tv_profile_model_basis"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="18dp"
                     android:layout_marginTop="16dp"
-                    android:layout_marginEnd="18dp"
                     android:gravity="center"
                     android:lineSpacingMultiplier="1.3"
                     android:text="FlapGuard AI v2.0 · Research prototype — confirm clinically at bedside"
                     android:textColor="@color/fg_text_muted"
-                    android:textSize="11sp" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
         </ScrollView>
     </FrameLayout>
 
     <View
         android:layout_width="match_parent"
-        android:layout_height="1dp"
+        android:layout_height="0.75dp"
         android:background="@color/fg_divider" />
 
     <com.google.android.material.bottomnavigation.BottomNavigationView

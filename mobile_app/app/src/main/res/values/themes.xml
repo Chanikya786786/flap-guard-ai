@@ -4,7 +4,7 @@
         <item name="fontFamily">@font/inter</item>
         <item name="colorPrimary">@color/fg_primary</item>
         <item name="colorOnPrimary">@color/white</item>
-        <item name="colorControlActivated">@color/fg_text_primary</item>
+        <item name="colorControlActivated">@color/fg_primary</item>
         <item name="colorPrimaryContainer">@color/fg_primary_soft</item>
         <item name="colorOnPrimaryContainer">@color/fg_primary_text</item>
         <item name="colorSecondary">@color/fg_accent</item>
@@ -19,7 +19,7 @@
         <item name="materialSwitchStyle">@style/Widget.FlapGuard.Switch</item>
         <item name="android:windowBackground">@color/fg_bg</item>
         <item name="android:statusBarColor">@color/fg_bg</item>
-        <item name="android:navigationBarColor">@color/fg_bg</item>
+        <item name="android:navigationBarColor">@color/fg_surface</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 

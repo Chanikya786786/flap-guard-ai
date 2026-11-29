@@ -911,7 +911,7 @@ class DashboardActivity : AppCompatActivity() {
     private fun updateWardFilterChipStyles() {
         val activeBg = ContextCompat.getColor(this, R.color.fg_ink_active)
         val activeFg = ContextCompat.getColor(this, R.color.fg_ink_on_active)
-        val idleBg = ContextCompat.getColor(this, R.color.fg_surface_soft)
+        val idleBg = ContextCompat.getColor(this, R.color.fg_surface)
         val idleFg = ContextCompat.getColor(this, R.color.fg_text_secondary)
         val pairs = listOf(
             chipFilterAll to "ALL",
@@ -1138,7 +1138,7 @@ class DashboardActivity : AppCompatActivity() {
             etIrTemp.setTextColor(if (dt >= 1.8) colDanger else colNormal)
         } else {
             tvLiveDeltaPreview.text = "Min. 2 readings"
-            tvLiveDeltaPreview.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.fg_surface_soft))
+            tvLiveDeltaPreview.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.fg_surface))
             tvLiveDeltaPreview.setTextColor(ContextCompat.getColor(this, R.color.fg_text_muted))
             etIrTemp.setTextColor(colNormal)
         }
@@ -1159,7 +1159,7 @@ class DashboardActivity : AppCompatActivity() {
         val muted = ContextCompat.getColor(this, R.color.fg_text_muted)
         val p = selectedPatient()
         listOf(tileIrTemp, tileCtrlTemp, tileSpo2, tileDoppler).forEach {
-            it.setBackgroundResource(R.drawable.bg_vital_input)
+            it.setBackgroundResource(R.drawable.bg_vital_row)
         }
         tvHintIrTemp.text = "Ref 35.5–37.5°C"
         tvHintCtrlTemp.text = "Normal ΔT < 1.5°C"
@@ -1169,7 +1169,7 @@ class DashboardActivity : AppCompatActivity() {
     }
 
     private fun setVitalTileError(tile: LinearLayout, hintView: TextView, errText: String) {
-        tile.setBackgroundResource(R.drawable.bg_vital_input_error)
+        tile.setBackgroundResource(R.drawable.bg_vital_row_error)
         hintView.text = errText
         hintView.setTextColor(ContextCompat.getColor(this, R.color.fg_danger))
     }

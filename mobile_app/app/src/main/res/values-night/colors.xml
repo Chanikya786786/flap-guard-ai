@@ -1,60 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- ICU Night Monochrome Obsidian & Luminous Accent -->
-    <color name="fg_primary">#3B82F6</color>
-    <color name="fg_primary_dark">#2563EB</color>
-    <color name="fg_primary_text">#F8FAFC</color>
-    <color name="fg_primary_soft">#18202B</color>
-    <color name="fg_accent">#F8FAFC</color>
-    <color name="fg_accent_soft">#18202B</color>
+    <!-- Apple iOS 18 Dark Interactive Blue -->
+    <color name="fg_primary">#0A84FF</color>
+    <color name="fg_primary_dark">#0066CC</color>
+    <color name="fg_primary_text">#0A84FF</color>
+    <color name="fg_primary_soft">#13263D</color>
+    <color name="fg_accent">#0A84FF</color>
+    <color name="fg_accent_soft">#13263D</color>
 
-    <!-- High-Contrast Primary CTA Tokens -->
-    <color name="fg_cta_bg">#F1F5F9</color>
-    <color name="fg_cta_text">#090D16</color>
+    <!-- Primary CTA Tokens -->
+    <color name="fg_cta_bg">#0A84FF</color>
+    <color name="fg_cta_text">#FFFFFF</color>
 
-    <!-- Active Segmented & Filter Contrast -->
-    <color name="fg_ink_active">#F1F5F9</color>
-    <color name="fg_ink_on_active">#090D16</color>
-    <color name="fg_track_bg">#141A22</color>
-    <color name="fg_segment_surface">#222B37</color>
+    <!-- Active Filter & Segmented Controls -->
+    <color name="fg_ink_active">#0A84FF</color>
+    <color name="fg_ink_on_active">#FFFFFF</color>
+    <color name="fg_track_bg">#2C2C2E</color>
+    <color name="fg_segment_surface">#3A3A3C</color>
 
-    <!-- True OLED Obsidian Canvas -->
-    <color name="fg_bg">#090C10</color>
-    <color name="fg_surface">#090C10</color>
-    <color name="fg_surface_soft">#141A22</color>
-    <color name="fg_input_bg">#131921</color>
+    <!-- True iOS OLED Dark Grouped Surfaces -->
+    <color name="fg_bg">#000000</color>
+    <color name="fg_surface">#1C1C1E</color>
+    <color name="fg_surface_soft">#2C2C2E</color>
+    <color name="fg_input_bg">#2C2C2E</color>
 
-    <!-- Zero-Halation Typography -->
-    <color name="fg_text_primary">#F1F5F9</color>
-    <color name="fg_text_secondary">#CBD5E1</color>
-    <color name="fg_text_muted">#8B97A8</color>
-    <color name="fg_placeholder">#566273</color>
+    <!-- Apple Dark Label Hierarchy -->
+    <color name="fg_text_primary">#FFFFFF</color>
+    <color name="fg_text_secondary">#D1D1D6</color>
+    <color name="fg_text_muted">#8E8E93</color>
+    <color name="fg_placeholder">#636366</color>
 
-    <!-- Subtle Night Hairlines -->
-    <color name="fg_divider">#1A222D</color>
-    <color name="fg_border">#232D3B</color>
-    <color name="fg_border_strong">#334154</color>
+    <!-- Dark Hairline Separators -->
+    <color name="fg_divider">#38383A</color>
+    <color name="fg_border">#3A3A3C</color>
+    <color name="fg_border_strong">#48484A</color>
 
-    <!-- Sleek Night Switches -->
-    <color name="fg_switch_track_off">#253040</color>
-    <color name="fg_switch_thumb_off">#E2E8F0</color>
+    <!-- Authentic iOS Dark Green Toggle Switches -->
+    <color name="fg_switch_track_on">#30D158</color>
+    <color name="fg_switch_track_off">#39393D</color>
+    <color name="fg_switch_thumb_off">#FFFFFF</color>
 
-    <!-- Desaturated Night Clinical Semantics -->
-    <color name="fg_danger">#FB7185</color>
-    <color name="fg_danger_bg">#2D131B</color>
-    <color name="fg_danger_row">#170D11</color>
-    <color name="fg_danger_border">#5A2232</color>
-    <color name="fg_warning">#FBBF24</color>
-    <color name="fg_warning_bg">#2B1E0F</color>
-    <color name="fg_info">#60A5FA</color>
-    <color name="fg_info_bg">#132238</color>
-    <color name="fg_success">#34D399</color>
-    <color name="fg_success_bg">#0D261E</color>
+    <!-- iOS Settings Rounded-Square Icon Badge Tints -->
+    <color name="ios_blue">#0A84FF</color>
+    <color name="ios_indigo">#5E5CE6</color>
+    <color name="ios_purple">#BF5AF2</color>
+    <color name="ios_red">#FF453A</color>
+    <color name="ios_orange">#FF9F0A</color>
+    <color name="ios_green">#30D158</color>
+    <color name="ios_teal">#40C8E0</color>
+    <color name="ios_gray">#636366</color>
+
+    <!-- Apple Dark Clinical Semantics -->
+    <color name="fg_danger">#FF453A</color>
+    <color name="fg_danger_bg">#3A1819</color>
+    <color name="fg_danger_row">#1C1C1E</color>
+    <color name="fg_danger_border">#632528</color>
+    <color name="fg_warning">#FF9F0A</color>
+    <color name="fg_warning_bg">#38270E</color>
+    <color name="fg_info">#0A84FF</color>
+    <color name="fg_info_bg">#13263D</color>
+    <color name="fg_success">#30D158</color>
+    <color name="fg_success_bg">#12301C</color>
 
     <!-- Native-Scale Chart Bands -->
-    <color name="fg_chart_grid">#1A222D</color>
-    <color name="fg_chart_safe_band">#1634D399</color>
-    <color name="fg_chart_danger_band">#1AFB7185</color>
+    <color name="fg_chart_grid">#2C2C2E</color>
+    <color name="fg_chart_safe_band">#1830D158</color>
+    <color name="fg_chart_danger_band">#1CFF453A</color>
 
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>

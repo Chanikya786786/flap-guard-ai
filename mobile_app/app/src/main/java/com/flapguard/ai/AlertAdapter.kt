@@ -63,7 +63,7 @@ class AlertAdapter(
 
         holder.tvPatient.text = item.patientName
         val formattedTime = formatTimestamp(item.createdAtIso)
-        holder.tvTime.text = if (formattedTime.isNotBlank()) "$formattedTime  ·  Tap to open chart" else "Tap to open chart"
+        holder.tvTime.text = formattedTime.ifBlank { "Recent alert" }
 
         val cleanMsg = item.message
             .replace(Regex("""^(URGENT|WARNING|WATCH|MONITOR)\s*\[[^\]]+\]:\s*""", RegexOption.IGNORE_CASE), "")
@@ -93,8 +93,8 @@ class AlertAdapter(
             holder.tvTier.backgroundTintList = ColorStateList.valueOf(bg)
             holder.tvTier.setTextColor(ContextCompat.getColor(ctx, R.color.white))
             holder.btnAck.visibility = View.VISIBLE
-            holder.btnAck.setTextColor(ContextCompat.getColor(ctx, R.color.fg_cta_text))
-            holder.btnAck.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.fg_cta_bg))
+            holder.btnAck.setTextColor(ContextCompat.getColor(ctx, R.color.fg_primary_text))
+            holder.btnAck.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.fg_primary_soft))
             holder.tvAckedBy.visibility = View.GONE
             holder.btnAck.setOnClickListener { onAcknowledge(item) }
         }

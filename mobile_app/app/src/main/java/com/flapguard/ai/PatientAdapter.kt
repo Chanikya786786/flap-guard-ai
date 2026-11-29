@@ -59,10 +59,10 @@ class PatientAdapter(
 
         val isUrgent = item.riskTier == "Critical" || item.riskTier == "High"
         holder.btnCardAssess.backgroundTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_cta_bg else R.color.fg_surface_soft)
+            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_cta_bg else R.color.fg_primary_soft)
         )
         holder.btnCardAssess.setTextColor(
-            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_cta_text else R.color.fg_text_primary)
+            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_cta_text else R.color.fg_primary_text)
         )
 
         if (item.checkScheduleLabel.isNotBlank()) {

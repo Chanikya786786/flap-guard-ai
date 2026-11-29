@@ -6,10 +6,11 @@
     android:background="@color/fg_bg"
     android:orientation="vertical">
 
-    <!-- Clean Top Navigation Bar -->
+    <!-- iOS Translucent-Style Nav Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@color/fg_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="6dp"
@@ -25,12 +26,12 @@
             android:contentDescription="Back to Ward"
             android:padding="8dp"
             android:src="@drawable/ic_back"
-            app:tint="@color/fg_text_primary" />
+            app:tint="@color/fg_primary_text" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="2dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:orientation="vertical">
@@ -66,13 +67,13 @@
             android:layout_marginEnd="2dp"
             android:background="@drawable/bg_badge"
             android:fontFamily="@font/inter_semibold"
-            android:paddingStart="9dp"
+            android:paddingStart="10dp"
             android:paddingTop="3.5dp"
-            android:paddingEnd="9dp"
+            android:paddingEnd="10dp"
             android:paddingBottom="3.5dp"
             android:text="Healthy"
             android:textColor="@color/fg_success"
-            android:textSize="11sp" />
+            android:textSize="11.5sp" />
 
         <ImageButton
             android:id="@+id/btn_chart_more"
@@ -82,13 +83,8 @@
             android:contentDescription="More chart options"
             android:padding="6dp"
             android:src="@drawable/ic_more_vert"
-            app:tint="@color/fg_text_secondary" />
+            app:tint="@color/fg_primary_text" />
     </LinearLayout>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/fg_divider" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -100,15 +96,19 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="24dp">
+            android:paddingStart="16dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="20dp">
 
-            <!-- 1. Clinical Brief Section (Full-Bleed, Zero Box Soup) -->
+            <!-- 1. Pure White Clinical Summary Card -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_chart_guidance"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
                 app:cardBackgroundColor="@color/fg_surface"
-                app:cardCornerRadius="0dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -116,10 +116,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingStart="18dp"
-                    android:paddingTop="16dp"
-                    android:paddingEnd="18dp"
-                    android:paddingBottom="16dp">
+                    android:padding="16dp">
 
                     <TextView
                         android:id="@+id/tv_sheet_flap_info"
@@ -196,327 +193,321 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/fg_divider" />
-
-            <!-- 2. Bedside Monitor 4-Column Telemetry Strip -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingStart="10dp"
-                android:paddingTop="15dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="15dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tv_detail_delta"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@font/inter_semibold"
-                        android:fontFeatureSettings="tnum"
-                        android:letterSpacing="-0.02"
-                        android:text="--"
-                        android:textColor="@color/fg_text_primary"
-                        android:textSize="17.5sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="ΔT"
-                        android:textColor="@color/fg_text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tv_detail_spo2"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@font/inter_semibold"
-                        android:fontFeatureSettings="tnum"
-                        android:letterSpacing="-0.02"
-                        android:text="--"
-                        android:textColor="@color/fg_text_primary"
-                        android:textSize="17.5sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="SpO₂"
-                        android:textColor="@color/fg_text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1.15"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tv_detail_doppler"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@font/inter_semibold"
-                        android:fontFeatureSettings="tnum"
-                        android:letterSpacing="-0.02"
-                        android:text="--"
-                        android:textColor="@color/fg_text_primary"
-                        android:textSize="17.5sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Doppler"
-                        android:textColor="@color/fg_text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.95"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tv_detail_visual"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@font/inter_semibold"
-                        android:fontFeatureSettings="tnum"
-                        android:letterSpacing="-0.02"
-                        android:text="--"
-                        android:textColor="@color/fg_text_primary"
-                        android:textSize="17.5sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Visual"
-                        android:textColor="@color/fg_text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/fg_divider" />
-
-            <!-- 3. Native-Scale Perfusion Trajectory -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="18dp"
-                android:paddingTop="16dp"
-                android:paddingEnd="18dp"
-                android:paddingBottom="16dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter_semibold"
-                        android:text="Perfusion Trajectory"
-                        android:textColor="@color/fg_text_primary"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/tv_chart_threshold_hint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@font/inter_medium"
-                        android:fontFeatureSettings="tnum"
-                        android:text="Alert &lt; 90%"
-                        android:textColor="@color/fg_danger"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_segment_track"
-                    android:orientation="horizontal"
-                    android:padding="3dp">
-
-                    <TextView
-                        android:id="@+id/tab_metric_spo2"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter_medium"
-                        android:gravity="center"
-                        android:text="SpO₂"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/tab_metric_delta"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter_medium"
-                        android:gravity="center"
-                        android:text="ΔT"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/tab_metric_doppler"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter_medium"
-                        android:gravity="center"
-                        android:text="Doppler"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/tab_metric_risk"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter_medium"
-                        android:gravity="center"
-                        android:text="Risk"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <com.flapguard.ai.TrendChartView
-                    android:id="@+id/view_trend_chart"
-                    android:layout_width="match_parent"
-                    android:layout_height="196dp" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/fg_divider" />
-
-            <!-- 4. Bedside Exam (Conditional) -->
+            <!-- 2. Pure White 4-Column Tabular Vitals Card -->
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/card_chart_exam"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:visibility="gone"
+                android:layout_marginBottom="12dp"
                 app:cardBackgroundColor="@color/fg_surface"
-                app:cardCornerRadius="0dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
 
                     <LinearLayout
-                        android:layout_width="match_parent"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="16dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="16dp">
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_detail_delta"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter_semibold"
+                            android:fontFeatureSettings="tnum"
+                            android:letterSpacing="-0.02"
+                            android:text="--"
+                            android:textColor="@color/fg_text_primary"
+                            android:textSize="17sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/inter_semibold"
-                            android:letterSpacing="0.06"
-                            android:text="LATEST BEDSIDE EXAM"
+                            android:layout_marginTop="2dp"
+                            android:text="ΔT"
                             android:textColor="@color/fg_text_muted"
-                            android:textSize="10.5sp" />
-
-                        <LinearLayout
-                            android:id="@+id/ll_chart_exam_rows"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="vertical" />
+                            android:textSize="11sp" />
                     </LinearLayout>
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/fg_divider" />
+                    <View android:layout_width="0.75dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_detail_spo2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter_semibold"
+                            android:fontFeatureSettings="tnum"
+                            android:letterSpacing="-0.02"
+                            android:text="--"
+                            android:textColor="@color/fg_text_primary"
+                            android:textSize="17sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="SpO₂"
+                            android:textColor="@color/fg_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <View android:layout_width="0.75dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1.15"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_detail_doppler"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter_semibold"
+                            android:fontFeatureSettings="tnum"
+                            android:letterSpacing="-0.02"
+                            android:text="--"
+                            android:textColor="@color/fg_text_primary"
+                            android:textSize="17sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Doppler"
+                            android:textColor="@color/fg_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <View android:layout_width="0.75dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="0.95"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_detail_visual"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter_semibold"
+                            android:fontFeatureSettings="tnum"
+                            android:letterSpacing="-0.02"
+                            android:text="--"
+                            android:textColor="@color/fg_text_primary"
+                            android:textSize="17sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Visual"
+                            android:textColor="@color/fg_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 5. Chronological Assessment Log (Calm Status Dots, Zero Red Pill Spam) -->
-            <LinearLayout
+            <!-- 3. Apple Health Perfusion Trajectory Card -->
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="18dp"
-                android:paddingTop="16dp"
-                android:paddingEnd="18dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:text="Assessment Log"
-                    android:textColor="@color/fg_text_primary"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:id="@+id/tv_recent_empty"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Loading assessment timeline..."
-                    android:textColor="@color/fg_text_muted"
-                    android:textSize="12.5sp" />
+                android:layout_marginBottom="12dp"
+                app:cardBackgroundColor="@color/fg_surface"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
 
                 <LinearLayout
-                    android:id="@+id/ll_recent_readings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter_semibold"
+                            android:text="Perfusion Trajectory"
+                            android:textColor="@color/fg_text_primary"
+                            android:textSize="15.5sp" />
+
+                        <TextView
+                            android:id="@+id/tv_chart_threshold_hint"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter_medium"
+                            android:fontFeatureSettings="tnum"
+                            android:text="Alert &lt; 90%"
+                            android:textColor="@color/fg_danger"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_segment_track"
+                        android:orientation="horizontal"
+                        android:padding="2.5dp">
+
+                        <TextView
+                            android:id="@+id/tab_metric_spo2"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter_medium"
+                            android:gravity="center"
+                            android:text="SpO₂"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tab_metric_delta"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter_medium"
+                            android:gravity="center"
+                            android:text="ΔT"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tab_metric_doppler"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter_medium"
+                            android:gravity="center"
+                            android:text="Doppler"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tab_metric_risk"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter_medium"
+                            android:gravity="center"
+                            android:text="Risk"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <com.flapguard.ai.TrendChartView
+                        android:id="@+id/view_trend_chart"
+                        android:layout_width="match_parent"
+                        android:layout_height="196dp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 4. Bedside Exam Card (Conditional) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_chart_exam"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/fg_surface"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_semibold"
+                        android:letterSpacing="0.06"
+                        android:text="LATEST BEDSIDE EXAM"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="10.5sp" />
+
+                    <LinearLayout
+                        android:id="@+id/ll_chart_exam_rows"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 5. Chronological Assessment Log Card -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/fg_surface"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_semibold"
+                        android:text="Assessment Log"
+                        android:textColor="@color/fg_text_primary"
+                        android:textSize="15.5sp" />
+
+                    <TextView
+                        android:id="@+id/tv_recent_empty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Loading assessment timeline..."
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="12.5sp" />
+
+                    <LinearLayout
+                        android:id="@+id/ll_recent_readings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
-    <!-- Sticky Action Footer -->
+    <!-- Sticky iOS Bottom Action Bar -->
     <View
         android:layout_width="match_parent"
-        android:layout_height="1dp"
+        android:layout_height="0.75dp"
         android:background="@color/fg_divider" />
 
     <LinearLayout
@@ -542,10 +533,10 @@
             android:insetBottom="0dp"
             android:text="Log Outcome"
             android:textAllCaps="false"
-            android:textColor="@color/fg_text_primary"
-            android:textSize="13.5sp"
-            app:backgroundTint="@color/fg_surface_soft"
-            app:cornerRadius="12dp" />
+            android:textColor="@color/fg_primary_text"
+            android:textSize="14sp"
+            app:backgroundTint="@color/fg_primary_soft"
+            app:cornerRadius="13dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_sheet_assess"
@@ -558,9 +549,9 @@
             android:text="Assess Flap"
             android:textAllCaps="false"
             android:textColor="@color/fg_cta_text"
-            android:textSize="14.5sp"
+            android:textSize="15sp"
             app:backgroundTint="@color/fg_cta_bg"
-            app:cornerRadius="12dp"
+            app:cornerRadius="13dp"
             app:elevation="0dp" />
     </LinearLayout>
 </LinearLayout>
