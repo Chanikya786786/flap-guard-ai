@@ -48,3 +48,20 @@ data class ReadingPoint(
     val oodFlag: Boolean = false,
     val createdAtIso: String = ""
 )
+
+private val OVERDUE_HM_REGEX = Regex("""Overdue\s+(\d+)h\s+(\d+)m""")
+
+fun formatScheduleLabel(raw: String): String {
+    if (raw.isBlank()) return ""
+    return OVERDUE_HM_REGEX.replace(raw) { m ->
+        val hrs = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+        val mins = m.groupValues[2].toIntOrNull() ?: 0
+        if (hrs >= 24) {
+            val days = hrs / 24
+            val remH = hrs % 24
+            if (remH > 0) "Overdue ${days}d ${remH}h" else "Overdue ${days}d"
+        } else {
+            "Overdue ${hrs}h ${mins}m"
+        }
+    }
+}

@@ -67,7 +67,7 @@ class PatientAdapter(
 
         if (item.checkScheduleLabel.isNotBlank()) {
             holder.tvCheckSchedule.visibility = View.VISIBLE
-            holder.tvCheckSchedule.text = item.checkScheduleLabel
+            holder.tvCheckSchedule.text = formatScheduleLabel(item.checkScheduleLabel)
             holder.tvCheckSchedule.setTextColor(
                 ContextCompat.getColor(ctx, if (item.checkOverdue) R.color.fg_danger else R.color.fg_success)
             )

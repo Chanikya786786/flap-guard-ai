@@ -98,7 +98,7 @@ class PatientChartActivity : AppCompatActivity() {
         val tvSched = findViewById<TextView>(R.id.tv_detail_schedule)
         if (schedLabel.isNotBlank()) {
             tvSched.visibility = View.VISIBLE
-            tvSched.text = schedLabel
+            tvSched.text = formatScheduleLabel(schedLabel)
             tvSched.setTextColor(
                 ContextCompat.getColor(this, if (schedOverdue) R.color.fg_danger else R.color.fg_accent)
             )

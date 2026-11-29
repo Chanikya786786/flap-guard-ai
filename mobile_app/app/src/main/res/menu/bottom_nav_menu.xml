@@ -2,18 +2,18 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/nav_ward"
-        android:icon="@drawable/ic_ward"
+        android:icon="@drawable/selector_nav_ward"
         android:title="Ward" />
     <item
         android:id="@+id/nav_assess"
-        android:icon="@drawable/ic_assess"
+        android:icon="@drawable/selector_nav_assess"
         android:title="Assess" />
     <item
         android:id="@+id/nav_alerts"
-        android:icon="@drawable/ic_alerts"
+        android:icon="@drawable/selector_nav_alerts"
         android:title="Alerts" />
     <item
         android:id="@+id/nav_profile"
-        android:icon="@drawable/ic_profile"
+        android:icon="@drawable/selector_nav_profile"
         android:title="Profile" />
 </menu>

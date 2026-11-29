@@ -133,6 +133,8 @@ class DashboardActivity : AppCompatActivity() {
     private lateinit var btnWardAdd: ImageButton
     private lateinit var layoutExamFields: LinearLayout
     private lateinit var tvToggleExamLabel: TextView
+    private lateinit var tvExamBadge: TextView
+    private lateinit var ivExamChevron: ImageView
     private lateinit var segCapRefill: LinearLayout
     private lateinit var segTurgor: LinearLayout
     private lateinit var segPinprick: LinearLayout
@@ -438,6 +440,8 @@ class DashboardActivity : AppCompatActivity() {
         btnWardAdd = findViewById(R.id.btn_ward_add)
         layoutExamFields = findViewById(R.id.layout_exam_fields)
         tvToggleExamLabel = findViewById(R.id.tv_toggle_exam_label)
+        tvExamBadge = findViewById(R.id.tv_exam_badge)
+        ivExamChevron = findViewById(R.id.iv_exam_chevron)
         segCapRefill = findViewById(R.id.seg_cap_refill)
         segTurgor = findViewById(R.id.seg_turgor)
         segPinprick = findViewById(R.id.seg_pinprick)
@@ -610,8 +614,8 @@ class DashboardActivity : AppCompatActivity() {
         btnPickControlSkin.setOnClickListener {
             if (controlSkinBase64 != null) {
                 controlSkinBase64 = null
-                tvControlSkinStatus.text = "Healthy skin photo: optional (balances room lighting)"
-                btnPickControlSkin.text = "+ Add Skin"
+                tvControlSkinStatus.text = "Optional photo for pallor or congestion"
+                btnPickControlSkin.text = "+ Compare healthy skin"
                 showNotice("Control skin reference cleared.")
             } else {
                 suppressNextAppLock = true; controlSkinGalleryLauncher.launch("image/*")
@@ -987,8 +991,8 @@ class DashboardActivity : AppCompatActivity() {
             segCapRefill, "capillary_refill",
             listOf(
                 ExamOption("1–3s", "Normal (1-3s)", false),
-                ExamOption("<1s Ven", "Brisk <1s (Venous)", true),
-                ExamOption(">3s Art", "Sluggish >3s (Arterial)", true),
+                ExamOption("<1s Brisk", "Brisk <1s (Venous)", true),
+                ExamOption(">3s Slow", "Sluggish >3s (Arterial)", true),
                 ExamOption("Absent", "Absent", true)
             )
         )
@@ -1004,7 +1008,7 @@ class DashboardActivity : AppCompatActivity() {
             segPinprick, "pinprick_bleeding",
             listOf(
                 ExamOption("Bright Red", "Bright Red (Normal)", false),
-                ExamOption("Dark Ven", "Dark Rapid (Venous)", true),
+                ExamOption("Dark Rapid", "Dark Rapid (Venous)", true),
                 ExamOption("Minimal", "None / Minimal (Arterial)", true)
             )
         )
@@ -1014,8 +1018,8 @@ class DashboardActivity : AppCompatActivity() {
                 ExamOption("Tri", "Triphasic", false),
                 ExamOption("Bi", "Biphasic", false),
                 ExamOption("Weak", "Weak / Monophasic", true),
-                ExamOption("Ven", "Venous Hum", true),
-                ExamOption("None", "Absent", true)
+                ExamOption("Ven Only", "Venous Hum", true),
+                ExamOption("Absent", "Absent", true)
             )
         )
     }
@@ -1147,12 +1151,12 @@ class DashboardActivity : AppCompatActivity() {
     private fun updateExamToggleBadge() {
         val count = examSelection.size
         val expanded = layoutExamFields.visibility == View.VISIBLE
-        val prefix = if (expanded) "−" else "+"
-        tvToggleExamLabel.text = if (count > 0) {
-            "$prefix Bedside Physical Exam ($count selected)"
-        } else {
-            "$prefix Bedside Physical Exam (Optional)"
-        }
+        tvToggleExamLabel.text = "Bedside Physical Exam"
+        tvExamBadge.text = if (count > 0) "$count selected" else "Optional"
+        tvExamBadge.setTextColor(
+            ContextCompat.getColor(this, if (count > 0) R.color.fg_primary_text else R.color.fg_text_muted)
+        )
+        ivExamChevron.animate().rotation(if (expanded) 90f else 0f).setDuration(150L).start()
     }
 
     private fun resetVitalTileHints() {
@@ -1281,7 +1285,7 @@ class DashboardActivity : AppCompatActivity() {
             tvSelectedPatientSub.text = String.format(
                 Locale.US, "%s  •  %s  •  %.1fh post-op", p.mrn, p.flapType, p.hoursPostOp
             )
-            etHours.hint = String.format(Locale.US, "Auto (%.1fh)", p.hoursPostOp)
+            etHours.hint = String.format(Locale.US, "%.1fh live", p.hoursPostOp)
             resetVitalTileHints()
         } else {
             tvSelectedAvatar.text = "--"

@@ -261,10 +261,20 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/tv_sbar_reliability"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="7dp"
+            android:fontFamily="@font/inter_medium"
+            android:textColor="@color/fg_text_muted"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/tv_sbar_a"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="3dp"
             android:layout_marginBottom="12dp"
             android:lineSpacingMultiplier="1.25"
             android:textColor="@color/fg_text_secondary"

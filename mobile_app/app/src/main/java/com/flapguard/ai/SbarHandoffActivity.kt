@@ -114,7 +114,7 @@ class SbarHandoffActivity : AppCompatActivity() {
                 val genLocal = h.optString("generated_at_local", "")
                     .ifBlank { h.optString("generated_at_utc", "").substringBefore(" (") }
                 val genBy = h.optString("generated_by", "")
-                tvMeta.text = if (genBy.isNotBlank()) "$genLocal  •  $genBy" else genLocal
+                tvMeta.text = if (genBy.isNotBlank()) "$genLocal  ·  $genBy" else genLocal
 
                 tvKpiTotal.text = h.optInt("total_patients", 0).toString()
                 tvKpiCrit.text = h.optInt("critical_high_count", 0).toString()
@@ -136,7 +136,6 @@ class SbarHandoffActivity : AppCompatActivity() {
         }
         tvEmpty.visibility = View.GONE
         val inflater = LayoutInflater.from(this)
-        val density = resources.displayMetrics.density
         val colNormal = ContextCompat.getColor(this, R.color.fg_text_primary)
         val colDanger = ContextCompat.getColor(this, R.color.fg_danger)
         val colWarning = ContextCompat.getColor(this, R.color.fg_warning)
@@ -147,7 +146,7 @@ class SbarHandoffActivity : AppCompatActivity() {
             val card = cardView.findViewById<MaterialCardView>(R.id.card_sbar_patient)
             val tier = p.optString("tier", "Unassessed")
             val schedObj = p.optJSONObject("schedule")
-            val schedLbl = schedObj?.optString("status_label").orEmpty()
+            val schedLbl = formatScheduleLabel(schedObj?.optString("status_label").orEmpty())
             val overdue = schedObj?.optBoolean("overdue", false) ?: false
             val oodFlag = p.optBoolean("ood_flag", false)
             val pid = p.optInt("patient_id", -1)
@@ -173,7 +172,7 @@ class SbarHandoffActivity : AppCompatActivity() {
                 tvSched.visibility = View.VISIBLE
                 tvSched.text = schedLbl
                 tvSched.setTextColor(
-                    ContextCompat.getColor(this, if (overdue) R.color.fg_danger else R.color.fg_accent)
+                    ContextCompat.getColor(this, if (overdue) R.color.fg_danger else R.color.fg_success)
                 )
             } else {
                 tvSched.visibility = View.GONE
@@ -181,13 +180,21 @@ class SbarHandoffActivity : AppCompatActivity() {
 
             cardView.findViewById<TextView>(R.id.tv_sbar_ood).visibility = if (oodFlag) View.VISIBLE else View.GONE
 
-            cardView.findViewById<TextView>(R.id.tv_sbar_s).text = p.optString("situation")
+            // Never display contradictory "Stable" on an OOD probe-artifact reading
+            var situationTxt = p.optString("situation")
+            if (oodFlag) {
+                situationTxt = situationTxt
+                    .replace(" · Stable · Verify Probe (OOD)", " · Unverified (Probe Check)")
+                    .replace(" · Stable", " · Unverified (Probe Check)")
+            }
+            cardView.findViewById<TextView>(R.id.tv_sbar_s).text = situationTxt
             cardView.findViewById<TextView>(R.id.tv_sbar_b).text = p.optString("background")
 
-            // Structured 4-column tabular vitals inside A (no clipped pipe-wall)
             val vitals = p.optJSONObject("vitals")
             val llGrid = cardView.findViewById<LinearLayout>(R.id.ll_sbar_vitals_grid)
+            val tvRel = cardView.findViewById<TextView>(R.id.tv_sbar_reliability)
             val tvA = cardView.findViewById<TextView>(R.id.tv_sbar_a)
+
             if (vitals != null) {
                 llGrid.visibility = View.VISIBLE
                 val dt = vitals.optDouble("temp_delta_c", 0.0)
@@ -217,19 +224,27 @@ class SbarHandoffActivity : AppCompatActivity() {
                     }
                 )
 
-                val exam = p.optString("bedside_exam", "")
                 val conf = p.optString("confidence_label", "")
-                val subParts = mutableListOf<String>()
-                if (conf.isNotBlank()) subParts.add("Reliability: $conf")
-                if (exam.isNotBlank()) subParts.add(exam)
-                if (subParts.isNotEmpty()) {
+                if (conf.isNotBlank()) {
+                    tvRel.visibility = View.VISIBLE
+                    tvRel.text = "Reliability: $conf"
+                    tvRel.setTextColor(
+                        ContextCompat.getColor(this, if (oodFlag) R.color.fg_warning else R.color.fg_text_muted)
+                    )
+                } else {
+                    tvRel.visibility = View.GONE
+                }
+
+                val exam = p.optString("bedside_exam", "")
+                if (exam.isNotBlank()) {
                     tvA.visibility = View.VISIBLE
-                    tvA.text = subParts.joinToString("  •  ")
+                    tvA.text = "Bedside Exam: $exam"
                 } else {
                     tvA.visibility = View.GONE
                 }
             } else {
                 llGrid.visibility = View.GONE
+                tvRel.visibility = View.GONE
                 tvA.visibility = View.VISIBLE
                 tvA.text = p.optString("assessment")
             }

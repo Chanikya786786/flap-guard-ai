@@ -70,6 +70,10 @@ class AlertAdapter(
             .trim()
         holder.tvMessage.text = cleanMsg.ifBlank { item.message }
 
+        val isCrit = item.riskTier == "Critical"
+        val dotColor = ContextCompat.getColor(ctx, if (isCrit) R.color.fg_danger else R.color.fg_warning)
+        holder.viewAccent.backgroundTintList = ColorStateList.valueOf(dotColor)
+
         holder.itemView.setOnClickListener { onCardClick(item) }
 
         if (item.acknowledged) {
@@ -81,16 +85,10 @@ class AlertAdapter(
             holder.btnAck.visibility = View.GONE
             holder.tvAckedBy.visibility = View.VISIBLE
             holder.tvAckedBy.setTextColor(colMuted)
-            holder.tvAckedBy.text = if (item.groupedCount > 1) {
-                "Reviewed by ${item.acknowledgedBy} · ${item.groupedCount} events"
-            } else {
-                "Reviewed by ${item.acknowledgedBy}"
-            }
+            holder.tvAckedBy.text = "Reviewed by ${item.acknowledgedBy}"
         } else {
-            val isCrit = item.riskTier == "Critical"
-            val bg = ContextCompat.getColor(ctx, if (isCrit) R.color.fg_danger else R.color.fg_warning)
             holder.tvTier.text = item.riskTier
-            holder.tvTier.backgroundTintList = ColorStateList.valueOf(bg)
+            holder.tvTier.backgroundTintList = ColorStateList.valueOf(dotColor)
             holder.tvTier.setTextColor(ContextCompat.getColor(ctx, R.color.white))
             holder.btnAck.visibility = View.VISIBLE
             holder.btnAck.setTextColor(ContextCompat.getColor(ctx, R.color.fg_primary_text))
@@ -112,6 +110,7 @@ class AlertAdapter(
 
     class AlertViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val card: MaterialCardView = view.findViewById(R.id.card_alert)
+        val viewAccent: View = view.findViewById(R.id.view_alert_accent)
         val tvPatient: TextView = view.findViewById(R.id.tv_alert_patient)
         val tvTime: TextView = view.findViewById(R.id.tv_alert_time)
         val tvTier: TextView = view.findViewById(R.id.tv_alert_tier)
