@@ -12,8 +12,8 @@ android {
         applicationId = "com.flapguard.ai"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "100.0"
+        versionCode = 11
+        versionName = "100.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

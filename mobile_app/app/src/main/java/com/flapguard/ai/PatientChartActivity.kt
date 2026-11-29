@@ -85,7 +85,7 @@ class PatientChartActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.tv_sheet_patient_name).text = fullName
         findViewById<TextView>(R.id.tv_sheet_patient_meta).text = String.format(
-            Locale.US, "%s  •  %dy  •  %.1fh post-op", mrn, age, hoursPostOp
+            Locale.US, "%s · %dy · %.1fh post-op", mrn, age, hoursPostOp
         )
         findViewById<TextView>(R.id.tv_sheet_flap_info).text = "$flapType — $surgerySite"
 
@@ -137,7 +137,7 @@ class PatientChartActivity : AppCompatActivity() {
         val tvVisual = findViewById<TextView>(R.id.tv_detail_visual)
         if (intent.getBooleanExtra("has_visual", false)) {
             val v = intent.getDoubleExtra("visual_score", 0.0)
-            tvVisual.text = String.format(Locale.US, "%.0f", v)
+            tvVisual.text = String.format(Locale.US, "%.0f/100", v)
             tvVisual.setTextColor(
                 when {
                     v < 50.0 -> colDanger
@@ -221,7 +221,7 @@ class PatientChartActivity : AppCompatActivity() {
     }
 
     private fun applyTrendAndConfidence(trend: String, conf: String, ood: Boolean) {
-        tvTrendBadge.text = "· $trend"
+        tvTrendBadge.text = "Trend: $trend"
         val isWorsening = trend.contains("Deteriorat", true) || trend.contains("Compromise", true)
         val isImproving = trend.contains("Improv", true)
         val tFg = when {
@@ -230,7 +230,7 @@ class PatientChartActivity : AppCompatActivity() {
             else -> R.color.fg_primary_text
         }
         tvTrendBadge.setTextColor(ContextCompat.getColor(this, tFg))
-        tvConfBadge.text = "· Rel: ${conf.substringBefore(" —")}"
+        tvConfBadge.text = "· Reliability: ${conf.substringBefore(" —")}"
         tvOodWarning.visibility = if (ood) View.VISIBLE else View.GONE
     }
 
@@ -256,7 +256,7 @@ class PatientChartActivity : AppCompatActivity() {
             val active = (m == mode)
             if (active) {
                 tv.setBackgroundResource(R.drawable.bg_segment_active)
-                tv.elevation = elev
+                tv.elevation = 0f
                 tv.setTextColor(activeFg)
             } else {
                 tv.background = null
@@ -410,8 +410,8 @@ class PatientChartActivity : AppCompatActivity() {
 
     private fun tierColors(tier: String): Pair<Int, Int> {
         return when (tier) {
-            "Critical" -> ContextCompat.getColor(this, R.color.fg_danger_bg) to ContextCompat.getColor(this, R.color.fg_danger)
-            "High" -> ContextCompat.getColor(this, R.color.fg_warning_bg) to ContextCompat.getColor(this, R.color.fg_warning)
+            "Critical" -> ContextCompat.getColor(this, R.color.fg_danger) to ContextCompat.getColor(this, R.color.white)
+            "High" -> ContextCompat.getColor(this, R.color.fg_warning) to ContextCompat.getColor(this, R.color.white)
             "Moderate" -> ContextCompat.getColor(this, R.color.fg_info_bg) to ContextCompat.getColor(this, R.color.fg_info)
             "Low" -> ContextCompat.getColor(this, R.color.fg_success_bg) to ContextCompat.getColor(this, R.color.fg_success)
             else -> ContextCompat.getColor(this, R.color.fg_surface_soft) to ContextCompat.getColor(this, R.color.fg_text_muted)

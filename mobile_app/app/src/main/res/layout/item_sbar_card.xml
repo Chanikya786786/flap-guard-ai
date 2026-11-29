@@ -10,7 +10,7 @@
     android:foreground="?attr/selectableItemBackground"
     app:cardBackgroundColor="@color/fg_surface"
     app:cardCornerRadius="18dp"
-    app:cardElevation="1dp"
+    app:cardElevation="0dp"
     app:strokeWidth="0dp">
 
     <LinearLayout
@@ -64,29 +64,28 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Clean Single-Line Meta (MRN · Schedule · OOD) -->
+        <TextView
+            android:id="@+id/tv_sbar_mrn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:fontFeatureSettings="tnum"
+            android:text="MRN-2026-102"
+            android:textColor="@color/fg_text_muted"
+            android:textSize="11.5sp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="3dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tv_sbar_mrn"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFeatureSettings="tnum"
-                android:text="MRN-2026-102"
-                android:textColor="@color/fg_text_muted"
-                android:textSize="11.5sp" />
 
             <TextView
                 android:id="@+id/tv_sbar_sched"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:fontFamily="@font/inter_medium"
+                android:fontFamily="@font/inter_semibold"
                 android:fontFeatureSettings="tnum"
                 android:text=""
                 android:textSize="11.5sp" />

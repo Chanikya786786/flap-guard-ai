@@ -38,16 +38,24 @@ class PatientAdapter(
         holder.tvFlap.text = "${item.flapType} — ${item.surgerySite}"
 
         val (badgeLabel, badgeBgRes, badgeFgRes) = when (item.riskTier) {
-            "Critical" -> Triple("● Critical", R.color.fg_danger_bg, R.color.fg_danger)
-            "High" -> Triple("● High Risk", R.color.fg_warning_bg, R.color.fg_warning)
-            "Moderate" -> Triple("● Watch", R.color.fg_info_bg, R.color.fg_info)
-            "Low" -> Triple("● Healthy", R.color.fg_success_bg, R.color.fg_success)
+            "Critical" -> Triple("Critical", R.color.fg_danger, R.color.white)
+            "High" -> Triple("High Risk", R.color.fg_warning, R.color.white)
+            "Moderate" -> Triple("Watch", R.color.fg_info_bg, R.color.fg_info)
+            "Low" -> Triple("Healthy", R.color.fg_success_bg, R.color.fg_success)
             else -> Triple("New", R.color.fg_surface_soft, R.color.fg_text_muted)
         }
 
         holder.tvBadge.text = badgeLabel
         holder.tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, badgeBgRes))
         holder.tvBadge.setTextColor(ContextCompat.getColor(ctx, badgeFgRes))
+
+        val isUrgent = item.riskTier == "Critical" || item.riskTier == "High"
+        holder.btnCardAssess.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_primary else R.color.fg_surface_soft)
+        )
+        holder.btnCardAssess.setTextColor(
+            ContextCompat.getColor(ctx, if (isUrgent) R.color.white else R.color.fg_text_primary)
+        )
 
         if (item.checkScheduleLabel.isNotBlank()) {
             holder.tvCheckSchedule.visibility = View.VISIBLE

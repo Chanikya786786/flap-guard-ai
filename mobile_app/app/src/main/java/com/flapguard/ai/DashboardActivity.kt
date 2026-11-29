@@ -139,6 +139,7 @@ class DashboardActivity : AppCompatActivity() {
     private lateinit var segDopplerQual: LinearLayout
     private val examSelection = mutableMapOf<String, String>()
     private val examSegmentRenderers = mutableListOf<() -> Unit>()
+    private lateinit var layoutRefreshContainer: FrameLayout
     private lateinit var btnRefreshAll: ImageButton
     private lateinit var progressSync: ProgressBar
     private lateinit var bottomNav: BottomNavigationView
@@ -338,8 +339,15 @@ class DashboardActivity : AppCompatActivity() {
         )
         receiverRegistered = true
 
+        syncActiveTabUi(bottomNav.selectedItemId, triggerFetch = false)
+        bottomNav.post { syncActiveTabUi(bottomNav.selectedItemId, triggerFetch = false) }
         syncAll()
         handleNotificationIntent(intent)
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        bottomNav.post { syncActiveTabUi(bottomNav.selectedItemId, triggerFetch = false) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -433,6 +441,7 @@ class DashboardActivity : AppCompatActivity() {
         segTurgor = findViewById(R.id.seg_turgor)
         segPinprick = findViewById(R.id.seg_pinprick)
         segDopplerQual = findViewById(R.id.seg_doppler_qual)
+        layoutRefreshContainer = findViewById(R.id.layout_refresh_container)
         btnRefreshAll = findViewById(R.id.btn_refresh_all)
         progressSync = findViewById(R.id.progress_sync)
         bottomNav = findViewById(R.id.bottom_nav)
@@ -522,40 +531,51 @@ class DashboardActivity : AppCompatActivity() {
     }
 
     private fun updateAckAllVisibility() {
-        val onAlerts = bottomNav.selectedItemId == R.id.nav_alerts
+        val selected = bottomNav.selectedItemId
+        val onWard = selected == R.id.nav_ward
+        val onAlerts = selected == R.id.nav_alerts
         btnAckAll.visibility = if (onAlerts && unackCount > 0) View.VISIBLE else View.GONE
-        val onWard = bottomNav.selectedItemId == R.id.nav_ward
         btnWardHandoff.visibility = if (onWard) View.VISIBLE else View.GONE
         btnWardAdd.visibility = if (onWard) View.VISIBLE else View.GONE
+        layoutRefreshContainer.visibility = if (onWard || onAlerts) View.VISIBLE else View.GONE
+    }
+
+    private fun syncActiveTabUi(tabId: Int, triggerFetch: Boolean) {
+        val activeTab = if (tabId in setOf(R.id.nav_ward, R.id.nav_assess, R.id.nav_alerts, R.id.nav_profile)) {
+            tabId
+        } else {
+            R.id.nav_ward
+        }
+        sectionWard.visibility = if (activeTab == R.id.nav_ward) View.VISIBLE else View.GONE
+        sectionAssess.visibility = if (activeTab == R.id.nav_assess) View.VISIBLE else View.GONE
+        sectionAlerts.visibility = if (activeTab == R.id.nav_alerts) View.VISIBLE else View.GONE
+        sectionProfile.visibility = if (activeTab == R.id.nav_profile) View.VISIBLE else View.GONE
+
+        when (activeTab) {
+            R.id.nav_ward -> {
+                tvToolbarTitle.text = "Ward"
+                if (triggerFetch) fetchPatients()
+            }
+            R.id.nav_assess -> {
+                tvToolbarTitle.text = "Assess"
+                scrollAssess.post { scrollAssess.scrollTo(0, 0) }
+            }
+            R.id.nav_alerts -> {
+                tvToolbarTitle.text = "Alerts"
+                if (triggerFetch) fetchAlerts(silent = false)
+            }
+            R.id.nav_profile -> {
+                tvToolbarTitle.text = "Profile"
+                sectionProfile.post { sectionProfile.scrollTo(0, 0) }
+                if (triggerFetch) fetchProfileStats()
+            }
+        }
+        updateAckAllVisibility()
     }
 
     private fun setupNavigation() {
         bottomNav.setOnItemSelectedListener { item ->
-            sectionWard.visibility = if (item.itemId == R.id.nav_ward) View.VISIBLE else View.GONE
-            sectionAssess.visibility = if (item.itemId == R.id.nav_assess) View.VISIBLE else View.GONE
-            sectionAlerts.visibility = if (item.itemId == R.id.nav_alerts) View.VISIBLE else View.GONE
-            sectionProfile.visibility = if (item.itemId == R.id.nav_profile) View.VISIBLE else View.GONE
-
-            when (item.itemId) {
-                R.id.nav_ward -> {
-                    tvToolbarTitle.text = "Ward"
-                    fetchPatients()
-                }
-                R.id.nav_assess -> {
-                    tvToolbarTitle.text = "Assess"
-                    scrollAssess.post { scrollAssess.scrollTo(0, 0) }
-                }
-                R.id.nav_alerts -> {
-                    tvToolbarTitle.text = "Alerts"
-                    fetchAlerts(silent = false)
-                }
-                R.id.nav_profile -> {
-                    tvToolbarTitle.text = "Profile"
-                    sectionProfile.post { sectionProfile.scrollTo(0, 0) }
-                    fetchProfileStats()
-                }
-            }
-            mainHandler.post { updateAckAllVisibility() }
+            syncActiveTabUi(item.itemId, triggerFetch = true)
             true
         }
     }
@@ -997,42 +1017,57 @@ class DashboardActivity : AppCompatActivity() {
     private fun buildExamRow(container: LinearLayout, key: String, options: List<ExamOption>) {
         container.removeAllViews()
         val views = mutableListOf<Pair<TextView, ExamOption>>()
-        val elev = resources.displayMetrics.density * 1.5f
+        val dividers = mutableListOf<View>()
+        val density = resources.displayMetrics.density
         fun renderRow() {
             val chosen = examSelection[key]
             val colDanger = ContextCompat.getColor(this, R.color.fg_danger)
             val colDangerBg = ContextCompat.getColor(this, R.color.fg_danger_bg)
             val colActiveText = ContextCompat.getColor(this, R.color.fg_text_primary)
-            val colIdleText = ContextCompat.getColor(this, R.color.fg_text_muted)
-            for ((tv, opt) in views) {
-                val active = (chosen == opt.backendValue)
+            val colIdleText = ContextCompat.getColor(this, R.color.fg_text_secondary)
+            val activeIdx = views.indexOfFirst { it.second.backendValue == chosen }
+            for ((idx, pair) in views.withIndex()) {
+                val (tv, opt) = pair
+                val active = (idx == activeIdx)
                 if (active) {
                     if (opt.abnormal) {
                         tv.setBackgroundResource(R.drawable.bg_segment_pill)
                         tv.backgroundTintList = ColorStateList.valueOf(colDangerBg)
                         tv.setTextColor(colDanger)
-                        tv.elevation = 0f
                     } else {
                         tv.setBackgroundResource(R.drawable.bg_segment_active)
                         tv.backgroundTintList = null
                         tv.setTextColor(colActiveText)
-                        tv.elevation = elev
                     }
                     tv.setTypeface(null, Typeface.BOLD)
                 } else {
                     tv.background = null
                     tv.backgroundTintList = null
-                    tv.elevation = 0f
                     tv.setTextColor(colIdleText)
                     tv.setTypeface(null, Typeface.NORMAL)
                 }
             }
+            for ((i, div) in dividers.withIndex()) {
+                val hide = (activeIdx == i || activeIdx == i + 1)
+                div.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+            }
         }
-        for (opt in options) {
+        for ((idx, opt) in options.withIndex()) {
+            if (idx > 0) {
+                val div = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        (1f * density).toInt().coerceAtLeast(1),
+                        (16f * density).toInt()
+                    ).apply { gravity = Gravity.CENTER_VERTICAL }
+                    setBackgroundColor(ContextCompat.getColor(this@DashboardActivity, R.color.fg_border_strong))
+                }
+                dividers.add(div)
+                container.addView(div)
+            }
             val tv = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 text = opt.label
-                textSize = 11f
+                textSize = 11.5f
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setOnClickListener {
@@ -1159,14 +1194,14 @@ class DashboardActivity : AppCompatActivity() {
 
         if (showingActive) {
             tabAlertsActive.setBackgroundResource(R.drawable.bg_segment_active)
-            tabAlertsActive.elevation = elev
+            tabAlertsActive.elevation = 0f
             tabAlertsActive.setTextColor(activeFg)
             tabAlertsHistory.background = null
             tabAlertsHistory.elevation = 0f
             tabAlertsHistory.setTextColor(idleFg)
         } else {
             tabAlertsHistory.setBackgroundResource(R.drawable.bg_segment_active)
-            tabAlertsHistory.elevation = elev
+            tabAlertsHistory.elevation = 0f
             tabAlertsHistory.setTextColor(activeFg)
             tabAlertsActive.background = null
             tabAlertsActive.elevation = 0f

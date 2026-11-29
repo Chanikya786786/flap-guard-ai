@@ -157,10 +157,10 @@ class SbarHandoffActivity : AppCompatActivity() {
             cardView.findViewById<TextView>(R.id.tv_sbar_mrn).text = p.optString("mrn")
 
             val tvTier = cardView.findViewById<TextView>(R.id.tv_sbar_tier)
-            tvTier.text = if (tier == "Low") "● Healthy" else "● $tier"
+            tvTier.text = if (tier == "Low") "Healthy" else tier
             val (tBg, tFg) = when (tier) {
-                "Critical" -> ContextCompat.getColor(this, R.color.fg_danger_bg) to colDanger
-                "High" -> ContextCompat.getColor(this, R.color.fg_warning_bg) to colWarning
+                "Critical" -> colDanger to ContextCompat.getColor(this, R.color.white)
+                "High" -> colWarning to ContextCompat.getColor(this, R.color.white)
                 "Moderate" -> ContextCompat.getColor(this, R.color.fg_info_bg) to ContextCompat.getColor(this, R.color.fg_info)
                 "Low" -> ContextCompat.getColor(this, R.color.fg_success_bg) to ContextCompat.getColor(this, R.color.fg_success)
                 else -> ContextCompat.getColor(this, R.color.fg_surface_soft) to ContextCompat.getColor(this, R.color.fg_text_muted)
@@ -171,7 +171,7 @@ class SbarHandoffActivity : AppCompatActivity() {
             val tvSched = cardView.findViewById<TextView>(R.id.tv_sbar_sched)
             if (schedLbl.isNotBlank()) {
                 tvSched.visibility = View.VISIBLE
-                tvSched.text = "· $schedLbl"
+                tvSched.text = schedLbl
                 tvSched.setTextColor(
                     ContextCompat.getColor(this, if (overdue) R.color.fg_danger else R.color.fg_accent)
                 )

@@ -101,7 +101,7 @@
                 android:layout_marginBottom="14dp"
                 app:cardBackgroundColor="@color/fg_surface"
                 app:cardCornerRadius="18dp"
-                app:cardElevation="1dp"
+                app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
                 <LinearLayout

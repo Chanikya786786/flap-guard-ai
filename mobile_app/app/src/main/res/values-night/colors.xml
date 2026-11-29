@@ -15,7 +15,7 @@
     <color name="fg_segment_surface">#243244</color>
 
     <!-- Deep OLED-Safe Borderless Surfaces -->
-    <color name="fg_bg">#080C11</color>
+    <color name="fg_bg">#070B10</color>
     <color name="fg_surface">#121923</color>
     <color name="fg_surface_soft">#1A2432</color>
     <color name="fg_input_bg">#17212E</color>

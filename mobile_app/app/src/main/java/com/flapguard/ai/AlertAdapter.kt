@@ -73,25 +73,25 @@ class AlertAdapter(
         holder.itemView.setOnClickListener { onCardClick(item) }
 
         if (item.acknowledged) {
-            val colOk = ContextCompat.getColor(ctx, R.color.fg_success)
-            val colOkBg = ContextCompat.getColor(ctx, R.color.fg_success_bg)
-            holder.tvTier.text = if (item.groupedCount > 1) "✓ Reviewed ×${item.groupedCount}" else "✓ Reviewed"
-            holder.tvTier.backgroundTintList = ColorStateList.valueOf(colOkBg)
-            holder.tvTier.setTextColor(colOk)
+            val colMuted = ContextCompat.getColor(ctx, R.color.fg_text_muted)
+            val colSoftBg = ContextCompat.getColor(ctx, R.color.fg_surface_soft)
+            holder.tvTier.text = if (item.groupedCount > 1) "Reviewed ×${item.groupedCount}" else "Reviewed"
+            holder.tvTier.backgroundTintList = ColorStateList.valueOf(colSoftBg)
+            holder.tvTier.setTextColor(colMuted)
             holder.btnAck.visibility = View.GONE
             holder.tvAckedBy.visibility = View.VISIBLE
+            holder.tvAckedBy.setTextColor(colMuted)
             holder.tvAckedBy.text = if (item.groupedCount > 1) {
-                "Reviewed by ${item.acknowledgedBy}  ·  ${item.groupedCount} events"
+                "Reviewed by ${item.acknowledgedBy} · ${item.groupedCount} events"
             } else {
                 "Reviewed by ${item.acknowledgedBy}"
             }
         } else {
             val isCrit = item.riskTier == "Critical"
-            val accent = ContextCompat.getColor(ctx, if (isCrit) R.color.fg_danger else R.color.fg_warning)
-            val bg = ContextCompat.getColor(ctx, if (isCrit) R.color.fg_danger_bg else R.color.fg_warning_bg)
-            holder.tvTier.text = "● ${item.riskTier}"
+            val bg = ContextCompat.getColor(ctx, if (isCrit) R.color.fg_danger else R.color.fg_warning)
+            holder.tvTier.text = item.riskTier
             holder.tvTier.backgroundTintList = ColorStateList.valueOf(bg)
-            holder.tvTier.setTextColor(accent)
+            holder.tvTier.setTextColor(ContextCompat.getColor(ctx, R.color.white))
             holder.btnAck.visibility = View.VISIBLE
             holder.btnAck.setTextColor(ContextCompat.getColor(ctx, R.color.fg_primary_text))
             holder.btnAck.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.fg_primary_soft))

@@ -15,7 +15,7 @@
     <color name="fg_segment_surface">#FFFFFF</color>
 
     <!-- Borderless Depth Surfaces -->
-    <color name="fg_bg">#F1F4F8</color>
+    <color name="fg_bg">#EBEEF3</color>
     <color name="fg_surface">#FFFFFF</color>
     <color name="fg_surface_soft">#EEF2F6</color>
     <color name="fg_input_bg">#F2F5F9</color>

@@ -86,6 +86,7 @@
             app:cornerRadius="17dp" />
 
         <FrameLayout
+            android:id="@+id/layout_refresh_container"
             android:layout_width="36dp"
             android:layout_height="36dp">
 
@@ -153,7 +154,7 @@
                         android:paddingStart="14dp"
                         android:paddingTop="10dp"
                         android:paddingEnd="14dp"
-                        android:paddingBottom="10dp"
+                        android:paddingBottom="12dp"
                         android:text=""
                         android:textColor="@color/fg_warning"
                         android:textSize="12.5sp" />
@@ -180,7 +181,7 @@
                         android:paddingStart="14dp"
                         android:paddingTop="10dp"
                         android:paddingEnd="12dp"
-                        android:paddingBottom="10dp">
+                        android:paddingBottom="12dp">
 
                         <View
                             android:layout_width="8dp"
@@ -348,7 +349,7 @@
                     android:visibility="gone"
                     app:cardBackgroundColor="@color/fg_surface"
                     app:cardCornerRadius="18dp"
-                    app:cardElevation="1dp"
+                    app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
                     <LinearLayout
@@ -424,7 +425,7 @@
                         android:foreground="?attr/selectableItemBackground"
                         app:cardBackgroundColor="@color/fg_surface"
                         app:cardCornerRadius="18dp"
-                        app:cardElevation="1dp"
+                        app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
                         <LinearLayout
@@ -496,7 +497,7 @@
                         android:layout_marginBottom="12dp"
                         app:cardBackgroundColor="@color/fg_surface"
                         app:cardCornerRadius="18dp"
-                        app:cardElevation="1dp"
+                        app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
                         <LinearLayout
@@ -556,7 +557,7 @@
                                     android:paddingStart="13dp"
                                     android:paddingTop="11dp"
                                     android:paddingEnd="13dp"
-                                    android:paddingBottom="10dp">
+                                    android:paddingBottom="12dp">
 
                                     <TextView
                                         android:layout_width="wrap_content"
@@ -574,7 +575,7 @@
                                         android:background="@null"
                                         android:fontFamily="@font/inter_semibold"
                                         android:fontFeatureSettings="tnum"
-                                        android:hint="36.2"
+                                        android:hint="--.-"
                                         android:imeOptions="actionNext"
                                         android:inputType="numberDecimal"
                                         android:maxLines="1"
@@ -586,7 +587,7 @@
                                         android:id="@+id/tv_hint_ir_temp"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginTop="1dp"
+                                        android:layout_marginTop="5dp"
                                         android:fontFeatureSettings="tnum"
                                         android:text="Ref 35.5–37.5°C"
                                         android:textColor="@color/fg_text_muted"
@@ -605,7 +606,7 @@
                                     android:paddingStart="13dp"
                                     android:paddingTop="11dp"
                                     android:paddingEnd="13dp"
-                                    android:paddingBottom="10dp">
+                                    android:paddingBottom="12dp">
 
                                     <TextView
                                         android:layout_width="wrap_content"
@@ -623,7 +624,7 @@
                                         android:background="@null"
                                         android:fontFamily="@font/inter_semibold"
                                         android:fontFeatureSettings="tnum"
-                                        android:hint="36.7"
+                                        android:hint="--.-"
                                         android:imeOptions="actionNext"
                                         android:inputType="numberDecimal"
                                         android:maxLines="1"
@@ -635,7 +636,7 @@
                                         android:id="@+id/tv_hint_ctrl_temp"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginTop="1dp"
+                                        android:layout_marginTop="5dp"
                                         android:fontFeatureSettings="tnum"
                                         android:text="Normal ΔT &lt; 1.5°C"
                                         android:textColor="@color/fg_text_muted"
@@ -662,7 +663,7 @@
                                     android:paddingStart="13dp"
                                     android:paddingTop="11dp"
                                     android:paddingEnd="13dp"
-                                    android:paddingBottom="10dp">
+                                    android:paddingBottom="12dp">
 
                                     <TextView
                                         android:layout_width="wrap_content"
@@ -692,7 +693,7 @@
                                         android:id="@+id/tv_hint_spo2"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginTop="1dp"
+                                        android:layout_marginTop="5dp"
                                         android:fontFeatureSettings="tnum"
                                         android:text="Alert &lt; 90%"
                                         android:textColor="@color/fg_text_muted"
@@ -711,7 +712,7 @@
                                     android:paddingStart="13dp"
                                     android:paddingTop="11dp"
                                     android:paddingEnd="13dp"
-                                    android:paddingBottom="10dp">
+                                    android:paddingBottom="12dp">
 
                                     <TextView
                                         android:layout_width="wrap_content"
@@ -741,7 +742,7 @@
                                         android:id="@+id/tv_hint_doppler"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginTop="1dp"
+                                        android:layout_marginTop="5dp"
                                         android:fontFeatureSettings="tnum"
                                         android:text="Alert &lt; 12 cm/s"
                                         android:textColor="@color/fg_text_muted"
@@ -799,7 +800,7 @@
                         android:layout_marginBottom="12dp"
                         app:cardBackgroundColor="@color/fg_surface"
                         app:cardCornerRadius="18dp"
-                        app:cardElevation="1dp"
+                        app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
                         <LinearLayout
@@ -952,7 +953,7 @@
                         android:layout_marginBottom="12dp"
                         app:cardBackgroundColor="@color/fg_surface"
                         app:cardCornerRadius="18dp"
-                        app:cardElevation="1dp"
+                        app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
                         <LinearLayout
@@ -1075,7 +1076,7 @@
                         android:visibility="gone"
                         app:cardBackgroundColor="@color/fg_surface"
                         app:cardCornerRadius="18dp"
-                        app:cardElevation="1dp"
+                        app:cardElevation="0dp"
                         app:strokeWidth="0dp">
 
                         <LinearLayout
@@ -1121,7 +1122,7 @@
                 android:paddingStart="16dp"
                 android:paddingTop="10dp"
                 android:paddingEnd="16dp"
-                android:paddingBottom="10dp">
+                android:paddingBottom="12dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_submit_reading"
@@ -1202,7 +1203,7 @@
                 android:visibility="gone"
                 app:cardBackgroundColor="@color/fg_surface"
                 app:cardCornerRadius="18dp"
-                app:cardElevation="1dp"
+                app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
                 <LinearLayout
@@ -1277,7 +1278,7 @@
                     android:layout_marginBottom="18dp"
                     app:cardBackgroundColor="@color/fg_surface"
                     app:cardCornerRadius="18dp"
-                    app:cardElevation="1dp"
+                    app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
                     <LinearLayout
@@ -1422,7 +1423,7 @@
                     android:layout_marginBottom="18dp"
                     app:cardBackgroundColor="@color/fg_surface"
                     app:cardCornerRadius="18dp"
-                    app:cardElevation="1dp"
+                    app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
                     <LinearLayout
@@ -1498,7 +1499,7 @@
                             android:paddingStart="16dp"
                             android:paddingTop="10dp"
                             android:paddingEnd="14dp"
-                            android:paddingBottom="10dp">
+                            android:paddingBottom="12dp">
 
                             <ImageView
                                 android:layout_width="20dp"
@@ -1534,7 +1535,9 @@
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switch_bg_monitor"
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content" />
+                                android:layout_height="wrap_content"
+                                android:scaleX="0.86"
+                                android:scaleY="0.86" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -1558,7 +1561,7 @@
                     android:layout_marginBottom="18dp"
                     app:cardBackgroundColor="@color/fg_surface"
                     app:cardCornerRadius="18dp"
-                    app:cardElevation="1dp"
+                    app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
                     <LinearLayout
@@ -1575,7 +1578,7 @@
                             android:paddingStart="16dp"
                             android:paddingTop="10dp"
                             android:paddingEnd="14dp"
-                            android:paddingBottom="10dp">
+                            android:paddingBottom="12dp">
 
                             <ImageView
                                 android:layout_width="20dp"
@@ -1611,7 +1614,9 @@
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switch_app_lock"
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content" />
+                                android:layout_height="wrap_content"
+                                android:scaleX="0.86"
+                                android:scaleY="0.86" />
                         </LinearLayout>
 
                         <View
@@ -1629,7 +1634,7 @@
                             android:paddingStart="16dp"
                             android:paddingTop="10dp"
                             android:paddingEnd="14dp"
-                            android:paddingBottom="10dp">
+                            android:paddingBottom="12dp">
 
                             <ImageView
                                 android:layout_width="20dp"
@@ -1665,7 +1670,9 @@
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switch_screen_privacy"
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content" />
+                                android:layout_height="wrap_content"
+                                android:scaleX="0.86"
+                                android:scaleY="0.86" />
                         </LinearLayout>
 
                         <View
@@ -1850,7 +1857,7 @@
                     android:layout_marginBottom="18dp"
                     app:cardBackgroundColor="@color/fg_surface"
                     app:cardCornerRadius="18dp"
-                    app:cardElevation="1dp"
+                    app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
                     <LinearLayout
@@ -2038,7 +2045,7 @@
                     android:foreground="?attr/selectableItemBackground"
                     app:cardBackgroundColor="@color/fg_surface"
                     app:cardCornerRadius="16dp"
-                    app:cardElevation="1dp"
+                    app:cardElevation="0dp"
                     app:strokeWidth="0dp">
 
                     <TextView
