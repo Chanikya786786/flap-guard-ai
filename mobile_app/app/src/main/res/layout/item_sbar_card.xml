@@ -4,306 +4,305 @@
     android:id="@+id/card_sbar_patient"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
     app:cardBackgroundColor="@color/fg_surface"
-    app:cardCornerRadius="18dp"
+    app:cardCornerRadius="0dp"
     app:cardElevation="0dp"
     app:strokeWidth="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:orientation="vertical">
 
-        <!-- Header: Priority Number + Name + Single Crisp Status Pill -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:paddingStart="18dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tv_sbar_rank"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:fontFamily="@font/inter_bold"
+                    android:fontFeatureSettings="tnum"
+                    android:text="01"
+                    android:textColor="@color/fg_text_muted"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tv_sbar_name"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/inter_semibold"
+                    android:maxLines="1"
+                    android:text="Patient Name"
+                    android:textColor="@color/fg_text_primary"
+                    android:textSize="16.5sp" />
+
+                <TextView
+                    android:id="@+id/tv_sbar_tier"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_badge"
+                    android:fontFamily="@font/inter_semibold"
+                    android:paddingStart="9dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="3dp"
+                    android:text="Critical"
+                    android:textSize="11sp" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/tv_sbar_rank"
+                android:id="@+id/tv_sbar_mrn"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:fontFamily="@font/inter_bold"
+                android:layout_marginTop="2dp"
                 android:fontFeatureSettings="tnum"
-                android:text="01"
+                android:text="MRN-2026-102"
                 android:textColor="@color/fg_text_muted"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tv_sbar_name"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:fontFamily="@font/inter_semibold"
-                android:maxLines="1"
-                android:text="Patient Name"
-                android:textColor="@color/fg_text_primary"
-                android:textSize="16sp" />
-
-            <TextView
-                android:id="@+id/tv_sbar_tier"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_badge"
-                android:fontFamily="@font/inter_semibold"
-                android:paddingStart="9dp"
-                android:paddingTop="3dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="3dp"
-                android:text="Critical"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tv_sbar_mrn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:fontFeatureSettings="tnum"
-            android:text="MRN-2026-102"
-            android:textColor="@color/fg_text_muted"
-            android:textSize="11.5sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tv_sbar_sched"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_semibold"
-                android:fontFeatureSettings="tnum"
-                android:text=""
                 android:textSize="11.5sp" />
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tv_sbar_sched"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/inter_semibold"
+                    android:fontFeatureSettings="tnum"
+                    android:text=""
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/tv_sbar_ood"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:fontFamily="@font/inter_semibold"
+                    android:text="· Verify Probe"
+                    android:textColor="@color/fg_warning"
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
             <TextView
-                android:id="@+id/tv_sbar_ood"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginTop="13dp"
                 android:fontFamily="@font/inter_semibold"
-                android:text="· Verify Probe"
-                android:textColor="@color/fg_warning"
-                android:textSize="11.5sp"
-                android:visibility="gone" />
+                android:letterSpacing="0.07"
+                android:text="SITUATION"
+                android:textColor="@color/fg_text_muted"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/tv_sbar_s"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="10dp"
+                android:fontFamily="@font/inter_medium"
+                android:lineSpacingMultiplier="1.25"
+                android:textColor="@color/fg_text_primary"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter_semibold"
+                android:letterSpacing="0.07"
+                android:text="BACKGROUND"
+                android:textColor="@color/fg_text_muted"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/tv_sbar_b"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="11dp"
+                android:fontFeatureSettings="tnum"
+                android:lineSpacingMultiplier="1.25"
+                android:textColor="@color/fg_text_secondary"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter_semibold"
+                android:letterSpacing="0.07"
+                android:text="ASSESSMENT"
+                android:textColor="@color/fg_text_muted"
+                android:textSize="10sp" />
+
+            <LinearLayout
+                android:id="@+id/ll_sbar_vitals_grid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_metric_tile"
+                android:orientation="horizontal"
+                android:padding="11dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_sbar_v_delta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_semibold"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/fg_text_primary"
+                        android:textSize="14.5sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="ΔT"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_sbar_v_spo2"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_semibold"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/fg_text_primary"
+                        android:textSize="14.5sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="SpO₂"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.15"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_sbar_v_doppler"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_semibold"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/fg_text_primary"
+                        android:textSize="14.5sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Doppler"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="0.85"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_sbar_v_visual"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_semibold"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/fg_text_primary"
+                        android:textSize="14.5sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Visual"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_sbar_a"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="12dp"
+                android:lineSpacingMultiplier="1.25"
+                android:textColor="@color/fg_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/box_sbar_r"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_metric_tile"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tv_sbar_r_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/inter_bold"
+                    android:letterSpacing="0.07"
+                    android:text="RECOMMENDED ACTION"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:id="@+id/tv_sbar_r"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:fontFamily="@font/inter_medium"
+                    android:lineSpacingMultiplier="1.25"
+                    android:textColor="@color/fg_text_primary"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <View
             android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="12dp"
-            android:background="@color/fg_divider" />
-
-        <!-- SITUATION -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/inter_semibold"
-            android:letterSpacing="0.07"
-            android:text="SITUATION"
-            android:textColor="@color/fg_text_muted"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/tv_sbar_s"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:layout_marginBottom="10dp"
-            android:fontFamily="@font/inter_medium"
-            android:lineSpacingMultiplier="1.25"
-            android:textColor="@color/fg_text_primary"
-            android:textSize="13.5sp" />
-
-        <!-- BACKGROUND -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/inter_semibold"
-            android:letterSpacing="0.07"
-            android:text="BACKGROUND"
-            android:textColor="@color/fg_text_muted"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/tv_sbar_b"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:layout_marginBottom="11dp"
-            android:fontFeatureSettings="tnum"
-            android:lineSpacingMultiplier="1.25"
-            android:textColor="@color/fg_text_secondary"
-            android:textSize="12.5sp" />
-
-        <!-- ASSESSMENT (Tabular 4-Col Vitals + Exam) -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/inter_semibold"
-            android:letterSpacing="0.07"
-            android:text="ASSESSMENT"
-            android:textColor="@color/fg_text_muted"
-            android:textSize="10sp" />
-
-        <LinearLayout
-            android:id="@+id/ll_sbar_vitals_grid"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_metric_tile"
-            android:orientation="horizontal"
-            android:paddingStart="10dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="10dp"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tv_sbar_v_delta"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:fontFeatureSettings="tnum"
-                    android:textColor="@color/fg_text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="ΔT"
-                    android:textColor="@color/fg_text_muted"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tv_sbar_v_spo2"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:fontFeatureSettings="tnum"
-                    android:textColor="@color/fg_text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="SpO₂"
-                    android:textColor="@color/fg_text_muted"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1.15"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tv_sbar_v_doppler"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:fontFeatureSettings="tnum"
-                    android:textColor="@color/fg_text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Doppler"
-                    android:textColor="@color/fg_text_muted"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="0.85"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tv_sbar_v_visual"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:fontFeatureSettings="tnum"
-                    android:textColor="@color/fg_text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Visual"
-                    android:textColor="@color/fg_text_muted"
-                    android:textSize="10sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tv_sbar_a"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:layout_marginBottom="12dp"
-            android:lineSpacingMultiplier="1.25"
-            android:textColor="@color/fg_text_secondary"
-            android:textSize="12sp" />
-
-        <!-- RECOMMENDATION Action Callout -->
-        <LinearLayout
-            android:id="@+id/box_sbar_r"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_metric_tile"
-            android:orientation="vertical"
-            android:padding="12dp">
-
-            <TextView
-                android:id="@+id/tv_sbar_r_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_bold"
-                android:letterSpacing="0.07"
-                android:text="RECOMMENDED ACTION"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/tv_sbar_r"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:fontFamily="@font/inter_medium"
-                android:lineSpacingMultiplier="1.25"
-                android:textColor="@color/fg_text_primary"
-                android:textSize="13sp" />
-        </LinearLayout>
+            android:layout_height="6dp"
+            android:background="@color/fg_surface_soft" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

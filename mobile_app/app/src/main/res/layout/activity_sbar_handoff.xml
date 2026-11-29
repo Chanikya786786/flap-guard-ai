@@ -6,16 +6,15 @@
     android:background="@color/fg_bg"
     android:orientation="vertical">
 
-    <!-- Seamless Top Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="8dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="8dp">
+        android:paddingStart="6dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp">
 
         <ImageButton
             android:id="@+id/btn_sbar_back"
@@ -75,10 +74,15 @@
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_gravity="center"
-                android:indeterminateTint="@color/fg_primary_text"
+                android:indeterminateTint="@color/fg_text_primary"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/fg_divider" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -89,143 +93,135 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="18dp">
+            android:orientation="vertical">
 
-            <com.google.android.material.card.MaterialCardView
+            <!-- Full-Bleed 4-Metric Ward Strip -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp"
-                app:cardBackgroundColor="@color/fg_surface"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                android:orientation="horizontal"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp">
 
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
 
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <TextView
+                        android:id="@+id/tv_sbar_kpi_total"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
+                        android:fontFamily="@font/inter_bold"
+                        android:fontFeatureSettings="tnum"
+                        android:text="0"
+                        android:textColor="@color/fg_text_primary"
+                        android:textSize="20sp" />
 
-                        <TextView
-                            android:id="@+id/tv_sbar_kpi_total"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/inter_bold"
-                            android:fontFeatureSettings="tnum"
-                            android:text="0"
-                            android:textColor="@color/fg_text_primary"
-                            android:textSize="20sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Active"
-                            android:textColor="@color/fg_text_muted"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <TextView
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tv_sbar_kpi_crit"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/inter_bold"
-                            android:fontFeatureSettings="tnum"
-                            android:text="0"
-                            android:textColor="@color/fg_danger"
-                            android:textSize="20sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Crit/High"
-                            android:textColor="@color/fg_text_muted"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tv_sbar_kpi_overdue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/inter_bold"
-                            android:fontFeatureSettings="tnum"
-                            android:text="0"
-                            android:textColor="@color/fg_warning"
-                            android:textSize="20sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Overdue"
-                            android:textColor="@color/fg_text_muted"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <View android:layout_width="1dp" android:layout_height="28dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tv_sbar_kpi_alerts"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/inter_bold"
-                            android:fontFeatureSettings="tnum"
-                            android:text="0"
-                            android:textColor="@color/fg_primary_text"
-                            android:textSize="20sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Alerts"
-                            android:textColor="@color/fg_text_muted"
-                            android:textSize="11sp" />
-                    </LinearLayout>
+                        android:text="Active"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="11sp" />
                 </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+
+                <View android:layout_width="1dp" android:layout_height="26dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_sbar_kpi_crit"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_bold"
+                        android:fontFeatureSettings="tnum"
+                        android:text="0"
+                        android:textColor="@color/fg_danger"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Crit/High"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <View android:layout_width="1dp" android:layout_height="26dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_sbar_kpi_overdue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_bold"
+                        android:fontFeatureSettings="tnum"
+                        android:text="0"
+                        android:textColor="@color/fg_warning"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Overdue"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <View android:layout_width="1dp" android:layout_height="26dp" android:layout_gravity="center_vertical" android:background="@color/fg_divider" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_sbar_kpi_alerts"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_bold"
+                        android:fontFeatureSettings="tnum"
+                        android:text="0"
+                        android:textColor="@color/fg_text_primary"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Alerts"
+                        android:textColor="@color/fg_text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:background="@color/fg_surface_soft" />
 
             <TextView
                 android:id="@+id/tv_sbar_empty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:padding="24dp"
-                android:text="Generating priority-sorted handoff cards..."
+                android:padding="28dp"
+                android:text="Generating priority-sorted handoff..."
                 android:textColor="@color/fg_text_muted"
                 android:textSize="13sp" />
 
@@ -267,7 +263,7 @@
             android:textColor="@color/fg_text_primary"
             android:textSize="13.5sp"
             app:backgroundTint="@color/fg_surface_soft"
-            app:cornerRadius="13dp"
+            app:cornerRadius="12dp"
             app:icon="@drawable/ic_copy"
             app:iconGravity="textStart"
             app:iconSize="16dp"
@@ -283,14 +279,14 @@
             android:insetBottom="0dp"
             android:text="Share Handoff"
             android:textAllCaps="false"
-            android:textColor="@color/white"
+            android:textColor="@color/fg_cta_text"
             android:textSize="14sp"
-            app:backgroundTint="@color/fg_primary"
-            app:cornerRadius="13dp"
+            app:backgroundTint="@color/fg_cta_bg"
+            app:cornerRadius="12dp"
             app:elevation="0dp"
             app:icon="@drawable/ic_share"
             app:iconGravity="textStart"
             app:iconSize="16dp"
-            app:iconTint="@color/white" />
+            app:iconTint="@color/fg_cta_text" />
     </LinearLayout>
 </LinearLayout>

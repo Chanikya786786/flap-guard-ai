@@ -93,8 +93,8 @@ class AlertAdapter(
             holder.tvTier.backgroundTintList = ColorStateList.valueOf(bg)
             holder.tvTier.setTextColor(ContextCompat.getColor(ctx, R.color.white))
             holder.btnAck.visibility = View.VISIBLE
-            holder.btnAck.setTextColor(ContextCompat.getColor(ctx, R.color.fg_primary_text))
-            holder.btnAck.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.fg_primary_soft))
+            holder.btnAck.setTextColor(ContextCompat.getColor(ctx, R.color.fg_cta_text))
+            holder.btnAck.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.fg_cta_bg))
             holder.tvAckedBy.visibility = View.GONE
             holder.btnAck.setOnClickListener { onAcknowledge(item) }
         }

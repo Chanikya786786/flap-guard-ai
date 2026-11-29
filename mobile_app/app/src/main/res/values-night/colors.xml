@@ -1,55 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Primary Surgical Blue & Clinical Teal (ICU Night) -->
-    <color name="fg_primary">#2575B0</color>
-    <color name="fg_primary_dark">#1A5A8A</color>
-    <color name="fg_primary_text">#66B8FA</color>
-    <color name="fg_primary_soft">#142638</color>
-    <color name="fg_accent">#2DD4BF</color>
-    <color name="fg_accent_soft">#0F2B2B</color>
+    <!-- ICU Night Monochrome Obsidian & Luminous Accent -->
+    <color name="fg_primary">#3B82F6</color>
+    <color name="fg_primary_dark">#2563EB</color>
+    <color name="fg_primary_text">#F8FAFC</color>
+    <color name="fg_primary_soft">#18202B</color>
+    <color name="fg_accent">#F8FAFC</color>
+    <color name="fg_accent_soft">#18202B</color>
+
+    <!-- High-Contrast Primary CTA Tokens -->
+    <color name="fg_cta_bg">#F1F5F9</color>
+    <color name="fg_cta_text">#090D16</color>
 
     <!-- Active Segmented & Filter Contrast -->
-    <color name="fg_ink_active">#EDF2F7</color>
-    <color name="fg_ink_on_active">#0A1018</color>
-    <color name="fg_track_bg">#16202C</color>
-    <color name="fg_segment_surface">#243244</color>
+    <color name="fg_ink_active">#F1F5F9</color>
+    <color name="fg_ink_on_active">#090D16</color>
+    <color name="fg_track_bg">#141A22</color>
+    <color name="fg_segment_surface">#222B37</color>
 
-    <!-- Deep OLED-Safe Borderless Surfaces -->
-    <color name="fg_bg">#070B10</color>
-    <color name="fg_surface">#121923</color>
-    <color name="fg_surface_soft">#1A2432</color>
-    <color name="fg_input_bg">#17212E</color>
+    <!-- True OLED Obsidian Canvas -->
+    <color name="fg_bg">#090C10</color>
+    <color name="fg_surface">#090C10</color>
+    <color name="fg_surface_soft">#141A22</color>
+    <color name="fg_input_bg">#131921</color>
 
     <!-- Zero-Halation Typography -->
     <color name="fg_text_primary">#F1F5F9</color>
     <color name="fg_text_secondary">#CBD5E1</color>
-    <color name="fg_text_muted">#8DA0B5</color>
-    <color name="fg_placeholder">#5A6F85</color>
+    <color name="fg_text_muted">#8B97A8</color>
+    <color name="fg_placeholder">#566273</color>
 
     <!-- Subtle Night Hairlines -->
-    <color name="fg_divider">#1D2A3A</color>
-    <color name="fg_border">#223143</color>
-    <color name="fg_border_strong">#354961</color>
+    <color name="fg_divider">#1A222D</color>
+    <color name="fg_border">#232D3B</color>
+    <color name="fg_border_strong">#334154</color>
 
     <!-- Sleek Night Switches -->
-    <color name="fg_switch_track_off">#28374A</color>
+    <color name="fg_switch_track_off">#253040</color>
     <color name="fg_switch_thumb_off">#E2E8F0</color>
 
     <!-- Desaturated Night Clinical Semantics -->
     <color name="fg_danger">#FB7185</color>
-    <color name="fg_danger_bg">#31151E</color>
-    <color name="fg_danger_border">#5C2232</color>
+    <color name="fg_danger_bg">#2D131B</color>
+    <color name="fg_danger_row">#170D11</color>
+    <color name="fg_danger_border">#5A2232</color>
     <color name="fg_warning">#FBBF24</color>
-    <color name="fg_warning_bg">#2E2110</color>
+    <color name="fg_warning_bg">#2B1E0F</color>
     <color name="fg_info">#60A5FA</color>
-    <color name="fg_info_bg">#13243B</color>
+    <color name="fg_info_bg">#132238</color>
     <color name="fg_success">#34D399</color>
-    <color name="fg_success_bg">#0E2A21</color>
+    <color name="fg_success_bg">#0D261E</color>
 
     <!-- Native-Scale Chart Bands -->
-    <color name="fg_chart_grid">#1D2A3A</color>
-    <color name="fg_chart_safe_band">#1834D399</color>
-    <color name="fg_chart_danger_band">#1CFB7185</color>
+    <color name="fg_chart_grid">#1A222D</color>
+    <color name="fg_chart_safe_band">#1634D399</color>
+    <color name="fg_chart_danger_band">#1AFB7185</color>
 
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>

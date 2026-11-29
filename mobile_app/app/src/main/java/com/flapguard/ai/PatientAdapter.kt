@@ -34,8 +34,16 @@ class PatientAdapter(
         val ctx = holder.itemView.context
 
         holder.tvName.text = item.fullName
-        holder.tvMrn.text = String.format(Locale.US, "%s  ·  %dy  ·  %.1fh post-op", item.mrn, item.age, item.hoursPostOp)
+        holder.tvMrn.text = String.format(Locale.US, "%s · %dy · %.1fh post-op", item.mrn, item.age, item.hoursPostOp)
         holder.tvFlap.text = "${item.flapType} — ${item.surgerySite}"
+
+        // Subtle clinical wash ONLY on Critical rows for immediate triage separation
+        holder.card.setCardBackgroundColor(
+            ContextCompat.getColor(
+                ctx,
+                if (item.riskTier == "Critical") R.color.fg_danger_row else R.color.fg_surface
+            )
+        )
 
         val (badgeLabel, badgeBgRes, badgeFgRes) = when (item.riskTier) {
             "Critical" -> Triple("Critical", R.color.fg_danger, R.color.white)
@@ -51,17 +59,17 @@ class PatientAdapter(
 
         val isUrgent = item.riskTier == "Critical" || item.riskTier == "High"
         holder.btnCardAssess.backgroundTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_primary else R.color.fg_surface_soft)
+            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_cta_bg else R.color.fg_surface_soft)
         )
         holder.btnCardAssess.setTextColor(
-            ContextCompat.getColor(ctx, if (isUrgent) R.color.white else R.color.fg_text_primary)
+            ContextCompat.getColor(ctx, if (isUrgent) R.color.fg_cta_text else R.color.fg_text_primary)
         )
 
         if (item.checkScheduleLabel.isNotBlank()) {
             holder.tvCheckSchedule.visibility = View.VISIBLE
             holder.tvCheckSchedule.text = item.checkScheduleLabel
             holder.tvCheckSchedule.setTextColor(
-                ContextCompat.getColor(ctx, if (item.checkOverdue) R.color.fg_danger else R.color.fg_accent)
+                ContextCompat.getColor(ctx, if (item.checkOverdue) R.color.fg_danger else R.color.fg_success)
             )
         } else {
             holder.tvCheckSchedule.visibility = View.GONE

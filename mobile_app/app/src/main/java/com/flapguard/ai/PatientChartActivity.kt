@@ -151,7 +151,13 @@ class PatientChartActivity : AppCompatActivity() {
             .replace(Regex("""^(URGENT|WARNING|WATCH|MONITOR)\s*\[[^\]]+\]:\s*""", RegexOption.IGNORE_CASE), "")
             .trim()
             .ifBlank { "No sensor assessments logged yet for this patient." }
-        findViewById<TextView>(R.id.tv_detail_summary).text = cleanGuidance
+        val tvSummary = findViewById<TextView>(R.id.tv_detail_summary)
+        tvSummary.text = cleanGuidance
+        if (riskTier == "Critical") {
+            tvSummary.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.fg_danger_bg))
+        } else if (riskTier == "High") {
+            tvSummary.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.fg_warning_bg))
+        }
         // Borderless calm hierarchy — no pink wireframe box on Critical card
 
         if (bedsideExam.isNotBlank()) {
@@ -343,42 +349,56 @@ class PatientChartActivity : AppCompatActivity() {
             }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(8), 0, dp(8))
+                setPadding(0, dp(11), 0, dp(11))
             }
             val top = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            val stamp = pt.createdAtIso.ifBlank { pt.label }
-            val tvTime = TextView(this).apply {
+            val dotColor = when (pt.riskTier) {
+                "Critical" -> ContextCompat.getColor(this@PatientChartActivity, R.color.fg_danger)
+                "High" -> ContextCompat.getColor(this@PatientChartActivity, R.color.fg_warning)
+                "Moderate" -> ContextCompat.getColor(this@PatientChartActivity, R.color.fg_info)
+                else -> ContextCompat.getColor(this@PatientChartActivity, R.color.fg_success)
+            }
+            val dot = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(9) }
+                background = ContextCompat.getDrawable(this@PatientChartActivity, R.drawable.bg_dot)
+                backgroundTintList = ColorStateList.valueOf(dotColor)
+            }
+            val shortCls = pt.predictedClass
+                .replace(" Compromise", "")
+                .ifBlank { pt.riskTier }
+            val tvLabel = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = "$stamp  •  ${pt.predictedClass} (${String.format(Locale.US, "%.1f%%", pt.riskScorePct)})"
-                textSize = 12f
+                text = "$shortCls · ${String.format(Locale.US, "%.1f%%", pt.riskScorePct)}"
+                textSize = 13.5f
+                maxLines = 1
                 fontFeatureSettings = "tnum"
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@PatientChartActivity, R.font.inter_semibold)
                 setTextColor(ContextCompat.getColor(this@PatientChartActivity, R.color.fg_text_primary))
             }
-            val (bg, fg) = tierColors(pt.riskTier)
-            val tvPill = TextView(this).apply {
-                text = if (pt.riskTier == "Low") "Healthy" else pt.riskTier
-                textSize = 10f
-                setPadding(dp(8), dp(2), dp(8), dp(2))
-                background = ContextCompat.getDrawable(this@PatientChartActivity, R.drawable.bg_badge)
-                backgroundTintList = ColorStateList.valueOf(bg)
-                setTextColor(fg)
-            }
-            top.addView(tvTime)
-            top.addView(tvPill)
-            row.addView(top)
-
-            val oodTag = if (pt.oodFlag) "  •  Verify Probe" else ""
-            val tvMetrics = TextView(this).apply {
-                text = String.format(
-                    Locale.US, "ΔT %.1f°C  •  SpO₂ %.1f%%  •  Doppler %.1f cm/s%s",
-                    pt.tempDeltaC, pt.spo2Pct, pt.dopplerCmS, oodTag
-                )
+            val stamp = pt.createdAtIso.ifBlank { pt.label }
+            val tvStamp = TextView(this).apply {
+                text = stamp
                 textSize = 11.5f
                 fontFeatureSettings = "tnum"
-                setPadding(0, dp(2), 0, 0)
+                setTextColor(ContextCompat.getColor(this@PatientChartActivity, R.color.fg_text_muted))
+            }
+            top.addView(dot)
+            top.addView(tvLabel)
+            top.addView(tvStamp)
+            row.addView(top)
+
+            val oodTag = if (pt.oodFlag) "  ·  Verify Probe" else ""
+            val tvMetrics = TextView(this).apply {
+                text = String.format(
+                    Locale.US, "ΔT %.1f°C  ·  SpO₂ %.1f%%  ·  Doppler %.1f cm/s%s",
+                    pt.tempDeltaC, pt.spo2Pct, pt.dopplerCmS, oodTag
+                )
+                textSize = 12f
+                fontFeatureSettings = "tnum"
+                setPadding(dp(17), dp(3), 0, 0)
                 setTextColor(ContextCompat.getColor(this@PatientChartActivity, R.color.fg_text_muted))
             }
             row.addView(tvMetrics)

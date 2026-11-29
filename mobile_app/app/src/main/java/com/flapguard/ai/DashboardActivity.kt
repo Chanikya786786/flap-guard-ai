@@ -166,6 +166,7 @@ class DashboardActivity : AppCompatActivity() {
     private lateinit var chipFilterHealthy: TextView
     private var wardSearchQuery: String = ""
     private var wardFilterMode: String = "ALL"
+    private var activeTabId: Int = R.id.nav_ward
 
     private val patientChartLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -530,10 +531,9 @@ class DashboardActivity : AppCompatActivity() {
         rvAlerts.adapter = alertAdapter
     }
 
-    private fun updateAckAllVisibility() {
-        val selected = bottomNav.selectedItemId
-        val onWard = selected == R.id.nav_ward
-        val onAlerts = selected == R.id.nav_alerts
+    private fun updateAckAllVisibility(tabId: Int = activeTabId) {
+        val onWard = tabId == R.id.nav_ward
+        val onAlerts = tabId == R.id.nav_alerts
         btnAckAll.visibility = if (onAlerts && unackCount > 0) View.VISIBLE else View.GONE
         btnWardHandoff.visibility = if (onWard) View.VISIBLE else View.GONE
         btnWardAdd.visibility = if (onWard) View.VISIBLE else View.GONE
@@ -546,6 +546,7 @@ class DashboardActivity : AppCompatActivity() {
         } else {
             R.id.nav_ward
         }
+        activeTabId = activeTab
         sectionWard.visibility = if (activeTab == R.id.nav_ward) View.VISIBLE else View.GONE
         sectionAssess.visibility = if (activeTab == R.id.nav_assess) View.VISIBLE else View.GONE
         sectionAlerts.visibility = if (activeTab == R.id.nav_alerts) View.VISIBLE else View.GONE
@@ -570,7 +571,7 @@ class DashboardActivity : AppCompatActivity() {
                 if (triggerFetch) fetchProfileStats()
             }
         }
-        updateAckAllVisibility()
+        updateAckAllVisibility(activeTab)
     }
 
     private fun setupNavigation() {
@@ -597,6 +598,11 @@ class DashboardActivity : AppCompatActivity() {
         tileCtrlTemp.setOnClickListener { etCtrlTemp.requestFocus() }
         tileSpo2.setOnClickListener { etSpo2.requestFocus() }
         tileDoppler.setOnClickListener { etDoppler.requestFocus() }
+        scrollAssess.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            if (kotlin.math.abs(scrollY - oldScrollY) > 12) {
+                currentFocus?.clearFocus()
+            }
+        }
 
         findViewById<MaterialButton>(R.id.btn_open_camera).setOnClickListener { launchFlapCamera() }
         findViewById<MaterialButton>(R.id.btn_pick_gallery).setOnClickListener { suppressNextAppLock = true; flapGalleryLauncher.launch("image/*") }
@@ -905,7 +911,7 @@ class DashboardActivity : AppCompatActivity() {
     private fun updateWardFilterChipStyles() {
         val activeBg = ContextCompat.getColor(this, R.color.fg_ink_active)
         val activeFg = ContextCompat.getColor(this, R.color.fg_ink_on_active)
-        val idleBg = ContextCompat.getColor(this, R.color.fg_surface)
+        val idleBg = ContextCompat.getColor(this, R.color.fg_surface_soft)
         val idleFg = ContextCompat.getColor(this, R.color.fg_text_secondary)
         val pairs = listOf(
             chipFilterAll to "ALL",
