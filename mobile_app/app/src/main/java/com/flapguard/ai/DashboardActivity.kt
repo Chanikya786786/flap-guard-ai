@@ -614,8 +614,8 @@ class DashboardActivity : AppCompatActivity() {
         btnPickControlSkin.setOnClickListener {
             if (controlSkinBase64 != null) {
                 controlSkinBase64 = null
-                tvControlSkinStatus.text = "Optional photo for pallor or congestion"
-                btnPickControlSkin.text = "+ Compare healthy skin"
+                tvControlSkinStatus.text = "Patient's healthy cheek/neck skin — cancels room light & skin-tone bias"
+                btnPickControlSkin.text = "+ Add Skin"
                 showNotice("Control skin reference cleared.")
             } else {
                 suppressNextAppLock = true; controlSkinGalleryLauncher.launch("image/*")
@@ -776,7 +776,7 @@ class DashboardActivity : AppCompatActivity() {
             }
             controlSkinBase64 = ImageUtils.toBase64Jpeg(bmp, 85)
             mainHandler.post {
-                tvControlSkinStatus.text = "Healthy skin photo attached · Lighting balanced"
+                tvControlSkinStatus.text = "Normal skin reference attached · Lighting balanced"
                 btnPickControlSkin.text = "Remove"
                 showNotice("Control skin reference ready for paired scan.")
             }
@@ -1220,7 +1220,7 @@ class DashboardActivity : AppCompatActivity() {
 
         val displayList = if (showingActive) activeList else groupedHistory
         tvAlertsSummary.text = if (showingActive) {
-            if (activeList.isEmpty()) "0 pending clinical review"
+            if (activeList.isEmpty()) "All alerts reviewed"
             else "${activeList.size} pending clinical review"
         } else {
             if (reviewedRaw.isEmpty()) "No reviewed history yet"

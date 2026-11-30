@@ -107,6 +107,9 @@ class PatientChartActivity : AppCompatActivity() {
         tvTrendBadge = findViewById(R.id.tv_detail_trend_badge)
         tvConfBadge = findViewById(R.id.tv_detail_conf_badge)
         tvOodWarning = findViewById(R.id.tv_detail_ood_warning)
+        findViewById<TextView>(R.id.tv_detail_schedule).setOnClickListener {
+            showProtocolReferenceDialog()
+        }
         applyTrendAndConfidence(trendStatus, confidenceLabel, oodFlag)
 
         val colNormal = ContextCompat.getColor(this, R.color.fg_text_primary)
@@ -319,11 +322,25 @@ class PatientChartActivity : AppCompatActivity() {
             val latestObj = rawObjs.lastOrNull()
             mainHandler.post {
                 if (latestObj != null) {
+                    val ood = latestObj.optBoolean("ood_flag", false)
+                    val rawTrend = latestObj.optString("trend_status", "Baseline Established")
+                    val resolvedTrend = resolveEffectiveTrend(rawTrend, pts, ood)
                     applyTrendAndConfidence(
-                        latestObj.optString("trend_status", "Baseline Established"),
+                        resolvedTrend,
                         latestObj.optString("confidence_label", "High"),
-                        latestObj.optBoolean("ood_flag", false)
+                        ood
                     )
+                }
+                val latestPt = pts.lastOrNull()
+                if (latestPt != null) {
+                    val drivers = buildRiskDrivers(latestPt)
+                    if (drivers.isNotBlank()) {
+                        val tvSum = findViewById<TextView>(R.id.tv_detail_summary)
+                        val existing = tvSum.text.toString()
+                        if (!existing.contains("Key drivers:")) {
+                            tvSum.text = "$existing\nKey drivers: $drivers"
+                        }
+                    }
                 }
                 chartView.setReadings(pts)
                 renderRecentLog(pts.asReversed().take(8))
@@ -349,7 +366,14 @@ class PatientChartActivity : AppCompatActivity() {
             }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(11), 0, dp(11))
+                setPadding(dp(4), dp(11), dp(4), dp(11))
+                isClickable = true
+                isFocusable = true
+                val outVal = android.util.TypedValue()
+                if (theme.resolveAttribute(android.R.attr.selectableItemBackground, outVal, true)) {
+                    setBackgroundResource(outVal.resourceId)
+                }
+                setOnClickListener { showReadingDetailDialog(pt) }
             }
             val top = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -414,6 +438,80 @@ class PatientChartActivity : AppCompatActivity() {
             }
             llRecentReadings.addView(row)
         }
+    }
+
+    private fun resolveEffectiveTrend(rawTrend: String, pts: List<ReadingPoint>, ood: Boolean): String {
+        if (ood) return "Unverified (Probe Check)"
+        if (pts.size < 2) return rawTrend.ifBlank { "Baseline Established" }
+        if (rawTrend.isNotBlank() && !rawTrend.equals("Baseline Established", ignoreCase = true)) {
+            return rawTrend
+        }
+        val base = pts.first()
+        val curr = pts.last()
+        val spo2Diff = curr.spo2Pct - base.spo2Pct
+        val dtDiff = curr.tempDeltaC - base.tempDeltaC
+        val doppPct = ((curr.dopplerCmS - base.dopplerCmS) / kotlin.math.max(base.dopplerCmS, 1.0)) * 100.0
+        val criticallyImpaired = curr.spo2Pct < 88.0 || curr.tempDeltaC >= 2.0 || curr.dopplerCmS < 10.0
+        return when {
+            spo2Diff <= -15.0 || dtDiff >= 1.8 || doppPct <= -55.0 -> "Rapid Deterioration"
+            spo2Diff <= -8.0 || dtDiff >= 1.0 || doppPct <= -35.0 -> "Deteriorating"
+            spo2Diff >= 5.0 && dtDiff <= -0.5 -> "Improving"
+            criticallyImpaired -> "Persistent Compromise"
+            else -> "Stable"
+        }
+    }
+
+    private fun buildRiskDrivers(pt: ReadingPoint): String {
+        val items = mutableListOf<String>()
+        if (pt.tempDeltaC >= 1.8) items.add(String.format(Locale.US, "ΔT %.1f°C (≥1.8)", pt.tempDeltaC))
+        if (pt.spo2Pct < 90.0) items.add(String.format(Locale.US, "SpO₂ %.1f%% (<90%%)", pt.spo2Pct))
+        if (pt.dopplerCmS < 12.0) items.add(String.format(Locale.US, "Doppler %.1f cm/s (<12)", pt.dopplerCmS))
+        if (pt.oodFlag) items.add("Probe artifact / OOD")
+        return items.joinToString(" · ")
+    }
+
+    private fun showReadingDetailDialog(pt: ReadingPoint) {
+        val status = if (pt.riskTier == "Low") "Healthy" else pt.riskTier
+        val drivers = buildRiskDrivers(pt).ifBlank { "All primary vitals within safe thresholds" }
+        val examLine = if (pt.bedsideExam.isNotBlank()) "\n\nBedside Exam:\n${pt.bedsideExam}" else ""
+        val probeLine = if (pt.oodFlag) "\n\nProbe Warning: Out-of-distribution reading — verify sensor placement." else ""
+        val msg = String.format(
+            Locale.US,
+            "Recorded: %s\nClassification: %s (%s · %.1f%% risk)\n\nTemp Drop (ΔT): %.1f°C  (Alert ≥ 1.8°C)\nTissue SpO₂: %.1f%%  (Alert < 90%%)\nDoppler Flow: %.1f cm/s  (Alert < 12 cm/s)\n\nDrivers: %s%s%s",
+            pt.createdAtIso.ifBlank { pt.label },
+            pt.predictedClass.ifBlank { status },
+            status,
+            pt.riskScorePct,
+            pt.tempDeltaC,
+            pt.spo2Pct,
+            pt.dopplerCmS,
+            drivers,
+            examLine,
+            probeLine
+        )
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Assessment Details")
+            .setMessage(msg)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun showProtocolReferenceDialog() {
+        val msg = "Postoperative Free-Flap Surveillance Schedule:\n" +
+            "• 0–24h post-op: Q1h (every 60 min)\n" +
+            "• 24–72h post-op: Q2h (every 2 hours — peak salvage window)\n" +
+            "• > 72h post-op: Q4h (every 4 hours)\n\n" +
+            "Primary Bedside Alert Thresholds:\n" +
+            "• Temp Drop (ΔT): Alert ≥ 1.8°C (Normal < 1.5°C)\n" +
+            "• Tissue SpO₂: Alert < 90% (Normal > 92%)\n" +
+            "• Doppler Flow: Alert < 12 cm/s (Normal > 15 cm/s)\n" +
+            "• Flap Color Score: Watch < 70 · Critical < 50\n\n" +
+            "Institutional surgical orders always take precedence."
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Surveillance Protocol & Thresholds")
+            .setMessage(msg)
+            .setPositiveButton("Got It", null)
+            .show()
     }
 
     private fun parseUtcIso(iso: String): Date? {

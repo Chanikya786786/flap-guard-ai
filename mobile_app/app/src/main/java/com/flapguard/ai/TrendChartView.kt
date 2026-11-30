@@ -105,7 +105,7 @@ class TrendChartView @JvmOverloads constructor(
 
         val padLeft = dp(42f)
         val padRight = dp(14f)
-        val padTop = dp(22f)
+        val padTop = dp(26f)
         val padBottom = dp(24f)
         val plotW = w - padLeft - padRight
         val plotH = h - padTop - padBottom
@@ -167,7 +167,7 @@ class TrendChartView @JvmOverloads constructor(
             }
             MetricMode.RISK -> {
                 minY = 0.0
-                maxY = 100.0
+                maxY = 108.0
                 ticks = listOf(0.0, 35.0, 70.0, 100.0)
                 thresholdY = 70.0
                 safeRange = 0.0 to 30.0

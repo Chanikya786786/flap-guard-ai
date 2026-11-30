@@ -25,10 +25,25 @@
   </div>
 
   {% set sched = get_check_schedule(patient, latest) %}
+  {% set web_trend = latest.trend_status if latest else 'Baseline Established' %}
+  {% if latest and latest.ood_flag %}
+    {% set web_trend = 'Unverified (Probe Check)' %}
+  {% elif latest and readings|length >= 2 and web_trend == 'Baseline Established' %}
+    {% set base_r = readings[-1] %}
+    {% if (latest.spo2_pct - base_r.spo2_pct) <= -15 or (latest.temp_delta_c - base_r.temp_delta_c) >= 1.8 %}
+      {% set web_trend = 'Rapid Deterioration' %}
+    {% elif (latest.spo2_pct - base_r.spo2_pct) <= -8 or (latest.temp_delta_c - base_r.temp_delta_c) >= 1.0 %}
+      {% set web_trend = 'Deteriorating' %}
+    {% elif latest.spo2_pct < 88 or latest.temp_delta_c >= 2.0 or latest.doppler_flow_cm_s < 10 %}
+      {% set web_trend = 'Persistent Compromise' %}
+    {% else %}
+      {% set web_trend = 'Stable' %}
+    {% endif %}
+  {% endif %}
   <div id="trend-meta-strip" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
-    <span id="patient-schedule-badge" class="badge badge-{{ 'critical' if sched.badge_tone == 'danger' else ('high' if sched.badge_tone == 'warning' else 'low') }} js-sched-label">{{ sched.status_label }}</span>
+    <span id="patient-schedule-badge" class="badge badge-{{ 'critical' if sched.badge_tone == 'danger' else ('high' if sched.badge_tone == 'warning' else 'low') }} js-sched-label" title="Protocol: 0-24h Q1h · 24-72h Q2h · >72h Q4h">{{ sched.status_label }}</span>
     {% if latest %}
-      <span class="badge badge-moderate">Trend: {{ 'Unverified (Probe Check)' if latest.ood_flag else latest.trend_status }}</span>
+      <span class="badge badge-moderate">Trend: {{ web_trend }}</span>
       <span class="badge badge-low">Reliability: {{ latest.confidence_label }}</span>
       {% if latest.ood_flag %}
         <span class="badge badge-warning-soft">Verify Probe (OOD)</span>
@@ -59,6 +74,17 @@
       <div class="vital-tile-ref">Colorimetric Score</div>
     </div>
   </div>
+  {% set drivers = [] %}
+  {% if latest.temp_delta_c >= 1.8 %}{% set _ = drivers.append('ΔT ' ~ ('%.1f'|format(latest.temp_delta_c)) ~ '°C (≥1.8)') %}{% endif %}
+  {% if latest.spo2_pct < 90.0 %}{% set _ = drivers.append('SpO₂ ' ~ ('%.1f'|format(latest.spo2_pct)) ~ '% (<90%)') %}{% endif %}
+  {% if latest.doppler_flow_cm_s < 12.0 %}{% set _ = drivers.append('Doppler ' ~ ('%.1f'|format(latest.doppler_flow_cm_s)) ~ ' cm/s (<12)') %}{% endif %}
+  {% if latest.visual_perfusion_score < 50 %}{% set _ = drivers.append('Visual ' ~ ('%.0f'|format(latest.visual_perfusion_score)) ~ '/100 (<50)') %}{% endif %}
+  {% if drivers %}
+  <div style="margin-top:10px;padding:10px 13px;background:var(--critical-bg);color:var(--critical);border-radius:11px;font-size:0.84rem;font-weight:600;">
+    Key Risk Drivers: {{ drivers|join(' · ') }}
+  </div>
+  {% endif %}
+  <div class="muted" style="margin-top:8px;font-size:0.76rem;">Surveillance protocol: 0&ndash;24h Q1h &middot; 24&ndash;72h Q2h (peak salvage window) &middot; &gt;72h Q4h</div>
 
   {% set latest_exam = format_bedside_exam({'capillary_refill': latest.capillary_refill, 'flap_turgor': latest.flap_turgor, 'pinprick_bleeding': latest.pinprick_bleeding, 'doppler_quality': latest.doppler_quality}) %}
   {% if latest_exam %}
@@ -81,11 +107,12 @@
   <div class="card">
     <h3>1. Flap Color Check (Optional)</h3>
     <p class="muted" style="margin-bottom:12px;">
-      Center flap tissue inside the 50% ROI frame under even lighting to screen for pallor or congestion.
+      <strong>Step 1:</strong> Photograph or upload the <strong>patient's surgical flap</strong> (centered in the 50% box) to check for pallor or congestion.
+      <strong>Step 2 (Optional):</strong> Add a photo of the same patient's <strong>nearby normal skin</strong> (cheek/neck) to cancel room lighting &amp; skin-tone bias.
     </p>
     <div class="camera-stage">
       <div class="camera-viewport">
-        <div class="camera-placeholder" id="camera-placeholder">Start live camera or upload a flap photo below</div>
+        <div class="camera-placeholder" id="camera-placeholder">Step 1: Start camera or upload the patient's surgical flap photo</div>
         <video id="webcam-video" autoplay playsinline></video>
         <img id="uploaded-preview" alt="Flap preview">
         <div class="roi-overlay"></div>
@@ -97,16 +124,16 @@
         <button id="stop-camera-btn" type="button" class="btn btn-sm btn-secondary" disabled>Stop</button>
       </div>
     </div>
-    <div class="form-group" style="margin-bottom:8px;">
-      <label for="flap-image-upload">Upload Flap Photo (PNG / JPG)</label>
-      <div style="margin-bottom:8px;">
-        <label for="control-image-upload" class="muted" style="font-size:0.78rem;">Compare Healthy Skin (Optional Lighting Balance)</label>
-        <input id="control-image-upload" type="file" accept="image/*" style="width:100%;">
-      </div>
+    <div class="form-group" style="margin-bottom:10px;">
+      <label for="flap-image-upload">Step 1 &middot; Upload Patient's Surgical Flap Photo (PNG / JPG)</label>
       <div class="btn-row">
         <input id="flap-image-upload" type="file" accept="image/*" style="flex:1;">
-        <button id="analyze-upload-btn" type="button" class="btn btn-sm">Analyze Photo</button>
+        <button id="analyze-upload-btn" type="button" class="btn btn-sm">Analyze Flap Photo</button>
       </div>
+    </div>
+    <div class="form-group" style="margin-bottom:8px;">
+      <label for="control-image-upload">Step 2 (Optional) &middot; Nearby Normal Skin Reference <span class="muted">(same patient, same room light)</span></label>
+      <input id="control-image-upload" type="file" accept="image/*" style="width:100%;">
     </div>
     <div id="camera-result-box" class="flash flash-info" style="display:none;margin-bottom:0;"></div>
   </div>
