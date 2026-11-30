@@ -19,6 +19,40 @@
     </div>
     <button id="login-submit" type="submit" class="btn" style="width:100%;margin-top:4px;">Sign In</button>
   </form>
+
+  <details class="advanced-drawer" id="email-otp-drawer" style="margin-top:16px;margin-bottom:0;">
+    <summary>Sign in with 6-Digit Email Code / Forgot Password</summary>
+    <p class="muted" style="margin:0 0 10px;font-size:0.79rem;">
+      Works over hospital Wi-Fi with zero SMS delay. Enter your email to receive a 10-minute one-time code.
+    </p>
+    <div class="form-group" style="margin-bottom:10px;">
+      <label for="otp-purpose">Action</label>
+      <select id="otp-purpose">
+        <option value="login">One-Time Code Sign-In</option>
+        <option value="reset">Reset Forgotten Password</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom:10px;">
+      <label for="otp-email">Hospital Email</label>
+      <div class="btn-row">
+        <input id="otp-email" type="email" placeholder="clinician@hospital.org" style="flex:1;">
+        <button id="otp-send-btn" type="button" class="btn btn-sm btn-outline">Send Code</button>
+      </div>
+    </div>
+    <div class="form-group" style="margin-bottom:10px;">
+      <label for="otp-code">6-Digit Verification Code</label>
+      <input id="otp-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000" class="tnum">
+    </div>
+    <div id="otp-reset-pw-wrap" style="display:none;">
+      <div class="form-group" style="margin-bottom:10px;">
+        <label for="otp-new-pw">New Password (8+ characters)</label>
+        <input id="otp-new-pw" type="password" minlength="8" placeholder="Enter new password">
+      </div>
+    </div>
+    <button id="otp-verify-btn" type="button" class="btn btn-outline" style="width:100%;">Verify &amp; Sign In</button>
+    <div id="otp-status-box" class="flash flash-info" style="display:none;margin-top:10px;margin-bottom:0;font-size:0.82rem;"></div>
+  </details>
+
   <p class="muted" style="margin-top:18px;text-align:center;">
     New clinician? <a id="goto-register" href="{{ url_for('main.register') }}">Create an account</a>
   </p>
@@ -27,4 +61,93 @@
     <a href="{{ url_for('main.public_account_deletion_policy') }}">Account Deletion Policy</a>
   </p>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+  var purposeEl = document.getElementById("otp-purpose");
+  var emailEl = document.getElementById("otp-email");
+  var loginEmailEl = document.getElementById("login-email");
+  var codeEl = document.getElementById("otp-code");
+  var pwWrap = document.getElementById("otp-reset-pw-wrap");
+  var newPwEl = document.getElementById("otp-new-pw");
+  var sendBtn = document.getElementById("otp-send-btn");
+  var verifyBtn = document.getElementById("otp-verify-btn");
+  var statusBox = document.getElementById("otp-status-box");
+
+  function showStatus(msg, tone) {
+    if (!statusBox) return;
+    statusBox.textContent = msg;
+    statusBox.className = "flash flash-" + (tone || "info");
+    statusBox.style.display = "block";
+  }
+
+  if (purposeEl) {
+    purposeEl.addEventListener("change", function () {
+      var isReset = purposeEl.value === "reset";
+      if (pwWrap) pwWrap.style.display = isReset ? "block" : "none";
+      if (verifyBtn) verifyBtn.textContent = isReset ? "Verify Code & Reset Password" : "Verify & Sign In";
+    });
+  }
+
+  if (sendBtn) {
+    sendBtn.addEventListener("click", function () {
+      var em = (emailEl.value || (loginEmailEl ? loginEmailEl.value : "") || "").trim();
+      if (!em) { showStatus("Enter your hospital email first.", "warning"); return; }
+      emailEl.value = em;
+      sendBtn.disabled = true;
+      fetch("/auth/otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({ email: em, purpose: purposeEl.value })
+      })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, data: j }; }); })
+      .then(function (res) {
+        sendBtn.disabled = false;
+        showStatus(res.data.message || res.data.error || "Request completed.", res.ok ? "success" : "warning");
+      })
+      .catch(function () {
+        sendBtn.disabled = false;
+        showStatus("Network error while requesting verification code.", "danger");
+      });
+    });
+  }
+
+  if (verifyBtn) {
+    verifyBtn.addEventListener("click", function () {
+      var em = (emailEl.value || (loginEmailEl ? loginEmailEl.value : "") || "").trim();
+      var code = (codeEl.value || "").trim();
+      var purpose = purposeEl.value;
+      var payload = { email: em, code: code, purpose: purpose };
+      if (purpose === "reset") {
+        payload.new_password = newPwEl.value || "";
+        payload.confirm_password = newPwEl.value || "";
+      }
+      verifyBtn.disabled = true;
+      fetch("/auth/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify(payload)
+      })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, data: j }; }); })
+      .then(function (res) {
+        verifyBtn.disabled = false;
+        if (res.ok && res.data.redirect) {
+          window.location.href = res.data.redirect;
+        } else if (res.ok) {
+          showStatus(res.data.message || "Success.", "success");
+        } else {
+          showStatus(res.data.error || "Verification failed.", "danger");
+        }
+      })
+      .catch(function () {
+        verifyBtn.disabled = false;
+        showStatus("Network error during verification.", "danger");
+      });
+    });
+  }
+})();
+</script>
 {% endblock %}

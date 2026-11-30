@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Shift Handoff Report (SBAR)</h1>
-    <span class="muted tnum">{{ sbar.get('generated_at_local', sbar.generated_at_utc) }} &middot; <strong>{{ sbar.generated_by }}</strong></span>
+    <span class="muted tnum">{{ sbar.get('generated_at_local', sbar.generated_at_utc) }} &middot; <strong>{{ sbar.generated_by }}</strong>{% if current_user.phone_number %} &middot; <a href="tel:{{ current_user.phone_number }}">Call {{ current_user.phone_number }}</a>{% endif %}</span>
   </div>
   <div class="btn-row">
     <a class="btn btn-outline" href="{{ url_for('main.dashboard') }}">&larr; Ward</a>

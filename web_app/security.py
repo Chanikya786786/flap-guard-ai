@@ -300,6 +300,7 @@ def purge_user_pii(user: User) -> None:
     user.full_name = f"Deleted Clinician #{user.id}"
     user.email = f"deleted-user-{user.id}@anonymized.local"
     user.profile_photo = None
+    user.phone_number = None
     user.set_password(secrets.token_urlsafe(32))
     user.is_deleted = True
     user.bump_token_version()

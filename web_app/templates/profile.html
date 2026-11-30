@@ -38,6 +38,15 @@
         </div>
       </form>
 
+      <form method="POST" action="{{ url_for('main.profile_update_contact') }}" style="padding:12px 0;border-bottom:1px solid var(--border);margin-bottom:12px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="contact-phone-input" class="muted" style="display:block;font-weight:600;margin-bottom:6px;">On-Call Phone Number (Optional &middot; Shown on SBAR Handoff)</label>
+        <div class="btn-row">
+          <input id="contact-phone-input" name="phone_number" type="tel" placeholder="+91 98765 43210" value="{{ current_user.phone_number or '' }}" style="flex:1;padding:9px 12px;border:none;border-radius:10px;background:var(--input-bg);color:var(--ink);">
+          <button id="save-contact-btn" type="submit" class="btn btn-sm">Save Contact</button>
+        </div>
+      </form>
+
       <div class="muted">
         <strong>Active Ward Patients:</strong> {{ patients_count if patients_count is defined else 0 }} &nbsp;&middot;&nbsp;
         <strong>Logged Sensor Readings:</strong> {{ readings_count if readings_count is defined else 0 }}

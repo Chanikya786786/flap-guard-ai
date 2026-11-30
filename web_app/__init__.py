@@ -13,7 +13,7 @@ from flask_login import LoginManager
 from sqlalchemy import inspect, text
 
 from ml_engine.model_service import load_model_and_metadata
-from web_app.models import ModelVersionLog, User, db
+from web_app.models import EmailOtpChallenge, ModelVersionLog, User, db
 from web_app.security import enforce_due_account_deletion, get_csrf_token, is_csrf_enabled, log_audit, purge_all_expired_accounts, validate_csrf_request
 from web_app.clinical_workflow import compute_check_schedule, format_bedside_exam_summary
 from web_app.model_store import restore_active_model_from_db
@@ -78,6 +78,9 @@ def _run_safe_schema_migrations() -> None:
             user_cols = {c["name"] for c in inspector.get_columns("users")}
             if "profile_photo" not in user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN profile_photo TEXT"))
+                db.session.commit()
+            if "phone_number" not in user_cols:
+                db.session.execute(text("ALTER TABLE users ADD COLUMN phone_number VARCHAR(30)"))
                 db.session.commit()
             if "token_version" not in user_cols:
                 db.session.execute(

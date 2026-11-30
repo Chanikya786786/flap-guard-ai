@@ -11,7 +11,10 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.text.InputFilter
+import android.text.InputType
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
@@ -60,6 +63,7 @@ class MainActivity : AppCompatActivity() {
         val tilPassword = findViewById<TextInputLayout>(R.id.til_password)
         val etPassword = findViewById<TextInputEditText>(R.id.et_password)
         val btnSubmit = findViewById<MaterialButton>(R.id.btn_auth_submit)
+        val btnEmailOtp = findViewById<MaterialButton>(R.id.btn_email_otp)
         val progressAuth = findViewById<ProgressBar>(R.id.progress_auth)
         val tvStatus = findViewById<TextView>(R.id.tv_auth_status)
 
@@ -84,14 +88,16 @@ class MainActivity : AppCompatActivity() {
             isRegisterMode = register
             tilFullName.visibility = if (register) View.VISIBLE else View.GONE
             layoutRole.visibility = if (register) View.VISIBLE else View.GONE
+            btnEmailOtp.visibility = if (register) View.GONE else View.VISIBLE
             btnSubmit.text = if (register) "Create Clinician Account" else "Sign In"
 
-            val activeBg = ColorStateList.valueOf(Color.parseColor("#0F4C81"))
+            val activeBg = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.fg_primary))
             val idleBg = ColorStateList.valueOf(Color.TRANSPARENT)
+            val idleText = ContextCompat.getColor(this, R.color.fg_text_secondary)
             btnModeLogin.backgroundTintList = if (!register) activeBg else idleBg
-            btnModeLogin.setTextColor(Color.parseColor(if (!register) "#FFFFFF" else "#475569"))
+            btnModeLogin.setTextColor(if (!register) Color.WHITE else idleText)
             btnModeRegister.backgroundTintList = if (register) activeBg else idleBg
-            btnModeRegister.setTextColor(Color.parseColor(if (register) "#FFFFFF" else "#475569"))
+            btnModeRegister.setTextColor(if (register) Color.WHITE else idleText)
 
             tilFullName.error = null
             tilEmail.error = null
@@ -101,6 +107,9 @@ class MainActivity : AppCompatActivity() {
 
         btnModeLogin.setOnClickListener { updateMode(false) }
         btnModeRegister.setOnClickListener { updateMode(true) }
+        btnEmailOtp.setOnClickListener {
+            showEmailOtpSheet(etEmail.text?.toString()?.trim().orEmpty(), prefs)
+        }
 
         btnSubmit.setOnClickListener {
             tilFullName.error = null
@@ -124,14 +133,14 @@ class MainActivity : AppCompatActivity() {
             }
             if (password.length < 8) {
                 tilPassword.error = "Password must be 8+ characters"
-                tvStatus.setTextColor(Color.parseColor("#DC2626"))
+                tvStatus.setTextColor(ContextCompat.getColor(this, R.color.fg_danger))
                 tvStatus.text = "Enter a valid email and password (8+ characters)."
                 return@setOnClickListener
             }
 
             btnSubmit.isEnabled = false
             progressAuth.visibility = View.VISIBLE
-            tvStatus.setTextColor(Color.parseColor("#0F4C81"))
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.fg_primary))
             tvStatus.text = if (ApiClient.isLocalUsbMode(this)) {
                 "Connecting to local USB server..."
             } else {
@@ -177,7 +186,7 @@ class MainActivity : AppCompatActivity() {
                         } catch (_: Exception) {
                             deadlineIso
                         }
-                        tvStatus.setTextColor(Color.parseColor("#D97706"))
+                        tvStatus.setTextColor(ContextCompat.getColor(this, R.color.fg_warning))
                         tvStatus.text = "Deletion scheduled ($daysRem d $hrsRem h left)."
                         MaterialAlertDialogBuilder(this)
                             .setTitle("Restore Your Account?")
@@ -211,7 +220,7 @@ class MainActivity : AppCompatActivity() {
                                             startActivity(Intent(this, DashboardActivity::class.java))
                                             finish()
                                         } else {
-                                            tvStatus.setTextColor(Color.parseColor("#DC2626"))
+                                            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.fg_danger))
                                             tvStatus.text = rRes.errorMessage
                                         }
                                     }
@@ -220,12 +229,224 @@ class MainActivity : AppCompatActivity() {
                             .setNegativeButton("Keep Scheduled", null)
                             .show()
                     } else {
-                        tvStatus.setTextColor(Color.parseColor("#DC2626"))
+                        tvStatus.setTextColor(ContextCompat.getColor(this, R.color.fg_danger))
                         tvStatus.text = result.errorMessage
                     }
                 }
             }
         }
+    }
+
+    private fun showEmailOtpSheet(prefillEmail: String, prefs: android.content.SharedPreferences) {
+        val sheet = BottomSheetDialog(this)
+        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(24))
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.fg_surface))
+        }
+        val title = TextView(this).apply {
+            text = "Email Code Sign-In & Recovery"
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_primary))
+        }
+        val sub = TextView(this).apply {
+            text = "Works over hospital Wi-Fi with zero SMS delay. Choose one-time sign-in or password reset."
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_muted))
+            setPadding(0, dp(4), 0, dp(12))
+        }
+
+        var purpose = "login"
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        val btnOtpLoginMode = MaterialButton(this).apply {
+            text = "Code Sign-In"
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) }
+            cornerRadius = dp(10)
+        }
+        val btnOtpResetMode = MaterialButton(this).apply {
+            text = "Reset Password"
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            cornerRadius = dp(10)
+        }
+        modeRow.addView(btnOtpLoginMode)
+        modeRow.addView(btnOtpResetMode)
+
+        val etOtpEmail = android.widget.EditText(this).apply {
+            hint = "Hospital Email"
+            inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setText(prefillEmail)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_muted))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundResource(R.drawable.bg_numeric_well)
+        }
+        val btnSendOtp = MaterialButton(this).apply {
+            text = "Send 6-Digit Code"
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                topMargin = dp(10)
+            }
+            cornerRadius = dp(12)
+            backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.fg_primary_soft))
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_primary_text))
+            elevation = 0f
+        }
+        val etOtpCode = android.widget.EditText(this).apply {
+            hint = "6-Digit Code (000000)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(6))
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_muted))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundResource(R.drawable.bg_numeric_well)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+        val etNewPw = android.widget.EditText(this).apply {
+            hint = "New Password (8+ characters)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_muted))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundResource(R.drawable.bg_numeric_well)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+        val btnVerifyOtp = MaterialButton(this).apply {
+            text = "Verify & Sign In"
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                topMargin = dp(14)
+            }
+            cornerRadius = dp(12)
+            backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.fg_primary))
+            setTextColor(Color.WHITE)
+            elevation = 0f
+        }
+        val tvOtpStatus = TextView(this).apply {
+            text = ""
+            textSize = 12.5f
+            setPadding(0, dp(10), 0, 0)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_text_secondary))
+        }
+
+        fun syncOtpMode(newPurpose: String) {
+            purpose = newPurpose
+            val isReset = purpose == "reset"
+            etNewPw.visibility = if (isReset) View.VISIBLE else View.GONE
+            btnVerifyOtp.text = if (isReset) "Verify Code & Reset Password" else "Verify & Sign In"
+            val actBg = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.fg_primary))
+            val idlBg = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.fg_surface_soft))
+            val idlFg = ContextCompat.getColor(this@MainActivity, R.color.fg_text_secondary)
+            btnOtpLoginMode.backgroundTintList = if (!isReset) actBg else idlBg
+            btnOtpLoginMode.setTextColor(if (!isReset) Color.WHITE else idlFg)
+            btnOtpResetMode.backgroundTintList = if (isReset) actBg else idlBg
+            btnOtpResetMode.setTextColor(if (isReset) Color.WHITE else idlFg)
+        }
+        syncOtpMode("login")
+        btnOtpLoginMode.setOnClickListener { syncOtpMode("login") }
+        btnOtpResetMode.setOnClickListener { syncOtpMode("reset") }
+
+        btnSendOtp.setOnClickListener {
+            val em = etOtpEmail.text?.toString()?.trim().orEmpty()
+            if (em.isBlank() || !em.contains("@")) {
+                tvOtpStatus.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_danger))
+                tvOtpStatus.text = "Enter a valid hospital email address."
+                return@setOnClickListener
+            }
+            btnSendOtp.isEnabled = false
+            tvOtpStatus.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_primary_text))
+            tvOtpStatus.text = "Requesting 6-digit verification code..."
+            val serverUrl = ApiClient.getServerUrl(this@MainActivity)
+            executor.execute {
+                val res = ApiClient.request(
+                    serverUrl,
+                    "/mobile/auth/otp/request",
+                    "POST",
+                    JSONObject().put("email", em).put("purpose", purpose)
+                )
+                mainHandler.post {
+                    btnSendOtp.isEnabled = true
+                    tvOtpStatus.setTextColor(
+                        ContextCompat.getColor(this@MainActivity, if (res.ok) R.color.fg_success else R.color.fg_warning)
+                    )
+                    tvOtpStatus.text = res.json.optString("message", res.errorMessage)
+                }
+            }
+        }
+
+        btnVerifyOtp.setOnClickListener {
+            val em = etOtpEmail.text?.toString()?.trim().orEmpty()
+            val code = etOtpCode.text?.toString()?.trim().orEmpty()
+            val newPw = etNewPw.text?.toString().orEmpty()
+            if (code.length != 6) {
+                tvOtpStatus.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_danger))
+                tvOtpStatus.text = "Enter the 6-digit numeric code."
+                return@setOnClickListener
+            }
+            if (purpose == "reset" && newPw.length < 8) {
+                tvOtpStatus.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_danger))
+                tvOtpStatus.text = "New password must be at least 8 characters."
+                return@setOnClickListener
+            }
+            btnVerifyOtp.isEnabled = false
+            val serverUrl = ApiClient.getServerUrl(this@MainActivity)
+            executor.execute {
+                val body = JSONObject()
+                    .put("email", em)
+                    .put("code", code)
+                    .put("purpose", purpose)
+                if (purpose == "reset") body.put("new_password", newPw)
+                val res = ApiClient.request(serverUrl, "/mobile/auth/otp/verify", "POST", body)
+                mainHandler.post {
+                    btnVerifyOtp.isEnabled = true
+                    if (res.ok && purpose == "login") {
+                        val tok = res.json.optString("token")
+                        val uObj = res.json.optJSONObject("user")
+                        val ph = uObj?.optString("profile_photo", "").orEmpty()
+                        SecurePrefs.saveAuthToken(this@MainActivity, tok)
+                        prefs.edit()
+                            .putString("user_name", uObj?.optString("full_name") ?: em)
+                            .putString("user_role", uObj?.optString("role") ?: "Surgeon")
+                            .putString("user_email", uObj?.optString("email") ?: em)
+                            .putString("user_photo", if (ph == "null") "" else ph)
+                            .apply()
+                        sheet.dismiss()
+                        startActivity(Intent(this@MainActivity, DashboardActivity::class.java))
+                        finish()
+                    } else if (res.ok) {
+                        tvOtpStatus.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_success))
+                        tvOtpStatus.text = res.json.optString("message", "Password updated. Sign in now.")
+                    } else {
+                        tvOtpStatus.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.fg_danger))
+                        tvOtpStatus.text = res.errorMessage
+                    }
+                }
+            }
+        }
+
+        root.addView(title)
+        root.addView(sub)
+        root.addView(modeRow)
+        root.addView(etOtpEmail)
+        root.addView(btnSendOtp)
+        root.addView(etOtpCode)
+        root.addView(etNewPw)
+        root.addView(btnVerifyOtp)
+        root.addView(tvOtpStatus)
+        sheet.setContentView(root)
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        sheet.show()
     }
 
     private fun showConnectionSheet(onChanged: () -> Unit) {
@@ -239,8 +460,8 @@ class MainActivity : AppCompatActivity() {
         val usbCard = view.findViewById<MaterialCardView>(R.id.option_local_usb)
 
         val usb = ApiClient.isLocalUsbMode(this)
-        val activeColor = Color.parseColor("#0F4C81")
-        val idleColor = Color.parseColor("#E2E8F0")
+        val activeColor = ContextCompat.getColor(this, R.color.fg_primary)
+        val idleColor = ContextCompat.getColor(this, R.color.fg_divider)
         cloudCard.strokeColor = if (!usb) activeColor else idleColor
         usbCard.strokeColor = if (usb) activeColor else idleColor
 

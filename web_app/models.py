@@ -28,6 +28,7 @@ class User(UserMixin, db.Model):
     role = db.Column(db.String(40), nullable=False, default="Surgeon")
     password_hash = db.Column(db.String(256), nullable=False)
     profile_photo = db.Column(db.Text, nullable=True)
+    phone_number = db.Column(db.String(30), nullable=True)
     token_version = db.Column(db.Integer, nullable=False, default=1)
     deletion_requested_at = db.Column(db.DateTime(timezone=True), nullable=True)
     scheduled_deletion_at = db.Column(db.DateTime(timezone=True), nullable=True, index=True)
@@ -50,6 +51,7 @@ class User(UserMixin, db.Model):
             "email": self.email,
             "role": self.role,
             "profile_photo": self.profile_photo,
+            "phone_number": self.phone_number,
             "scheduled_deletion_at": self.scheduled_deletion_at.isoformat() if self.scheduled_deletion_at else None,
             "is_deleted": bool(self.is_deleted),
             "created_at": self.created_at.isoformat() if self.created_at else None,
@@ -318,4 +320,19 @@ class ModelArtifact(db.Model):
     metadata_json = db.Column(db.Text, nullable=False)
     artifact_blob = db.Column(db.LargeBinary, nullable=False)
     is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class EmailOtpChallenge(db.Model):
+    __tablename__ = "email_otp_challenges"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    email = db.Column(db.String(150), nullable=False, index=True)
+    purpose = db.Column(db.String(24), nullable=False, default="login")
+    code_hash = db.Column(db.String(128), nullable=False)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    max_attempts = db.Column(db.Integer, nullable=False, default=5)
+    consumed = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
