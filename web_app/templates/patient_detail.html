@@ -1,20 +1,21 @@
 {% extends "base.html" %}
 {% block title %}{{ patient.full_name }} | FlapGuard AI{% endblock %}
 {% block content %}
+{% set live_hours = patient.live_hours_post_op %}
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
     <div>
-      <a href="{{ url_for('main.dashboard') }}" class="muted" style="font-size:0.82rem;">&larr; Back to Ward</a>
-      <h2 style="margin:4px 0;">{{ patient.full_name }} <span class="muted">({{ patient.mrn }})</span></h2>
-      <div class="muted">{{ patient.age }} yrs &middot; {{ patient.flap_type }} &middot; {{ patient.surgery_site }} &middot; {{ patient.hours_post_op }} hrs post-op</div>
+      <a href="{{ url_for('main.dashboard') }}" style="font-size:0.84rem;font-weight:600;">&larr; Ward</a>
+      <h2 style="margin:6px 0 3px;font-size:1.35rem;">{{ patient.full_name }} <span class="muted" style="font-weight:500;">({{ patient.mrn }})</span></h2>
+      <div class="muted tnum">{{ patient.age }}y &middot; {{ patient.flap_type }} &mdash; {{ patient.surgery_site }} &middot; {{ "%.1f"|format(live_hours) }}h post-op</div>
     </div>
     <div class="btn-row">
       {% if latest %}
-        <span id="current-risk-badge" class="badge badge-{{ latest.risk_tier|lower }}" style="font-size:0.86rem;padding:7px 14px;">
+        <span id="current-risk-badge" class="badge badge-{{ latest.risk_tier|lower }}" style="font-size:0.84rem;padding:6px 14px;">
           {{ latest.risk_tier }} Risk &mdash; {{ latest.predicted_class }} ({{ "%.1f"|format(latest.risk_score_pct) }}%)
         </span>
       {% else %}
-        <span id="current-risk-badge" class="badge badge-unassessed" style="font-size:0.86rem;padding:7px 14px;">Awaiting First Reading</span>
+        <span id="current-risk-badge" class="badge badge-unassessed" style="font-size:0.84rem;padding:6px 14px;">Awaiting First Reading</span>
       {% endif %}
       <form method="POST" action="{{ url_for('main.delete_patient', patient_id=patient.id) }}" style="margin:0;" onsubmit="return confirm('Remove {{ patient.full_name }} and all associated readings?');">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -24,13 +25,13 @@
   </div>
 
   {% set sched = get_check_schedule(patient, latest) %}
-  <div id="trend-meta-strip" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:0.82rem;">
-    <span id="patient-schedule-badge" class="badge badge-{{ 'critical' if sched.badge_tone == 'danger' else ('high' if sched.badge_tone == 'warning' else 'low') }}">Schedule: {{ sched.status_label }}</span>
+  <div id="trend-meta-strip" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+    <span id="patient-schedule-badge" class="badge badge-{{ 'critical' if sched.badge_tone == 'danger' else ('high' if sched.badge_tone == 'warning' else 'low') }} js-sched-label">{{ sched.status_label }}</span>
     {% if latest %}
-      <span class="badge badge-moderate">Trajectory: {{ latest.trend_status }}</span>
+      <span class="badge badge-moderate">Trend: {{ 'Unverified (Probe Check)' if latest.ood_flag else latest.trend_status }}</span>
       <span class="badge badge-low">Reliability: {{ latest.confidence_label }}</span>
       {% if latest.ood_flag %}
-        <span class="badge badge-critical">OOD Sensor Warning — Verify Probe</span>
+        <span class="badge badge-warning-soft">Verify Probe (OOD)</span>
       {% endif %}
     {% endif %}
   </div>
@@ -39,7 +40,7 @@
   <div class="vital-tiles-4">
     <div class="vital-tile">
       <div class="vital-tile-label">Temp Drop (&Delta;T)</div>
-      <div class="vital-tile-val {{ 'vital-alert' if latest.temp_delta_c >= 1.8 else '' }}">{{ "%.2f"|format(latest.temp_delta_c) }} &deg;C</div>
+      <div class="vital-tile-val {{ 'vital-alert' if latest.temp_delta_c >= 1.8 else '' }}">{{ "%.1f"|format(latest.temp_delta_c) }} &deg;C</div>
       <div class="vital-tile-ref">Normal &lt; 1.5&deg;C</div>
     </div>
     <div class="vital-tile">
@@ -54,14 +55,14 @@
     </div>
     <div class="vital-tile">
       <div class="vital-tile-label">Visual Perfusion</div>
-      <div class="vital-tile-val">{{ "%.0f"|format(latest.visual_perfusion_score) }} / 100</div>
-      <div class="vital-tile-ref">CIE-LAB Score</div>
+      <div class="vital-tile-val {{ 'vital-alert' if latest.visual_perfusion_score < 50 else ('vital-warn' if latest.visual_perfusion_score < 70 else '') }}">{{ "%.0f"|format(latest.visual_perfusion_score) }}/100</div>
+      <div class="vital-tile-ref">Colorimetric Score</div>
     </div>
   </div>
 
   {% set latest_exam = format_bedside_exam({'capillary_refill': latest.capillary_refill, 'flap_turgor': latest.flap_turgor, 'pinprick_bleeding': latest.pinprick_bleeding, 'doppler_quality': latest.doppler_quality}) %}
   {% if latest_exam %}
-  <div id="latest-bedside-exam" style="margin-top:12px;padding:10px 13px;background:var(--surface-soft);border:1px solid var(--border);border-radius:10px;font-size:0.85rem;">
+  <div id="latest-bedside-exam" style="margin-top:12px;padding:11px 14px;background:var(--surface-soft);border-radius:12px;font-size:0.86rem;">
     <strong>Latest Bedside Exam:</strong> {{ latest_exam }}
   </div>
   {% endif %}
@@ -78,9 +79,9 @@
 
 <div class="grid-2">
   <div class="card">
-    <h3>1. Guided Flap Color Scanner (CIE-LAB ROI)</h3>
+    <h3>1. Flap Color Check (Optional)</h3>
     <p class="muted" style="margin-bottom:12px;">
-      Center flap tissue inside the dashed 50% ROI frame under even lighting. Extracts colorimetric redness, cyanosis, and pallor (fused with bedside sensors).
+      Center flap tissue inside the 50% ROI frame under even lighting to screen for pallor or congestion.
     </p>
     <div class="camera-stage">
       <div class="camera-viewport">
@@ -88,18 +89,18 @@
         <video id="webcam-video" autoplay playsinline></video>
         <img id="uploaded-preview" alt="Flap preview">
         <div class="roi-overlay"></div>
-        <div class="roi-label">Analyzed Center 50% Flap ROI</div>
+        <div class="roi-label">Center 50% Flap ROI</div>
       </div>
       <div class="btn-row" style="justify-content:center;">
-        <button id="start-camera-btn" type="button" class="btn btn-sm btn-accent">Start Camera</button>
+        <button id="start-camera-btn" type="button" class="btn btn-sm">Start Camera</button>
         <button id="capture-camera-btn" type="button" class="btn btn-sm btn-success" disabled>Scan Flap ROI</button>
         <button id="stop-camera-btn" type="button" class="btn btn-sm btn-secondary" disabled>Stop</button>
       </div>
     </div>
     <div class="form-group" style="margin-bottom:8px;">
-      <label for="flap-image-upload">Or Upload Flap Image (PNG / JPG)</label>
-      <div style="margin-bottom:6px;">
-        <label for="control-image-upload" class="muted" style="font-size:0.78rem;">Optional Adjacent Healthy Skin Photo (for Lighting &amp; Skin-Tone Calibration)</label>
+      <label for="flap-image-upload">Upload Flap Photo (PNG / JPG)</label>
+      <div style="margin-bottom:8px;">
+        <label for="control-image-upload" class="muted" style="font-size:0.78rem;">Compare Healthy Skin (Optional Lighting Balance)</label>
         <input id="control-image-upload" type="file" accept="image/*" style="width:100%;">
       </div>
       <div class="btn-row">
@@ -111,38 +112,41 @@
   </div>
 
   <div class="card">
-    <h3>2. Bedside Sensor Assessment</h3>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+      <h3 style="margin:0;">2. Bedside Sensor Assessment</h3>
+      <span id="web-live-delta-badge" class="badge badge-unassessed tnum">&Delta;T auto</span>
+    </div>
     <p class="muted" style="margin-bottom:12px;">
-      Enter thermal, tissue oximetry, and Doppler metrics. Visual color indices auto-populate when a photo is scanned.
+      Enter bedside temperature, tissue SpO<sub>2</sub>, and Doppler flow. Post-Op Clock runs live from OR completion.
     </p>
     <form method="POST" action="{{ url_for('main.add_reading', patient_id=patient.id) }}" id="sensor-reading-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input id="source-mode-input" type="hidden" name="source_mode" value="Bedside + Camera Fusion">
       <div class="form-grid">
         <div class="form-group">
-          <label for="ir-temp-input">IR Flap Temp (&deg;C) <span class="muted">Ref 35.5–37.5</span></label>
-          <input id="ir-temp-input" name="ir_flap_temp_c" type="number" step="0.1" required placeholder="e.g., 36.2" value="{{ latest.ir_flap_temp_c if latest else '' }}">
+          <label for="ir-temp-input">Flap Temp (&deg;C) <span class="muted">Ref 35.5–37.5</span></label>
+          <input id="ir-temp-input" name="ir_flap_temp_c" type="number" step="0.1" required placeholder="--.-" value="{{ latest.ir_flap_temp_c if latest else '' }}">
         </div>
         <div class="form-group">
-          <label for="ctrl-temp-input">Control Skin Temp (&deg;C)</label>
-          <input id="ctrl-temp-input" name="control_skin_temp_c" type="number" step="0.1" required placeholder="e.g., 36.7" value="{{ latest.control_skin_temp_c if latest else '' }}">
+          <label for="ctrl-temp-input">Control Skin (&deg;C) <span class="muted">&Delta;T &lt; 1.5</span></label>
+          <input id="ctrl-temp-input" name="control_skin_temp_c" type="number" step="0.1" required placeholder="--.-" value="{{ latest.control_skin_temp_c if latest else '' }}">
         </div>
         <div class="form-group">
           <label for="spo2-input">Tissue SpO<sub>2</sub> (%) <span class="muted">Alert &lt; 90</span></label>
-          <input id="spo2-input" name="spo2_pct" type="number" step="0.1" required placeholder="e.g., 96.5" value="{{ latest.spo2_pct if latest else '' }}">
+          <input id="spo2-input" name="spo2_pct" type="number" step="0.1" required placeholder="--.-" value="{{ latest.spo2_pct if latest else '' }}">
         </div>
         <div class="form-group">
           <label for="doppler-input">Doppler Flow (cm/s) <span class="muted">Alert &lt; 12</span></label>
-          <input id="doppler-input" name="doppler_flow_cm_s" type="number" step="0.1" required placeholder="e.g., 20.5" value="{{ latest.doppler_flow_cm_s if latest else '' }}">
+          <input id="doppler-input" name="doppler_flow_cm_s" type="number" step="0.1" required placeholder="--.-" value="{{ latest.doppler_flow_cm_s if latest else '' }}">
         </div>
         <div class="form-group">
-          <label for="hours-input">Hours Post-Op</label>
-          <input id="hours-input" name="hours_post_op" type="number" step="0.5" required value="{{ patient.hours_post_op }}">
+          <label for="hours-input">Post-Op Clock (h) <span class="muted">Live from OR</span></label>
+          <input id="hours-input" name="hours_post_op" type="number" step="0.1" required value="{{ "%.1f"|format(live_hours) }}">
         </div>
       </div>
 
       <details class="advanced-drawer" id="visual-indices-drawer">
-        <summary>Colorimetric ROI Indices (Auto-Filled by Scanner)</summary>
+        <summary>Colorimetric ROI Indices (Auto-Filled by Photo)</summary>
         <div class="form-grid">
           <div class="form-group" style="margin-bottom:0;">
             <label for="visual-redness-input">Redness Index (0-1)</label>
@@ -160,15 +164,15 @@
       </details>
 
       <details class="advanced-drawer" id="bedside-exam-drawer">
-        <summary>Optional Bedside Physical Exam (Capillary Refill, Turgor, Pinprick, Doppler)</summary>
+        <summary>Bedside Physical Exam (Optional)</summary>
         <div class="form-grid" style="margin-top:8px;">
           <div class="form-group" style="margin-bottom:0;">
             <label for="exam-cap-refill">Capillary Refill</label>
             <select id="exam-cap-refill" name="capillary_refill">
               <option value="">Not recorded</option>
-              <option value="Normal (1-3s)">Normal (1-3s)</option>
-              <option value="Brisk (<1s · Venous)">Brisk (&lt;1s &middot; Venous)</option>
-              <option value="Sluggish (>3s · Arterial)">Sluggish (&gt;3s &middot; Arterial)</option>
+              <option value="Normal (1-3s)">1&ndash;3s (Normal)</option>
+              <option value="Brisk (<1s · Venous)">&lt;1s Brisk</option>
+              <option value="Sluggish (>3s · Arterial)">&gt;3s Slow</option>
               <option value="Absent">Absent</option>
             </select>
           </div>
@@ -176,7 +180,7 @@
             <label for="exam-turgor">Flap Turgor</label>
             <select id="exam-turgor" name="flap_turgor">
               <option value="">Not recorded</option>
-              <option value="Soft / Normal">Soft / Normal</option>
+              <option value="Soft / Normal">Soft</option>
               <option value="Tense / Congested">Tense / Congested</option>
               <option value="Pale / Flaccid">Pale / Flaccid</option>
             </select>
@@ -185,25 +189,25 @@
             <label for="exam-pinprick">Pinprick Bleeding</label>
             <select id="exam-pinprick" name="pinprick_bleeding">
               <option value="">Not recorded</option>
-              <option value="Bright Red (Normal)">Bright Red (Normal)</option>
-              <option value="Dark Rapid Ooze (Venous)">Dark Rapid Ooze (Venous)</option>
-              <option value="None / Minimal (Arterial)">None / Minimal (Arterial)</option>
+              <option value="Bright Red (Normal)">Bright Red</option>
+              <option value="Dark Rapid Ooze (Venous)">Dark Rapid Ooze</option>
+              <option value="None / Minimal (Arterial)">Minimal / Absent</option>
             </select>
           </div>
           <div class="form-group" style="margin-bottom:0;">
-            <label for="exam-doppler">Doppler Signal Quality</label>
+            <label for="exam-doppler">Arterial Doppler</label>
             <select id="exam-doppler" name="doppler_quality">
               <option value="">Not recorded</option>
-              <option value="Triphasic / Strong">Triphasic / Strong</option>
-              <option value="Biphasic / Normal">Biphasic / Normal</option>
-              <option value="Monophasic / Weak">Monophasic / Weak</option>
-              <option value="Venous Hum Only">Venous Hum Only</option>
+              <option value="Triphasic / Strong">Triphasic</option>
+              <option value="Biphasic / Normal">Biphasic</option>
+              <option value="Monophasic / Weak">Weak / Monophasic</option>
+              <option value="Venous Hum Only">Venous Only</option>
               <option value="Absent">Absent</option>
             </select>
           </div>
         </div>
       </details>
-      <button id="submit-reading-btn" type="submit" class="btn" style="width:100%;">Run AI Prediction &amp; Save Assessment</button>
+      <button id="submit-reading-btn" type="submit" class="btn" style="width:100%;">Assess Flap Risk</button>
     </form>
   </div>
 </div>
@@ -211,11 +215,11 @@
 <div class="card">
   <div class="chart-header">
     <div>
-      <h3 style="margin-bottom:2px;">3. Native-Scale Perfusion Trajectory &amp; Live Simulator</h3>
-      <span class="muted" id="chart-threshold-caption">Tissue SpO<sub>2</sub> (%) &middot; Shaded safe (&gt;92%) &amp; critical (&lt;90%) clinical bands</span>
+      <h3 style="margin-bottom:2px;">3. Perfusion Trajectory &amp; Crisis Simulator</h3>
+      <span class="muted" id="chart-threshold-caption">Tissue SpO<sub>2</sub> (%) &middot; Safe (&gt;92%) &amp; Critical (&lt;90%) bands</span>
     </div>
     <div class="btn-row">
-      <select id="sim-scenario" style="padding:7px 10px;border:1px solid var(--border-strong);border-radius:8px;font-size:0.84rem;background:var(--input-bg);color:var(--ink);">
+      <select id="sim-scenario" style="padding:7px 11px;border:none;border-radius:10px;font-size:0.84rem;background:var(--input-bg);color:var(--ink);">
         <option value="normal">Healthy Post-Op Course</option>
         <option value="venous_deteriorating">Venous Congestion Crisis</option>
         <option value="arterial_deteriorating">Arterial Ischemia Crisis</option>
@@ -225,10 +229,10 @@
     </div>
   </div>
   <div class="chart-tabs" id="chart-metric-tabs" style="margin-bottom:12px;">
-    <button type="button" class="chart-tab active" data-metric="spo2">SpO<sub>2</sub> (%)</button>
-    <button type="button" class="chart-tab" data-metric="temp_delta">&Delta;T (&deg;C)</button>
-    <button type="button" class="chart-tab" data-metric="doppler">Doppler (cm/s)</button>
-    <button type="button" class="chart-tab" data-metric="risk">AI Risk (%)</button>
+    <button type="button" class="chart-tab active" data-metric="spo2">SpO<sub>2</sub></button>
+    <button type="button" class="chart-tab" data-metric="temp_delta">&Delta;T</button>
+    <button type="button" class="chart-tab" data-metric="doppler">Doppler</button>
+    <button type="button" class="chart-tab" data-metric="risk">Risk</button>
   </div>
   <div id="sim-live-status" class="flash flash-info" style="display:none;"></div>
   <canvas id="sensor-trend-chart" class="chart-canvas"></canvas>
@@ -236,7 +240,7 @@
 </div>
 
 <div class="card">
-  <h3>4. Assessment History</h3>
+  <h3>4. Assessment Log</h3>
   <div class="table-wrap">
     <table id="readings-history-table">
       <thead>
@@ -246,9 +250,8 @@
           <th>SpO<sub>2</sub></th>
           <th>Doppler</th>
           <th>Visual</th>
-          <th>Fusion Index</th>
           <th>Prediction</th>
-          <th>Risk Tier</th>
+          <th>Status</th>
           <th>Bedside Exam</th>
           <th>Mode</th>
         </tr>
@@ -256,13 +259,15 @@
       <tbody>
         {% for r in readings %}
         <tr>
-          <td>{{ r.created_at.strftime('%Y-%m-%d %H:%M:%S') if r.created_at else '-' }}</td>
+          <td>{{ r.created_at.strftime('%d %b · %H:%M') if r.created_at else '-' }}</td>
           <td class="{{ 'vital-alert' if r.temp_delta_c >= 1.8 else '' }}">{{ r.ir_flap_temp_c }} / {{ r.control_skin_temp_c }} (&Delta;{{ r.temp_delta_c }})</td>
           <td class="{{ 'vital-alert' if r.spo2_pct < 90.0 else '' }}">{{ r.spo2_pct }}%</td>
           <td class="{{ 'vital-alert' if r.doppler_flow_cm_s < 12.0 else '' }}">{{ r.doppler_flow_cm_s }} cm/s</td>
-          <td>{{ r.visual_perfusion_score }}</td>
-          <td>{{ r.perfusion_fusion_index }}</td>
-          <td><strong>{{ r.predicted_class }}</strong> ({{ r.risk_score_pct }}%)</td>
+          <td class="{{ 'vital-alert' if r.visual_perfusion_score < 50 else ('vital-warn' if r.visual_perfusion_score < 70 else '') }}">{{ "%.0f"|format(r.visual_perfusion_score) }}/100</td>
+          <td>
+            <span class="status-dot dot-{{ r.risk_tier|lower }}" style="margin-right:6px;"></span>
+            <strong>{{ r.predicted_class }}</strong> ({{ r.risk_score_pct }}%)
+          </td>
           <td><span class="badge badge-{{ r.risk_tier|lower }}">{{ 'Healthy' if r.risk_tier == 'Low' else r.risk_tier }}</span></td>
           <td class="muted" style="font-size:0.82rem;">{{ format_bedside_exam({"capillary_refill": r.capillary_refill, "flap_turgor": r.flap_turgor, "pinprick_bleeding": r.pinprick_bleeding, "doppler_quality": r.doppler_quality}) or "-" }}</td>
           <td class="muted">{{ r.source_mode }}</td>
@@ -276,4 +281,27 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/patient_monitor.js') }}"></script>
+<script>
+(function () {
+  var irEl = document.getElementById("ir-temp-input");
+  var ctrlEl = document.getElementById("ctrl-temp-input");
+  var badge = document.getElementById("web-live-delta-badge");
+  function updateDelta() {
+    if (!irEl || !ctrlEl || !badge) return;
+    var ir = parseFloat(irEl.value);
+    var ctrl = parseFloat(ctrlEl.value);
+    if (!isNaN(ir) && !isNaN(ctrl)) {
+      var dt = ctrl - ir;
+      badge.textContent = "ΔT " + dt.toFixed(1) + "°C";
+      badge.className = "badge tnum " + (dt >= 1.8 ? "badge-critical" : (dt >= 1.4 ? "badge-high" : "badge-low"));
+    } else {
+      badge.textContent = "ΔT auto";
+      badge.className = "badge badge-unassessed tnum";
+    }
+  }
+  if (irEl) irEl.addEventListener("input", updateDelta);
+  if (ctrlEl) ctrlEl.addEventListener("input", updateDelta);
+  updateDelta();
+})();
+</script>
 {% endblock %}

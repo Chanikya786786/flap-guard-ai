@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Surgeon Alerts | FlapGuard AI{% endblock %}
+{% block title %}Alerts | FlapGuard AI{% endblock %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Real-Time Surgeon Alert Log</h1>
-    <span class="muted">High and Critical venous/arterial compromise alerts sync live with Android notifications.</span>
+    <h1>Alerts</h1>
+    <span class="muted">High and Critical venous/arterial compromise events synced live across Web and Android.</span>
   </div>
 </div>
 
@@ -25,7 +25,7 @@
         <tr>
           <th>ID</th>
           <th>Patient</th>
-          <th>Risk Tier</th>
+          <th>Severity</th>
           <th>Alert Details</th>
           <th>Status</th>
           <th>Action</th>
@@ -34,13 +34,21 @@
       <tbody>
         {% for a in alerts %}
         <tr data-alert-status="{{ 'reviewed' if a.alert_acknowledged else 'pending' }}">
-          <td>#{{ a.id }}</td>
-          <td><a href="{{ url_for('main.patient_detail', patient_id=a.patient_id) }}"><strong>{{ a.patient.full_name }}</strong></a><br><span class="muted">{{ a.patient.mrn }}</span></td>
+          <td class="muted">#{{ a.id }}</td>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="status-dot dot-{{ a.risk_tier|lower }}"></span>
+              <div>
+                <a href="{{ url_for('main.patient_detail', patient_id=a.patient_id) }}" style="color:var(--ink);"><strong>{{ a.patient.full_name }}</strong></a><br>
+                <span class="muted">{{ a.patient.mrn }}</span>
+              </div>
+            </div>
+          </td>
           <td><span class="badge badge-{{ a.risk_tier|lower }}">{{ a.risk_tier }}</span></td>
           <td>{{ a.alert_message.split(']: ', 1)[-1] }}</td>
           <td>
             {% if a.alert_acknowledged %}
-              <span class="badge badge-low">Acknowledged by {{ a.acknowledged_by }}</span>
+              <span class="badge badge-reviewed">Reviewed by {{ a.acknowledged_by }}</span>
             {% else %}
               <span class="badge badge-critical">Pending Review</span>
             {% endif %}
@@ -49,7 +57,7 @@
             {% if not a.alert_acknowledged %}
             <form method="POST" action="{{ url_for('main.acknowledge_alert', reading_id=a.id) }}" style="margin:0;">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit" class="btn btn-sm ack-alert-btn">Acknowledge</button>
+              <button type="submit" class="btn btn-sm btn-outline ack-alert-btn">Mark Reviewed</button>
             </form>
             {% else %}
               <span class="muted">Reviewed</span>
@@ -57,7 +65,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="6" class="muted" style="text-align:center;padding:28px;">All clear &mdash; no active flap compromise alerts recorded.</td></tr>
+        <tr><td colspan="6" class="muted" style="text-align:center;padding:34px;">All clear &mdash; no active flap compromise alerts recorded.</td></tr>
         {% endfor %}
       </tbody>
     </table>

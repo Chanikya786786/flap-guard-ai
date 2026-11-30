@@ -4,67 +4,111 @@
 <div class="page-header">
   <div>
     <h1>Shift Handoff Report (SBAR)</h1>
-    <span class="muted">Generated {{ sbar.generated_at_utc }} by <strong>{{ sbar.generated_by }}</strong></span>
+    <span class="muted tnum">{{ sbar.get('generated_at_local', sbar.generated_at_utc) }} &middot; <strong>{{ sbar.generated_by }}</strong></span>
   </div>
   <div class="btn-row">
-    <a class="btn btn-outline" href="{{ url_for('main.dashboard') }}">&larr; Back to Ward</a>
-    <button type="button" class="btn btn-outline" id="copy-sbar-btn">Copy SBAR Text</button>
-    <button type="button" class="btn" onclick="window.print()">Print / Save PDF</button>
+    <a class="btn btn-outline" href="{{ url_for('main.dashboard') }}">&larr; Ward</a>
+    <button type="button" class="btn btn-outline" id="copy-sbar-btn">Copy Text</button>
+    <button type="button" class="btn" onclick="window.print()">Print / PDF</button>
   </div>
 </div>
 
 <div class="grid-4">
   <div class="kpi">
-    <div class="kpi-label">Active Patients</div>
+    <div class="kpi-label">Active</div>
     <div class="kpi-value">{{ sbar.total_patients }}</div>
   </div>
   <div class="kpi kpi-critical">
-    <div class="kpi-label">Critical / High</div>
+    <div class="kpi-label">Crit / High</div>
     <div class="kpi-value">{{ sbar.critical_high_count }}</div>
   </div>
   <div class="kpi kpi-high">
-    <div class="kpi-label">Overdue Checks</div>
+    <div class="kpi-label">Overdue</div>
     <div class="kpi-value">{{ sbar.overdue_count }}</div>
   </div>
   <div class="kpi kpi-moderate">
-    <div class="kpi-label">Pending Alerts</div>
+    <div class="kpi-label">Alerts</div>
     <div class="kpi-value">{{ sbar.active_alerts_count }}</div>
   </div>
 </div>
 
 {% if sbar.patients %}
   {% for item in sbar.patients %}
-  <div class="card sbar-card tier-{{ item.tier|lower }}">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+  {% set is_ood = item.get('ood_flag', False) %}
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
       <div>
-        <a href="{{ url_for('main.patient_detail', patient_id=item.patient_id) }}" style="font-size:1.06rem;font-weight:800;">
-          {{ loop.index }}. {{ item.patient_name }}
-        </a>
-        <span class="muted" style="margin-left:6px;">{{ item.mrn }}</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="muted tnum" style="font-weight:700;">{{ "%02d"|format(loop.index) }}</span>
+          <a href="{{ url_for('main.patient_detail', patient_id=item.patient_id) }}" style="font-size:1.1rem;font-weight:700;color:var(--ink);">
+            {{ item.patient_name }}
+          </a>
+        </div>
+        <div class="muted tnum" style="margin-top:2px;">{{ item.mrn }}</div>
+        <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span class="js-sched-label" style="font-size:0.8rem;font-weight:600;color:{{ 'var(--critical)' if item.schedule.overdue else 'var(--low)' }};">{{ item.schedule.status_label }}</span>
+          {% if is_ood %}
+            <span style="font-size:0.8rem;font-weight:600;color:var(--high);">&middot; Verify Probe</span>
+          {% endif %}
+        </div>
       </div>
-      <div class="btn-row">
-        <span class="badge badge-{{ 'critical' if item.schedule.overdue else 'low' }}">{{ item.schedule.status_label }}</span>
-        <span class="badge badge-{{ item.tier|lower }}">{{ 'Healthy' if item.tier == 'Low' else item.tier }}</span>
-      </div>
+      <span class="badge badge-{{ item.tier|lower }}">{{ 'Healthy' if item.tier == 'Low' else item.tier }}</span>
     </div>
 
-    <div class="sbar-rows">
-      <div class="sbar-row">
-        <span class="sbar-letter sbar-letter-s">S</span>
-        <div>{{ item.situation }}</div>
+    <div style="height:1px;background:var(--border);margin:14px 0 4px;"></div>
+
+    <div class="sbar-block">
+      <div class="sbar-section-label">Situation</div>
+      <p class="sbar-text-primary">
+        {% if is_ood %}
+          {{ item.situation.replace(' · Stable · Verify Probe (OOD)', ' · Unverified (Probe Check)').replace(' · Stable', ' · Unverified (Probe Check)') }}
+        {% else %}
+          {{ item.situation }}
+        {% endif %}
+      </p>
+    </div>
+
+    <div class="sbar-block">
+      <div class="sbar-section-label">Background</div>
+      <p class="sbar-text tnum">{{ item.background }}</p>
+    </div>
+
+    <div class="sbar-block">
+      <div class="sbar-section-label">Assessment</div>
+      {% if item.get('vitals') %}
+      {% set v = item.vitals %}
+      <div class="sbar-vitals-grid">
+        <div>
+          <div class="sbar-vital-val {{ 'vital-alert' if v.temp_delta_c >= 1.8 else '' }}">{{ "%.1f"|format(v.temp_delta_c) }}&deg;C</div>
+          <div class="sbar-vital-lbl">&Delta;T</div>
+        </div>
+        <div>
+          <div class="sbar-vital-val {{ 'vital-alert' if v.spo2_pct < 90.0 else '' }}">{{ "%.1f"|format(v.spo2_pct) }}%</div>
+          <div class="sbar-vital-lbl">SpO<sub>2</sub></div>
+        </div>
+        <div>
+          <div class="sbar-vital-val {{ 'vital-alert' if v.doppler_flow_cm_s < 12.0 else '' }}">{{ "%.1f"|format(v.doppler_flow_cm_s) }} cm/s</div>
+          <div class="sbar-vital-lbl">Doppler</div>
+        </div>
+        <div>
+          <div class="sbar-vital-val {{ 'vital-alert' if v.visual_perfusion_score < 50 else ('vital-warn' if v.visual_perfusion_score < 70 else '') }}">{{ "%.0f"|format(v.visual_perfusion_score) }}/100</div>
+          <div class="sbar-vital-lbl">Visual</div>
+        </div>
       </div>
-      <div class="sbar-row">
-        <span class="sbar-letter">B</span>
-        <div>{{ item.background }}</div>
-      </div>
-      <div class="sbar-row">
-        <span class="sbar-letter sbar-letter-a">A</span>
-        <div>{{ item.assessment }}</div>
-      </div>
-      <div class="sbar-row sbar-rec-box {{ 'urgent' if item.tier == 'Critical' else ('watch' if item.tier == 'High' or item.schedule.overdue else '') }}">
-        <span class="sbar-letter" style="background:var(--primary);color:#fff;">R</span>
-        <div>{{ item.recommendation }}</div>
-      </div>
+      {% if item.get('confidence_label') %}
+        <div style="margin-top:8px;font-size:0.82rem;font-weight:600;color:{{ 'var(--high)' if is_ood else 'var(--subtle)' }};">Reliability: {{ item.confidence_label }}</div>
+      {% endif %}
+      {% if item.get('bedside_exam') %}
+        <div style="margin-top:3px;font-size:0.84rem;color:var(--muted);">Bedside Exam: {{ item.bedside_exam }}</div>
+      {% endif %}
+      {% else %}
+        <p class="sbar-text">{{ item.assessment }}</p>
+      {% endif %}
+    </div>
+
+    <div class="sbar-rec-box {{ 'urgent' if item.tier == 'Critical' else ('watch' if item.tier == 'High' or item.schedule.overdue or is_ood else '') }}">
+      <div class="sbar-section-label">Recommended Action</div>
+      <div style="font-size:0.9rem;font-weight:600;">{{ item.recommendation }}</div>
     </div>
   </div>
   {% endfor %}
@@ -88,7 +132,7 @@
       if (navigator.clipboard) {
         navigator.clipboard.writeText(txt.value).then(function () {
           btn.textContent = "Copied!";
-          setTimeout(function () { btn.textContent = "Copy SBAR Text"; }, 2000);
+          setTimeout(function () { btn.textContent = "Copy Text"; }, 2000);
         });
       }
     });

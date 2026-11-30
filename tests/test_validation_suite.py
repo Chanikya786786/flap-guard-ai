@@ -394,7 +394,7 @@ def run_validation_suite() -> str:
     has_dark_css = '[data-theme="dark"]' in css_txt
     has_box_fix = "* {" in css_txt and "box-sizing: border-box;" in css_txt
     no_legacy_scale = "Doppler (x3)" not in js_txt and "Delta-T (x20)" not in js_txt
-    has_sbar_cards = "sbar-letter-s" in ho_html
+    has_sbar_cards = ("sbar-section-label" in ho_html and "sbar-rec-box" in ho_html)
     v40_web_ok = (
         has_dark_css
         and has_box_fix

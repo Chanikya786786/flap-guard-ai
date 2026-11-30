@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <meta name="theme-color" content="#0b3d60">
+  <meta id="meta-theme-color" name="theme-color" content="#f2f2f7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="FlapGuard AI">
@@ -30,7 +30,7 @@
       <img class="brand-logo" src="{{ url_for('static', filename='img/logo.svg') }}" alt="FlapGuard AI Logo">
       <div class="brand-wrap">
         <span class="brand">FlapGuard AI</span>
-        <span class="brand-sub">OMFS &amp; Microsurgical Flap Monitoring</span>
+        <span class="brand-sub">Postoperative Free-Flap Monitoring</span>
       </div>
     </a>
     {% if current_user.is_authenticated %}
@@ -41,20 +41,20 @@
       <a id="nav-learning" class="{{ 'active' if request.endpoint == 'main.learning_center' else '' }}" href="{{ url_for('main.learning_center') }}">Learning</a>
       {% if current_user.role in ("Surgeon", "Admin") %}<a id="nav-audit" class="{{ 'active' if request.endpoint == 'main.audit_center' else '' }}" href="{{ url_for('main.audit_center') }}">Audit</a>{% endif %}
       <a id="nav-profile" class="{{ 'active' if request.endpoint == 'main.profile' else '' }}" href="{{ url_for('main.profile') }}">Profile</a>
-      <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" title="Switch Display Appearance">Theme: Auto</button>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" title="Switch Display Appearance">Auto</button>
       <span class="nav-user-pill">
         {% if current_user.profile_photo %}
           <img class="nav-avatar" src="{{ current_user.profile_photo }}" alt="{{ current_user.full_name }}">
         {% else %}
           <span class="nav-avatar">{{ current_user.full_name[:2]|upper }}</span>
         {% endif %}
-        <span>{{ current_user.full_name }} ({{ current_user.role }})</span>
+        <span>{{ current_user.full_name }} &middot; {{ current_user.role }}</span>
       </span>
       <a id="nav-logout" class="nav-signout" href="{{ url_for('main.logout') }}">Sign Out</a>
     </div>
     {% else %}
     <div class="nav-links">
-      <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" title="Switch Display Appearance">Theme: Auto</button>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" title="Switch Display Appearance">Auto</button>
       <a id="nav-login" class="{{ 'active' if request.endpoint == 'main.login' else '' }}" href="{{ url_for('main.login') }}">Sign In</a>
       <a id="nav-register" class="{{ 'active' if request.endpoint == 'main.register' else '' }}" href="{{ url_for('main.register') }}">Create Account</a>
     </div>
@@ -74,13 +74,47 @@
   </main>
 
   <footer class="footer-note">
-    FlapGuard AI &mdash; Clinical Decision Support for Oral &amp; Maxillofacial Surgeons and Post-Op ICU Teams. Always confirm findings clinically.
+    FlapGuard AI &middot; Research &amp; engineering prototype (synthetic OMFS benchmark). Always confirm findings clinically at bedside.
   </footer>
+
+  {% if current_user.is_authenticated %}
+  <nav class="ios-tab-bar" aria-label="Primary Mobile Navigation">
+    <a class="ios-tab-item {{ 'active' if request.endpoint == 'main.dashboard' else '' }}" href="{{ url_for('main.dashboard') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="3.5"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.5a3.5 3.5 0 0 1 0 6.8"/></svg>
+      <span>Ward</span>
+    </a>
+    <a class="ios-tab-item {{ 'active' if request.endpoint == 'main.shift_handoff_report' else '' }}" href="{{ url_for('main.shift_handoff_report') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+      <span>Handoff</span>
+    </a>
+    <a class="ios-tab-item {{ 'active' if request.endpoint == 'main.alerts_center' else '' }}" href="{{ url_for('main.alerts_center') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M10.3 20.5a2 2 0 0 0 3.4 0"/></svg>
+      <span>Alerts</span>
+    </a>
+    <a class="ios-tab-item {{ 'active' if request.endpoint == 'main.learning_center' else '' }}" href="{{ url_for('main.learning_center') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 8-6-16-3 8H2"/></svg>
+      <span>Learning</span>
+    </a>
+    <a class="ios-tab-item {{ 'active' if request.endpoint == 'main.profile' else '' }}" href="{{ url_for('main.profile') }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>Profile</span>
+    </a>
+  </nav>
+  {% endif %}
 
   <script>
     (function () {
       var order = ["system", "light", "dark"];
-      var labels = { system: "Theme: Auto", light: "Theme: Day", dark: "Theme: ICU Night" };
+      var labels = { system: "Auto", light: "Day", dark: "ICU Night" };
+      var mql = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+      function syncMetaTheme(mode) {
+        var meta = document.getElementById("meta-theme-color");
+        if (!meta) return;
+        var isDark = mode === "dark" || (mode === "system" && mql && mql.matches);
+        meta.setAttribute("content", isDark ? "#000000" : "#f2f2f7");
+      }
+
       function applyTheme(mode) {
         if (mode === "light" || mode === "dark") {
           document.documentElement.setAttribute("data-theme", mode);
@@ -88,12 +122,15 @@
           document.documentElement.removeAttribute("data-theme");
         }
         localStorage.setItem("fg_theme_mode", mode);
+        syncMetaTheme(mode);
         var btn = document.getElementById("theme-toggle-btn");
-        if (btn) btn.textContent = labels[mode] || "Theme: Auto";
+        if (btn) btn.textContent = labels[mode] || "Auto";
         window.dispatchEvent(new CustomEvent("flapguard:themechange", { detail: { mode: mode } }));
       }
+
       var current = localStorage.getItem("fg_theme_mode") || "system";
       applyTheme(current);
+
       var btn = document.getElementById("theme-toggle-btn");
       if (btn) {
         btn.addEventListener("click", function () {
@@ -102,6 +139,20 @@
           applyTheme(next);
         });
       }
+
+      // Format multi-day overdue durations cleanly (Overdue 71h 30m -> Overdue 2d 23h)
+      document.querySelectorAll(".js-sched-label").forEach(function (el) {
+        el.textContent = el.textContent.replace(/Overdue\s+(\d+)h\s+(\d+)m/g, function (_, hStr, mStr) {
+          var h = parseInt(hStr, 10);
+          if (h >= 24) {
+            var d = Math.floor(h / 24);
+            var rem = h % 24;
+            return rem > 0 ? ("Overdue " + d + "d " + rem + "h") : ("Overdue " + d + "d");
+          }
+          return "Overdue " + h + "h " + mStr + "m";
+        });
+      });
+
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
           navigator.serviceWorker.register("/sw.js").catch(function () {});
