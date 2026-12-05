@@ -110,11 +110,17 @@ class DashboardActivity : AppCompatActivity() {
     private var suppressNextAppLock = false
     private var pendingEnableAppLock = false
     private var ignoreAppLockSwitchChange = false
+    private var isUnlockPromptInFlight = false
+    private var unlockCancelSignal: CancellationSignal? = null
+    private var lastSubmitClickMs = 0L
+    private var userPhone = ""
+    private lateinit var tvOnCallPhoneSub: TextView
 
     private val deviceCredentialLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         suppressNextAppLock = false
+        isUnlockPromptInFlight = false
         if (result.resultCode == RESULT_OK) {
             onAppUnlocked()
         } else {
@@ -329,9 +335,10 @@ class DashboardActivity : AppCompatActivity() {
         setupActions()
         populateProfileHeader()
         updateServerModeLabel()
+        userPhone = prefs.getString("user_phone", "").orEmpty()
+        tvOnCallPhoneSub.text = userPhone.ifBlank { "Add callback number for SBAR handoff" }
         if (SecurePrefs.isAppLockEnabled(this)) {
             showAppLockOverlay()
-            window.decorView.post { promptDeviceUnlock() }
         }
 
         ContextCompat.registerReceiver(
@@ -380,18 +387,34 @@ class DashboardActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (SecurePrefs.consumeChildLockRequired()) {
+            suppressNextAppLock = false
+            needsReauthOnReturn = true
+        }
         if (suppressNextAppLock) {
             suppressNextAppLock = false
             return
         }
         if (SecurePrefs.isAppLockEnabled(this) && (needsReauthOnReturn || isAppLocked)) {
             showAppLockOverlay()
-            window.decorView.post { promptDeviceUnlock() }
+            if (!isUnlockPromptInFlight) {
+                window.decorView.post {
+                    if ((needsReauthOnReturn || isAppLocked) && !isUnlockPromptInFlight && !isFinishing) {
+                        promptDeviceUnlock()
+                    }
+                }
+            }
         }
     }
 
     override fun onStop() {
         super.onStop()
+        try {
+            unlockCancelSignal?.cancel()
+        } catch (_: Exception) {
+        }
+        unlockCancelSignal = null
+        isUnlockPromptInFlight = false
         if (SecurePrefs.isAppLockEnabled(this) && !suppressNextAppLock) {
             needsReauthOnReturn = true
             showAppLockOverlay()
@@ -517,6 +540,7 @@ class DashboardActivity : AppCompatActivity() {
         tvProfileRole = findViewById(R.id.tv_profile_role)
         tvActiveServerLabel = findViewById(R.id.tv_active_server_label)
         tvProfileModelBasis = findViewById(R.id.tv_profile_model_basis)
+        tvOnCallPhoneSub = findViewById(R.id.tv_oncall_phone_sub)
     }
 
     private fun setupAdapters() {
@@ -666,7 +690,18 @@ class DashboardActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.row_delete_account).setOnClickListener {
             showDeleteAccountSheet()
         }
-        findViewById<MaterialButton>(R.id.btn_submit_reading).setOnClickListener { submitSensorReading() }
+        findViewById<MaterialButton>(R.id.btn_submit_reading).setOnClickListener {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if (nowMs - lastSubmitClickMs < 2500L) return@setOnClickListener
+            lastSubmitClickMs = nowMs
+            submitSensorReading()
+        }
+        findViewById<LinearLayout>(R.id.row_oncall_phone).setOnClickListener {
+            showOnCallPhoneDialog()
+        }
+        tvProfileModelBasis.setOnClickListener {
+            showPoliciesDialog()
+        }
 
         findViewById<LinearLayout>(R.id.row_open_simulator).setOnClickListener {
             showSimulatorSheet()
@@ -699,7 +734,10 @@ class DashboardActivity : AppCompatActivity() {
     }
 
     private fun populateProfileHeader() {
-        tvProfileName.text = userName
+        tvProfileName.text = formatDisplayName(userName)
+        if (::tvOnCallPhoneSub.isInitialized) {
+            tvOnCallPhoneSub.text = userPhone.ifBlank { "Add callback number for SBAR handoff" }
+        }
         tvProfileRole.text = userRole
         tvProfileEmail.text = userEmail.ifBlank { "Signed-in clinician" }
         tvProfileInitials.text = initialsOf(userName)
@@ -1376,7 +1414,14 @@ class DashboardActivity : AppCompatActivity() {
         val etHours = view.findViewById<TextInputEditText>(R.id.et_add_hours)
         val etSite = view.findViewById<TextInputEditText>(R.id.et_add_site)
         val chipGroup = view.findViewById<ChipGroup>(R.id.chip_group_flap_type)
+        val tilCustomFlap = view.findViewById<TextInputLayout>(R.id.til_add_custom_flap)
+        val etCustomFlap = view.findViewById<TextInputEditText>(R.id.et_add_custom_flap)
         val btnSave = view.findViewById<MaterialButton>(R.id.btn_confirm_add_patient)
+        chipGroup.setOnCheckedStateChangeListener { _, checkedIds ->
+            val isOther = checkedIds.contains(R.id.chip_flap_other)
+            tilCustomFlap.visibility = if (isOther) View.VISIBLE else View.GONE
+            if (!isOther) tilCustomFlap.error = null
+        }
 
         btnSave.setOnClickListener {
             listOf(tilMrn, tilName, tilAge, tilHours, tilSite).forEach { it.error = null }
@@ -1386,7 +1431,17 @@ class DashboardActivity : AppCompatActivity() {
             val age = etAge.text?.toString()?.trim()?.toIntOrNull()
             val hours = etHours.text?.toString()?.trim()?.toDoubleOrNull()
             val site = etSite.text?.toString()?.trim().orEmpty()
-            val flapType = view.findViewById<Chip>(chipGroup.checkedChipId)?.text?.toString()
+            val flapType = if (chipGroup.checkedChipId == R.id.chip_flap_other) {
+                val custom = etCustomFlap.text?.toString()?.trim().orEmpty()
+                if (custom.length < 2) {
+                    tilCustomFlap.error = "Enter custom flap type"
+                    return@setOnClickListener
+                }
+                tilCustomFlap.error = null
+                custom
+            } else {
+                view.findViewById<Chip>(chipGroup.checkedChipId)?.text?.toString() ?: "Radial Forearm Free Flap"
+            }
                 ?: "Radial Forearm Free Flap"
 
             var valid = true
@@ -1882,7 +1937,7 @@ class DashboardActivity : AppCompatActivity() {
     private fun launchKeyguardFallback() {
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val intent = km?.createConfirmDeviceCredentialIntent(
-            "Unlock FlapGuard AI",
+            "Unlock FlapGuard",
             "Verify your identity to access patient data"
         )
         if (intent != null) {
@@ -1894,14 +1949,18 @@ class DashboardActivity : AppCompatActivity() {
     }
 
     private fun promptDeviceUnlock() {
+        if (isUnlockPromptInFlight) return
         if (!isDeviceLockAvailable()) {
             onAppUnlockFailedOrCancelled("Set up a phone PIN or fingerprint in Android Settings first.")
             return
         }
+        isUnlockPromptInFlight = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
+                val signal = CancellationSignal()
+                unlockCancelSignal = signal
                 val prompt = BiometricPrompt.Builder(this)
-                    .setTitle("Unlock FlapGuard AI")
+                    .setTitle("Unlock FlapGuard")
                     .setSubtitle("Verify your identity to access patient data")
                     .setAllowedAuthenticators(
                         BiometricManager.Authenticators.BIOMETRIC_STRONG or
@@ -1910,15 +1969,22 @@ class DashboardActivity : AppCompatActivity() {
                     )
                     .build()
                 prompt.authenticate(
-                    CancellationSignal(),
+                    signal,
                     mainExecutor,
                     object : BiometricPrompt.AuthenticationCallback() {
                         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                            mainHandler.post { onAppUnlocked() }
+                            mainHandler.post {
+                                isUnlockPromptInFlight = false
+                                unlockCancelSignal = null
+                                onAppUnlocked()
+                            }
                         }
 
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                             mainHandler.post {
+                                isUnlockPromptInFlight = false
+                                unlockCancelSignal = null
+                                if (!isAppLocked && !pendingEnableAppLock) return@post
                                 if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS ||
                                     errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE ||
                                     errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
@@ -1932,11 +1998,95 @@ class DashboardActivity : AppCompatActivity() {
                     }
                 )
             } catch (_: Exception) {
+                isUnlockPromptInFlight = false
+                unlockCancelSignal = null
                 launchKeyguardFallback()
             }
         } else {
             launchKeyguardFallback()
         }
+    }
+
+    private fun formatDisplayName(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty()) return t
+        return if (t == t.uppercase(Locale.US) && t.any { it.isLetter() }) {
+            t.lowercase(Locale.US).split(Regex("\\s+")).joinToString(" ") { w ->
+                w.replaceFirstChar { c -> c.titlecase(Locale.US) }
+            }
+        } else {
+            t
+        }
+    }
+
+    private fun showOnCallPhoneDialog() {
+        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(10), dp(22), dp(4))
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "+91 98765 43210"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(userPhone)
+            setTextColor(ContextCompat.getColor(this@DashboardActivity, R.color.fg_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@DashboardActivity, R.color.fg_text_muted))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundResource(R.drawable.bg_numeric_well)
+        }
+        wrap.addView(input)
+
+        fun savePhone(rawVal: String) {
+            beginSync()
+            executor.execute {
+                val res = ApiClient.request(
+                    serverUrl(),
+                    "/mobile/profile/contact",
+                    "POST",
+                    JSONObject().put("phone_number", rawVal),
+                    authToken
+                )
+                endSync()
+                mainHandler.post {
+                    if (res.ok) {
+                        val saved = res.json.optJSONObject("user")?.optString("phone_number", "").orEmpty()
+                        userPhone = if (saved == "null") "" else saved
+                        getSharedPreferences(ApiClient.PREFS_NAME, Context.MODE_PRIVATE).edit().putString("user_phone", userPhone).apply()
+                        tvOnCallPhoneSub.text = userPhone.ifBlank { "Add callback number for SBAR handoff" }
+                        showNotice(res.json.optString("message", "On-call contact updated."))
+                    } else {
+                        showNotice(res.errorMessage)
+                    }
+                }
+            }
+        }
+
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle("On-Call Phone Number")
+            .setMessage("Displayed on SBAR Shift Handoff so incoming ICU teams can call with one tap.")
+            .setView(wrap)
+            .setPositiveButton("Save") { _, _ -> savePhone(input.text?.toString()?.trim().orEmpty()) }
+            .setNegativeButton("Cancel", null)
+        if (userPhone.isNotBlank()) {
+            dlg.setNeutralButton("Clear") { _, _ -> savePhone("") }
+        }
+        dlg.show()
+    }
+
+    private fun showPoliciesDialog() {
+        val msg = "Clinical & Regulatory Notice:\n" +
+            "FlapGuard is a research and engineering decision-support prototype trained on a synthetic OMFS benchmark. " +
+            "It is NOT CDSCO-, FDA-, or CE-cleared for autonomous diagnosis. Always confirm findings clinically at bedside.\n\n" +
+            "Privacy & Security:\n" +
+            "• Android Fingerprint / PIN AppLock & Screen Privacy protect bedside screens.\n" +
+            "• Account deletion includes a 30-day recovery window before permanent PII anonymization.\n\n" +
+            "Software License:\n" +
+            "MIT License — Copyright (c) 2026 Chanikya Mysur."
+        MaterialAlertDialogBuilder(this)
+            .setTitle("FlapGuard Policies & MIT License")
+            .setMessage(msg)
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun confirmSignOutOtherDevices() {
@@ -2119,9 +2269,15 @@ class DashboardActivity : AppCompatActivity() {
                         .apply()
                     populateProfileHeader()
                 }
+                val uObj = res.json.optJSONObject("user")
+                val ph = uObj?.optString("phone_number", "").orEmpty()
+                if (uObj != null) {
+                    userPhone = if (ph == "null") "" else ph
+                    getSharedPreferences(ApiClient.PREFS_NAME, Context.MODE_PRIVATE).edit().putString("user_phone", userPhone).apply()
+                    tvOnCallPhoneSub.text = userPhone.ifBlank { "Add callback number for SBAR handoff" }
+                }
                 val ver = res.json.optString("model_version", "v2.0")
-                val basis = res.json.optString("evaluation_basis", "Synthetic OMFS benchmark")
-                tvProfileModelBasis.text = "FlapGuard AI $ver  •  $basis"
+                tvProfileModelBasis.text = "FlapGuard v102.0  ·  ML Model $ver  ·  MIT License\nTap for Privacy & Clinical Notice"
             }
         }
     }

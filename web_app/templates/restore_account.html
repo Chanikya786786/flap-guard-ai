@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Restore Account | FlapGuard AI{% endblock %}
+{% block title %}Restore Account | FlapGuard{% endblock %}
 {% block content %}
 <div class="card auth-box">
   <div class="auth-brand">
-    <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="FlapGuard AI">
+    <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="FlapGuard">
     <h2>Account Scheduled for Deletion</h2>
     <p class="muted" style="margin:0;">
       Your account is queued for permanent anonymization on <strong>{{ deadline_utc }}</strong>

@@ -34,7 +34,6 @@ from ml_engine.model_service import (
 )
 from ml_engine.simulator import SCENARIOS, generate_simulated_reading
 from ml_engine.vision_analyzer import analyze_flap_image_bytes
-from web_app.email_otp import is_email_otp_configured, issue_email_otp, normalize_phone_number, verify_email_otp
 from web_app.models import (
     AuditLog,
     ModelVersionLog,
@@ -46,6 +45,7 @@ from web_app.models import (
     utc_now,
 )
 from web_app.security import (
+    normalize_phone_number,
     ACCOUNT_DELETION_GRACE_DAYS,
     enforce_due_account_deletion,
     normalize_utc,
@@ -265,7 +265,7 @@ def health():
         return jsonify(
             {
                 "status": "ok",
-                "service": "FlapGuard AI",
+                "service": "FlapGuard",
                 "database": "connected",
                 "model_version": meta["version"],
                 "model_accuracy": meta["accuracy"],
@@ -1501,15 +1501,15 @@ def mobile_shift_handoff():
 def pwa_manifest():
     from flask import Response
     manifest = {
-        "name": "FlapGuard AI — Free-Flap Monitoring",
-        "short_name": "FlapGuard AI",
+        "name": "FlapGuard — Free-Flap Monitoring",
+        "short_name": "FlapGuard",
         "description": "Multisensor free-flap perfusion monitoring, alerts, and SBAR shift handoffs for OMFS and microsurgery teams.",
         "start_url": "/",
         "scope": "/",
         "display": "standalone",
         "orientation": "portrait-primary",
-        "background_color": "#f4f7fa",
-        "theme_color": "#0f4c81",
+        "background_color": "#f2f2f7",
+        "theme_color": "#007aff",
         "icons": [
             {"src": "/static/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
             {"src": "/static/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
@@ -1523,7 +1523,7 @@ def pwa_service_worker():
     from flask import Response
     # Clinical-safe SW: caches ONLY static UI assets; NEVER caches private patient HTML/API responses.
     sw_js = """
-const STATIC_CACHE = "flapguard-static-v1010";
+const STATIC_CACHE = "flapguard-static-v1020";
 const STATIC_ASSETS = [
   "/static/css/style.css",
   "/static/js/patient_monitor.js",
@@ -1576,62 +1576,11 @@ self.addEventListener("fetch", (event) => {
 
 
 # ---------------------------------------------------------------------------
-# v101.1 Email OTP Sign-In / Password Recovery & Clinician Call Contact
+# v102.0 Public Policies (MIT License, Privacy, Clinical Disclaimer) & Contact
 # ---------------------------------------------------------------------------
-@bp.route("/auth/otp/request", methods=["POST"])
-def auth_otp_request():
-    data = request.get_json(silent=True) or request.form
-    email = str(data.get("email", "")).strip().lower()
-    purpose = str(data.get("purpose", "login")).strip().lower()
-    ok, status_code, message = issue_email_otp(email, purpose)
-    return jsonify({"ok": ok, "message": message, "otp_configured": is_email_otp_configured()}), status_code
-
-
-@bp.route("/auth/otp/verify", methods=["POST"])
-def auth_otp_verify():
-    data = request.get_json(silent=True) or request.form
-    email = str(data.get("email", "")).strip().lower()
-    purpose = str(data.get("purpose", "login")).strip().lower()
-    code = str(data.get("code", "")).strip()
-
-    if purpose == "reset":
-        new_pw = str(data.get("new_password", ""))
-        confirm_pw = str(data.get("confirm_password", new_pw))
-        if len(new_pw) < 8:
-            return jsonify({"error": "New password must be at least 8 characters."}), 400
-        if new_pw != confirm_pw:
-            return jsonify({"error": "New passwords do not match."}), 400
-
-    user, msg, status_code = verify_email_otp(email, purpose, code)
-    if user is None:
-        return jsonify({"error": msg}), status_code
-
-    if purpose == "reset":
-        user.set_password(str(data.get("new_password", "")))
-        user.bump_token_version()
-        db.session.commit()
-        log_audit("PASSWORD_RESET_OTP", "user", str(user.id), "Web password reset via Email OTP", actor=user)
-        return jsonify({"ok": True, "message": "Password updated. You can now sign in with your new password."}), 200
-
-    if user.scheduled_deletion_at is not None:
-        if str(data.get("restore", "")).lower() not in ("1", "true", "yes"):
-            days_rem, hrs_rem = remaining_deletion_window(user)
-            return jsonify(
-                {
-                    "error": f"Account scheduled for permanent deletion ({days_rem}d {hrs_rem}h remaining). Confirm restoration to sign in.",
-                    "code": "ACCOUNT_DELETION_PENDING",
-                    "days_remaining": days_rem,
-                    "hours_remaining": hrs_rem,
-                }
-            ), 403
-        user.deletion_requested_at = None
-        user.scheduled_deletion_at = None
-        db.session.commit()
-        log_audit("ACCOUNT_RESTORED", "user", str(user.id), "Restored via Web Email OTP", actor=user)
-
-    login_user(user)
-    log_audit("LOGIN_OTP_SUCCESS", "user", str(user.id), "Web login via 6-digit Email OTP", actor=user)
-    return jsonify({"ok": True, "redirect": url_for("main.dashboard"), "message": "Signed in successfully."}), 200
+@bp.route("/policies", methods=["GET"])
+def public_policies():
+    return render_template("policies.html")
 
 
 @bp.route("/profile/contact", methods=["POST"])
@@ -1648,60 +1597,6 @@ def profile_update_contact():
     log_audit("PROFILE_CONTACT_UPDATED", "user", str(current_user.id), "Web phone contact updated")
     flash("On-call phone number updated." if normalized else "On-call phone number cleared.", "success")
     return redirect(url_for("main.profile"))
-
-
-@bp.route("/mobile/auth/otp/request", methods=["POST"])
-def mobile_auth_otp_request():
-    data = request.get_json(silent=True) or {}
-    email = str(data.get("email", "")).strip().lower()
-    purpose = str(data.get("purpose", "login")).strip().lower()
-    ok, status_code, message = issue_email_otp(email, purpose)
-    return jsonify({"ok": ok, "message": message, "otp_configured": is_email_otp_configured()}), status_code
-
-
-@bp.route("/mobile/auth/otp/verify", methods=["POST"])
-def mobile_auth_otp_verify():
-    data = request.get_json(silent=True) or {}
-    email = str(data.get("email", "")).strip().lower()
-    purpose = str(data.get("purpose", "login")).strip().lower()
-    code = str(data.get("code", "")).strip()
-
-    if purpose == "reset":
-        new_pw = str(data.get("new_password", ""))
-        if len(new_pw) < 8:
-            return jsonify({"error": "New password must be at least 8 characters."}), 400
-
-    user, msg, status_code = verify_email_otp(email, purpose, code)
-    if user is None:
-        return jsonify({"error": msg}), status_code
-
-    if purpose == "reset":
-        user.set_password(str(data.get("new_password", "")))
-        user.bump_token_version()
-        db.session.commit()
-        log_audit("PASSWORD_RESET_OTP", "user", str(user.id), "Mobile password reset via Email OTP", actor=user)
-        return jsonify({"ok": True, "message": "Password reset successful. Sign in with your new password."}), 200
-
-    if user.scheduled_deletion_at is not None:
-        if not bool(data.get("restore", False)):
-            days_rem, hrs_rem = remaining_deletion_window(user)
-            return jsonify(
-                {
-                    "error": f"Account scheduled for deletion ({days_rem}d {hrs_rem}h left).",
-                    "code": "ACCOUNT_DELETION_PENDING",
-                    "scheduled_deletion_at": user.scheduled_deletion_at.isoformat(),
-                    "days_remaining": days_rem,
-                    "hours_remaining": hrs_rem,
-                }
-            ), 403
-        user.deletion_requested_at = None
-        user.scheduled_deletion_at = None
-        db.session.commit()
-        log_audit("ACCOUNT_RESTORED", "user", str(user.id), "Restored via Mobile Email OTP", actor=user)
-
-    token = generate_mobile_token(user)
-    log_audit("LOGIN_OTP_SUCCESS", "user", str(user.id), "Mobile login via 6-digit Email OTP", actor=user)
-    return jsonify({"token": token, "user": user.to_dict()}), 200
 
 
 @bp.route("/mobile/profile/contact", methods=["POST"])

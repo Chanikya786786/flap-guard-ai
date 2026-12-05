@@ -12,6 +12,11 @@
         <item name="colorSecondaryContainer">@color/fg_primary_soft</item>
         <item name="colorOnSecondaryContainer">@color/fg_primary_text</item>
         <item name="colorSurface">@color/fg_surface</item>
+        <item name="colorSurfaceContainerLowest">@color/fg_surface</item>
+        <item name="colorSurfaceContainerLow">@color/fg_surface</item>
+        <item name="colorSurfaceContainer">@color/fg_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/fg_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/fg_surface</item>
         <item name="colorOnSurface">@color/fg_text_primary</item>
         <item name="colorSurfaceVariant">@color/fg_surface_soft</item>
         <item name="colorOnSurfaceVariant">@color/fg_text_secondary</item>

@@ -1,11 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="fgGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0F4C81"/>
-      <stop offset="100%" stop-color="#0D9488"/>
+    <linearGradient id="fgBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A84FF"/>
+      <stop offset="100%" stop-color="#0051D5"/>
+    </linearGradient>
+    <linearGradient id="fgGlow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#fgGrad)"/>
-  <path d="M32 12L48 18.5V31.5C48 41.8 41.2 49.8 32 53C22.8 49.8 16 41.8 16 31.5V18.5L32 12Z" fill="rgba(255,255,255,0.14)" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M21 33H26.2L29.2 25.5L33.4 40.5L36.8 31.2L39 33H43.5" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect width="512" height="512" rx="116" fill="url(#fgBg)"/>
+  <rect width="512" height="256" rx="116" fill="url(#fgGlow)"/>
+  <!-- Microvascular Pedicle Y-Anastomosis -->
+  <path d="M256 392 V264 C256 218 214 196 156 144" fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M256 264 C256 218 298 196 356 144" fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Perfused Anastomosis Node -->
+  <circle cx="256" cy="264" r="32" fill="#0051D5"/>
+  <circle cx="256" cy="264" r="18" fill="#5AC8FA"/>
+  <!-- Distal Capillary Flow Terminals -->
+  <circle cx="156" cy="144" r="14" fill="#FFFFFF"/>
+  <circle cx="356" cy="144" r="14" fill="#FFFFFF"/>
 </svg>

@@ -248,13 +248,18 @@ class TrendChartView @JvmOverloads constructor(
             canvas.drawPath(linePath, linePaint)
         }
 
-        val step = if (points.size > 16) max(1, points.size / 12) else 1
-        for (i in points.indices) {
-            val isEdge = (i == 0 || i == points.lastIndex)
-            if (!isEdge && i % step != 0) continue
-            val r = if (i == points.lastIndex) dp(4.5f) else dp(3f)
-            canvas.drawCircle(xs[i], ys[i], r, dotPaint)
-            canvas.drawCircle(xs[i], ys[i], r, ringPaint)
+        if (points.size > 10) {
+            // Apple Health style: keep dense multi-reading curves clean, highlighting only the latest reading
+            val last = points.lastIndex
+            val r = dp(4.5f)
+            canvas.drawCircle(xs[last], ys[last], r, dotPaint)
+            canvas.drawCircle(xs[last], ys[last], r, ringPaint)
+        } else {
+            for (i in points.indices) {
+                val r = if (i == points.lastIndex) dp(4.5f) else dp(2.6f)
+                canvas.drawCircle(xs[i], ys[i], r, dotPaint)
+                canvas.drawCircle(xs[i], ys[i], r, ringPaint)
+            }
         }
 
         val latestTxt = "Latest: ${valueFormatter(values.last())}"

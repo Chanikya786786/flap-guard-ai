@@ -12,41 +12,42 @@
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:paddingStart="24dp"
-        android:paddingTop="24dp"
+        android:paddingTop="32dp"
         android:paddingEnd="24dp"
-        android:paddingBottom="16dp">
+        android:paddingBottom="20dp">
 
         <ImageView
             android:id="@+id/iv_brand_logo"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:contentDescription="FlapGuard AI Logo"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:contentDescription="FlapGuard Logo"
             android:src="@drawable/ic_brand_logo" />
 
         <TextView
             android:id="@+id/tv_brand_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="FlapGuard AI"
+            android:layout_marginTop="12dp"
+            android:fontFamily="@font/inter_bold"
+            android:letterSpacing="-0.025"
+            android:text="FlapGuard"
             android:textColor="@color/fg_text_primary"
             android:textSize="26sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="16dp"
+            android:layout_marginTop="3dp"
+            android:layout_marginBottom="20dp"
             android:text="Free-Flap Perfusion Monitoring"
             android:textColor="@color/fg_text_muted"
-            android:textSize="14sp" />
+            android:textSize="13.5sp" />
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:cardBackgroundColor="@color/fg_surface"
-            app:cardCornerRadius="24dp"
+            app:cardCornerRadius="22dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
 
@@ -56,42 +57,45 @@
                 android:orientation="vertical"
                 android:padding="18dp">
 
+                <!-- Consistent iOS-style White Elevated Pill Segmented Control -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
+                    android:layout_marginBottom="16dp"
                     android:background="@drawable/bg_segment_track"
                     android:orientation="horizontal"
-                    android:padding="4dp">
+                    android:padding="3dp">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_mode_login"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_weight="1"
+                        android:fontFamily="@font/inter_semibold"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="Sign In"
                         android:textAllCaps="false"
+                        android:textColor="@color/fg_text_primary"
                         android:textSize="13sp"
-                        android:textStyle="bold"
-                        app:backgroundTint="@color/fg_primary"
-                        app:cornerRadius="11dp"
+                        app:backgroundTint="@color/fg_surface"
+                        app:cornerRadius="9dp"
                         app:elevation="0dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_mode_register"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_weight="1"
+                        android:fontFamily="@font/inter_medium"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="Create Account"
                         android:textAllCaps="false"
-                        android:textColor="@color/fg_text_secondary"
+                        android:textColor="@color/fg_text_muted"
                         android:textSize="13sp"
                         app:backgroundTint="@android:color/transparent"
-                        app:cornerRadius="11dp"
+                        app:cornerRadius="9dp"
                         app:elevation="0dp" />
                 </LinearLayout>
 
@@ -100,7 +104,7 @@
                     style="@style/Widget.FlapGuard.InputFilled"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
+                    android:layout_marginBottom="10dp"
                     android:hint="Full Name"
                     android:visibility="gone">
 
@@ -108,14 +112,14 @@
                         android:id="@+id/et_full_name"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:inputType="textPersonName" />
+                        android:inputType="textPersonName|textCapWords" />
                 </com.google.android.material.textfield.TextInputLayout>
 
                 <LinearLayout
                     android:id="@+id/layout_role_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
+                    android:layout_marginBottom="12dp"
                     android:orientation="vertical"
                     android:visibility="gone">
 
@@ -123,15 +127,20 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="6dp"
-                        android:text="Role"
+                        android:fontFamily="@font/inter_semibold"
+                        android:letterSpacing="0.04"
+                        android:text="CLINICAL ROLE"
                         android:textColor="@color/fg_text_muted"
-                        android:textSize="12sp" />
+                        android:textSize="10.5sp" />
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/chip_group_role"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="6dp"
+                        app:chipSpacingVertical="6dp"
                         app:selectionRequired="true"
+                        app:singleLine="false"
                         app:singleSelection="true">
 
                         <com.google.android.material.chip.Chip
@@ -142,9 +151,15 @@
                             android:checked="true"
                             android:text="Surgeon"
                             android:textColor="@color/selector_chip_text"
+                            android:textSize="12sp"
                             app:checkedIconVisible="false"
                             app:chipBackgroundColor="@color/selector_chip_bg"
-                            app:chipStrokeWidth="0dp" />
+                            app:chipCornerRadius="10dp"
+                            app:chipEndPadding="8dp"
+                            app:chipMinHeight="34dp"
+                            app:chipStartPadding="8dp"
+                            app:chipStrokeWidth="0dp"
+                            app:ensureMinTouchTargetSize="false" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_role_nurse"
@@ -153,9 +168,15 @@
                             android:layout_height="wrap_content"
                             android:text="Nurse"
                             android:textColor="@color/selector_chip_text"
+                            android:textSize="12sp"
                             app:checkedIconVisible="false"
                             app:chipBackgroundColor="@color/selector_chip_bg"
-                            app:chipStrokeWidth="0dp" />
+                            app:chipCornerRadius="10dp"
+                            app:chipEndPadding="8dp"
+                            app:chipMinHeight="34dp"
+                            app:chipStartPadding="8dp"
+                            app:chipStrokeWidth="0dp"
+                            app:ensureMinTouchTargetSize="false" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_role_resident"
@@ -164,9 +185,15 @@
                             android:layout_height="wrap_content"
                             android:text="Resident"
                             android:textColor="@color/selector_chip_text"
+                            android:textSize="12sp"
                             app:checkedIconVisible="false"
                             app:chipBackgroundColor="@color/selector_chip_bg"
-                            app:chipStrokeWidth="0dp" />
+                            app:chipCornerRadius="10dp"
+                            app:chipEndPadding="8dp"
+                            app:chipMinHeight="34dp"
+                            app:chipStartPadding="8dp"
+                            app:chipStrokeWidth="0dp"
+                            app:ensureMinTouchTargetSize="false" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_role_admin"
@@ -175,9 +202,15 @@
                             android:layout_height="wrap_content"
                             android:text="Admin"
                             android:textColor="@color/selector_chip_text"
+                            android:textSize="12sp"
                             app:checkedIconVisible="false"
                             app:chipBackgroundColor="@color/selector_chip_bg"
-                            app:chipStrokeWidth="0dp" />
+                            app:chipCornerRadius="10dp"
+                            app:chipEndPadding="8dp"
+                            app:chipMinHeight="34dp"
+                            app:chipStartPadding="8dp"
+                            app:chipStrokeWidth="0dp"
+                            app:ensureMinTouchTargetSize="false" />
                     </com.google.android.material.chip.ChipGroup>
                 </LinearLayout>
 
@@ -186,7 +219,7 @@
                     style="@style/Widget.FlapGuard.InputFilled"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
+                    android:layout_marginBottom="10dp"
                     android:hint="Email">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -201,7 +234,7 @@
                     style="@style/Widget.FlapGuard.InputFilled"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
+                    android:layout_marginBottom="16dp"
                     android:hint="Password"
                     app:endIconMode="password_toggle">
 
@@ -215,34 +248,22 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_auth_submit"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="50dp"
+                    android:fontFamily="@font/inter_semibold"
                     android:text="Sign In"
                     android:textAllCaps="false"
+                    android:textColor="@color/fg_cta_text"
                     android:textSize="15sp"
-                    android:textStyle="bold"
-                    app:backgroundTint="@color/fg_primary"
+                    app:backgroundTint="@color/fg_cta_bg"
                     app:cornerRadius="14dp"
                     app:elevation="0dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_email_otp"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:layout_marginTop="4dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:text="Sign in with Email Code / Forgot Password"
-                    android:textAllCaps="false"
-                    android:textColor="@color/fg_primary_text"
-                    android:textSize="13sp" />
 
                 <ProgressBar
                     android:id="@+id/progress_auth"
                     android:layout_width="24dp"
                     android:layout_height="24dp"
                     android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:indeterminateTint="@color/fg_primary"
                     android:visibility="gone" />
 
@@ -250,11 +271,11 @@
                     android:id="@+id/tv_auth_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:gravity="center"
                     android:text=""
                     android:textColor="@color/fg_text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12.5sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -262,16 +283,16 @@
             android:id="@+id/btn_connection_settings"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="16dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="12dp"
-            android:paddingTop="8dp"
+            android:paddingTop="6dp"
             android:paddingEnd="12dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="6dp">
 
             <ImageView
                 android:layout_width="15dp"
@@ -289,12 +310,20 @@
                 android:textColor="@color/fg_text_muted"
                 android:textSize="12sp" />
         </LinearLayout>
+
         <TextView
+            android:id="@+id/tv_legal_policies"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center"
-            android:text="Research &amp; Engineering Prototype · Not CDSCO-approved for autonomous diagnosis"
+            android:lineSpacingMultiplier="1.3"
+            android:padding="4dp"
+            android:text="Research Prototype · Not CDSCO/FDA-cleared
+MIT License · Privacy &amp; Clinical Notice"
             android:textColor="@color/fg_text_muted"
             android:textSize="11sp" />
     </LinearLayout>

@@ -3,6 +3,7 @@ package com.flapguard.ai
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Handler
@@ -85,7 +86,7 @@ class SbarHandoffActivity : AppCompatActivity() {
             }
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "FlapGuard AI — Shift Handoff Report (SBAR)")
+                putExtra(Intent.EXTRA_SUBJECT, "FlapGuard — Shift Handoff Report (SBAR)")
                 putExtra(Intent.EXTRA_TEXT, latestSbarText)
             }
             suppressChildLock = true
@@ -113,8 +114,26 @@ class SbarHandoffActivity : AppCompatActivity() {
                 latestSbarText = h.optString("sbar_text", "")
                 val genLocal = h.optString("generated_at_local", "")
                     .ifBlank { h.optString("generated_at_utc", "").substringBefore(" (") }
-                val genBy = h.optString("generated_by", "")
-                tvMeta.text = if (genBy.isNotBlank()) "$genLocal  ·  $genBy" else genLocal
+                val rawGenBy = h.optString("generated_by", "").trim()
+                val genBy = if (rawGenBy.isNotEmpty() && rawGenBy == rawGenBy.uppercase(Locale.US) && rawGenBy.any { it.isLetter() }) {
+                    rawGenBy.lowercase(Locale.US).split(Regex("\\s+")).joinToString(" ") { w ->
+                        w.replaceFirstChar { c -> c.titlecase(Locale.US) }
+                    }
+                } else {
+                    rawGenBy
+                }
+                val savedPhone = getSharedPreferences(ApiClient.PREFS_NAME, MODE_PRIVATE).getString("user_phone", "").orEmpty().trim()
+                val baseMeta = if (genBy.isNotBlank()) "$genLocal  ·  $genBy" else genLocal
+                if (savedPhone.isNotBlank()) {
+                    tvMeta.text = "$baseMeta  ·  Call $savedPhone"
+                    tvMeta.setOnClickListener {
+                        suppressChildLock = true
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$savedPhone")))
+                    }
+                } else {
+                    tvMeta.text = baseMeta
+                    tvMeta.setOnClickListener(null)
+                }
 
                 tvKpiTotal.text = h.optInt("total_patients", 0).toString()
                 tvKpiCrit.text = h.optInt("critical_high_count", 0).toString()
@@ -283,6 +302,7 @@ class SbarHandoffActivity : AppCompatActivity() {
         suppressChildLock = false
         if (wasBackgroundedForLock && SecurePrefs.isAppLockEnabled(this)) {
             wasBackgroundedForLock = false
+            SecurePrefs.markChildLockRequired()
             finish()
         }
     }

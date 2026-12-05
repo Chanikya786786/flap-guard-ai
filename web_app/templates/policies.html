@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Policies, Privacy &amp; License | FlapGuard{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Policies, Privacy &amp; License</h1>
+  <div class="btn-row">
+    <a class="btn btn-outline" href="{{ url_for('main.dashboard') if current_user.is_authenticated else url_for('main.login') }}">Back</a>
+  </div>
+</div>
+
+<div class="card">
+  <h3>1. Clinical &amp; Regulatory Notice</h3>
+  <p class="muted" style="margin:0;line-height:1.6;">
+    <strong>FlapGuard</strong> is an engineering and clinical decision-support research prototype trained on a synthetic OMFS microvascular benchmark.
+    It is <strong>not CDSCO-, FDA-, or CE-cleared</strong> for autonomous medical diagnosis or treatment decisions.
+    Every perfusion alert, visual index, and risk score must be confirmed independently by a qualified clinician at bedside.
+  </p>
+</div>
+
+<div class="card">
+  <h3>2. Privacy, Security &amp; Data Retention</h3>
+  <ul class="muted" style="margin:0;padding-left:18px;line-height:1.65;">
+    <li>Passwords are stored using salted cryptographic hashes; mobile sessions use signed, revocable tokens.</li>
+    <li>Optional Android Fingerprint / PIN AppLock and Screen Privacy protect bedside screens between checks.</li>
+    <li>Clinicians can schedule permanent account deletion with a 30-day recovery grace period via Profile or the <a href="{{ url_for('main.public_account_deletion_policy') }}">Account Deletion Policy</a>. After 30 days, personal identity fields (name, email, phone, photo) are permanently anonymized while preserving clinical audit trails.</li>
+  </ul>
+</div>
+
+<div class="card">
+  <h3>3. Open-Source Software License (MIT)</h3>
+  <p class="muted" style="margin:0;line-height:1.6;">
+    Copyright &copy; 2026 Chanikya Mysur &mdash; FlapGuard. Licensed under the <strong>MIT License</strong>.
+    Provided &ldquo;AS IS&rdquo;, without warranty of any kind, express or implied, including fitness for a particular clinical purpose.
+  </p>
+</div>
+{% endblock %}

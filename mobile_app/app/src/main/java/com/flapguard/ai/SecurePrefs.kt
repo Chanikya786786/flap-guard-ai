@@ -127,6 +127,19 @@ object SecurePrefs {
             .apply()
     }
 
+    @Volatile
+    private var childLockRequired = false
+
+    fun markChildLockRequired() {
+        childLockRequired = true
+    }
+
+    fun consumeChildLockRequired(): Boolean {
+        val v = childLockRequired
+        childLockRequired = false
+        return v
+    }
+
     fun isAppLockEnabled(context: Context): Boolean {
         return context.getSharedPreferences(ApiClient.PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(PREF_APP_LOCK, false)

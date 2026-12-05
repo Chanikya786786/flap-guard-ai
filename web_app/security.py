@@ -9,6 +9,7 @@ Security & Governance Controls for FlapGuard AI:
 
 import hmac
 import os
+import re
 import secrets
 import threading
 import time
@@ -361,3 +362,19 @@ def remaining_deletion_window(user: User) -> Tuple[int, int]:
     delta = deadline - utc_now()
     total_hours = max(0, int(delta.total_seconds() // 3600))
     return total_hours // 24, total_hours % 24
+
+
+PHONE_ALLOWED_RE = re.compile(r"^\+?[0-9\s\-\(\)]{7,24}$")
+
+
+def normalize_phone_number(raw: Optional[str]) -> str:
+    """Validate optional clinician phone number (7-15 digits) or return empty string."""
+    cleaned = str(raw or "").strip()
+    if not cleaned:
+        return ""
+    if not PHONE_ALLOWED_RE.match(cleaned):
+        raise ValueError("Enter a valid phone number (7-15 digits, optional leading +).")
+    digits = re.sub(r"\D", "", cleaned)
+    if not (7 <= len(digits) <= 15):
+        raise ValueError("Phone number must contain between 7 and 15 digits.")
+    return cleaned[:30]

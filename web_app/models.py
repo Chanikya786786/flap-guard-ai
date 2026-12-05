@@ -321,18 +321,3 @@ class ModelArtifact(db.Model):
     artifact_blob = db.Column(db.LargeBinary, nullable=False)
     is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
-
-
-class EmailOtpChallenge(db.Model):
-    __tablename__ = "email_otp_challenges"
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
-    email = db.Column(db.String(150), nullable=False, index=True)
-    purpose = db.Column(db.String(24), nullable=False, default="login")
-    code_hash = db.Column(db.String(128), nullable=False)
-    attempts = db.Column(db.Integer, nullable=False, default=0)
-    max_attempts = db.Column(db.Integer, nullable=False, default=5)
-    consumed = db.Column(db.Boolean, nullable=False, default=False, index=True)
-    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
-    created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)

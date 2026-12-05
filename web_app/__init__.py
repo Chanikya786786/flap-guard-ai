@@ -13,7 +13,7 @@ from flask_login import LoginManager
 from sqlalchemy import inspect, text
 
 from ml_engine.model_service import load_model_and_metadata
-from web_app.models import EmailOtpChallenge, ModelVersionLog, User, db
+from web_app.models import ModelVersionLog, User, db
 from web_app.security import enforce_due_account_deletion, get_csrf_token, is_csrf_enabled, log_audit, purge_all_expired_accounts, validate_csrf_request
 from web_app.clinical_workflow import compute_check_schedule, format_bedside_exam_summary
 from web_app.model_store import restore_active_model_from_db

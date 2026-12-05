@@ -477,7 +477,7 @@ class PatientChartActivity : AppCompatActivity() {
         val probeLine = if (pt.oodFlag) "\n\nProbe Warning: Out-of-distribution reading — verify sensor placement." else ""
         val msg = String.format(
             Locale.US,
-            "Recorded: %s\nClassification: %s (%s · %.1f%% risk)\n\nTemp Drop (ΔT): %.1f°C  (Alert ≥ 1.8°C)\nTissue SpO₂: %.1f%%  (Alert < 90%%)\nDoppler Flow: %.1f cm/s  (Alert < 12 cm/s)\n\nDrivers: %s%s%s",
+            "Recorded: %s\nClassification: %s (%s · %.1f%% risk)\n\nTemp Drop (ΔT): %.1f°C  (Alert ≥ 1.8°C)\nTissue SpO₂: %.1f%%  (Alert < 90%%)\nDoppler Flow: %.1f cm/s  (Alert < 12)\n\nDrivers: %s%s%s",
             pt.createdAtIso.ifBlank { pt.label },
             pt.predictedClass.ifBlank { status },
             status,
@@ -558,6 +558,7 @@ class PatientChartActivity : AppCompatActivity() {
         suppressChildLock = false
         if (wasBackgroundedForLock && SecurePrefs.isAppLockEnabled(this)) {
             wasBackgroundedForLock = false
+            SecurePrefs.markChildLockRequired()
             finish()
         }
     }

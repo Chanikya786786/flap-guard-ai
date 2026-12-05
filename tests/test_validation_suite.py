@@ -469,69 +469,38 @@ def run_validation_suite() -> str:
     ))
     idx += 1
 
-    # v101.1 Email OTP Sign-In, Recovery, Single-Use Replay Block & On-Call Phone Contact
+    # v102.0 Public Policies (MIT License), On-Call Phone Contact & 30-Day PII Phone Purge
     t0 = time.perf_counter()
-    import os as _os
-    _saved_resend = _os.environ.pop("RESEND_API_KEY", None)
-    _saved_smtp = _os.environ.pop("SMTP_HOST", None)
-    try:
-        otp_app = create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:", "SEED_SAMPLE_PATIENTS": False})
-        otp_client = otp_app.test_client()
-        # 1) Honest 503 when neither RESEND_API_KEY nor SMTP_HOST nor test mode is configured
-        unconf = otp_client.post("/mobile/auth/otp/request", json={"email": "surgeon@flapguard.local", "purpose": "login"})
-        honest_503 = unconf.status_code == 503
+    v102_app = create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:", "SEED_SAMPLE_PATIENTS": False})
+    v102_client = v102_app.test_client()
+    pol_res = v102_client.get("/policies")
+    pol_html = pol_res.get_data(as_text=True)
+    pol_ok = pol_res.status_code == 200 and "MIT License" in pol_html and "FlapGuard" in pol_html
 
-        # 2) Enable in-memory OTP outbox for deterministic E2E auth testing
-        otp_app.config["EMAIL_OTP_TEST_MODE"] = True
-        req_ok = otp_client.post("/mobile/auth/otp/request", json={"email": "surgeon@flapguard.local", "purpose": "login"})
-        outbox = otp_app.config.get("EMAIL_OTP_OUTBOX", [])
-        login_code = outbox[-1]["code"] if outbox else ""
-        wrong_try = otp_client.post("/mobile/auth/otp/verify", json={"email": "surgeon@flapguard.local", "purpose": "login", "code": "000000" if login_code != "000000" else "999999"})
-        good_try = otp_client.post("/mobile/auth/otp/verify", json={"email": "surgeon@flapguard.local", "purpose": "login", "code": login_code})
-        replay_try = otp_client.post("/mobile/auth/otp/verify", json={"email": "surgeon@flapguard.local", "purpose": "login", "code": login_code})
-        otp_tok = (good_try.get_json() or {}).get("token", "")
+    # Confirm removed dead OTP endpoints stay 404
+    otp_removed = v102_client.post("/mobile/auth/otp/request", json={"email": "surgeon@flapguard.local"}).status_code == 404
 
-        # 3) On-call phone contact update + validation
-        bad_phone = otp_client.post("/mobile/profile/contact", json={"phone_number": "abc"}, headers={"Authorization": f"Bearer {otp_tok}"})
-        good_phone = otp_client.post("/mobile/profile/contact", json={"phone_number": "+91 98765 43210"}, headers={"Authorization": f"Bearer {otp_tok}"})
-        phone_saved = (good_phone.get_json() or {}).get("user", {}).get("phone_number") == "+91 98765 43210"
+    login_r = v102_client.post("/mobile/login", json={"email": "surgeon@flapguard.local", "password": "Surgeon@123"})
+    tok = (login_r.get_json() or {}).get("token", "")
+    bad_phone = v102_client.post("/mobile/profile/contact", json={"phone_number": "abc"}, headers={"Authorization": f"Bearer {tok}"})
+    good_phone = v102_client.post("/mobile/profile/contact", json={"phone_number": "+91 98765 43210"}, headers={"Authorization": f"Bearer {tok}"})
+    phone_saved = (good_phone.get_json() or {}).get("user", {}).get("phone_number") == "+91 98765 43210"
 
-        # 4) Password reset via Email OTP invalidates prior bearer token & unlocks new password
-        otp_client.post("/mobile/auth/otp/request", json={"email": "surgeon@flapguard.local", "purpose": "reset"})
-        reset_code = otp_app.config["EMAIL_OTP_OUTBOX"][-1]["code"]
-        reset_res = otp_client.post(
-            "/mobile/auth/otp/verify",
-            json={"email": "surgeon@flapguard.local", "purpose": "reset", "code": reset_code, "new_password": "NewSurgeon@2026"},
-        )
-        old_tok_revoked = otp_client.get("/mobile/patients", headers={"Authorization": f"Bearer {otp_tok}"}).status_code == 401
-        new_pw_login = otp_client.post("/mobile/login", json={"email": "surgeon@flapguard.local", "password": "NewSurgeon@2026"}).status_code == 200
-    finally:
-        if _saved_resend is not None:
-            _os.environ["RESEND_API_KEY"] = _saved_resend
-        if _saved_smtp is not None:
-            _os.environ["SMTP_HOST"] = _saved_smtp
+    # Verify 30-day PII purge clears phone_number
+    from web_app.models import User as _User
+    from web_app.security import purge_user_pii as _purge_pii
+    with v102_app.app_context():
+        u_obj = _User.query.filter_by(email="surgeon@flapguard.local").first()
+        _purge_pii(u_obj)
+        phone_purged = (u_obj.phone_number is None) and bool(u_obj.is_deleted)
 
-    otp_all_ok = (
-        honest_503
-        and req_ok.status_code == 200
-        and len(login_code) == 6
-        and wrong_try.status_code == 401
-        and good_try.status_code == 200
-        and bool(otp_tok)
-        and replay_try.status_code == 401
-        and bad_phone.status_code == 400
-        and good_phone.status_code == 200
-        and phone_saved
-        and reset_res.status_code == 200
-        and old_tok_revoked
-        and new_pw_login
-    )
+    v102_ok = pol_ok and otp_removed and bad_phone.status_code == 400 and good_phone.status_code == 200 and phone_saved and phone_purged
     rows.append(make_row(
-        "VAL", idx, "v101.1 Email OTP & Contact", "Honest 503 unconfigured, 6-digit OTP login, replay block, reset token revocation & phone contact",
-        "/mobile/auth/otp/request, /verify & /mobile/profile/contact",
-        "All OTP security & phone contact invariants pass",
-        f"503={honest_503}, login={good_try.status_code}, replay={replay_try.status_code}, phone={phone_saved}, revoked={old_tok_revoked}, new_pw={new_pw_login}",
-        (time.perf_counter() - t0) * 1000, otp_all_ok,
+        "VAL", idx, "v102.0 Policies, Contact & Cleanup", "Public /policies MIT page, dead OTP 404 removal, on-call phone validation & PII purge",
+        "/policies, /mobile/profile/contact & purge_user_pii",
+        "All v102.0 invariants pass",
+        f"policies={pol_ok}, otp_404={otp_removed}, phone={phone_saved}, purged={phone_purged}",
+        (time.perf_counter() - t0) * 1000, v102_ok,
     ))
     idx += 1
 
