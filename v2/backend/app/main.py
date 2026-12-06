@@ -1,0 +1,64 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+
+from app.clinical import CALIBRATION_BASIS
+from app.config import Settings, get_settings
+from app.database import build_engine, build_session_factory
+from app.rate_limit import SlidingWindowLimiter
+from app.routers import alerts, assessments, audit, auth, handoff, outcomes, patients, vision
+
+
+def create_app(custom_settings: Settings | None = None) -> FastAPI:
+    settings = custom_settings or get_settings()
+    engine = build_engine(settings.database_url)
+    session_factory = build_session_factory(engine)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        await engine.dispose()
+
+    app = FastAPI(
+        title="FlapGuard v2.0 Clinical API",
+        version=settings.app_version,
+        description="Clean-sheet async microvascular free-flap monitoring API (research prototype; not CDSCO/FDA/CE cleared).",
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+    app.state.engine = engine
+    app.state.session_factory = session_factory
+    app.state.auth_limiter = SlidingWindowLimiter(max_requests=12, window_seconds=60)
+
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next) -> Response:
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=()"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/api/v2/health", tags=["System"])
+    async def health() -> dict:
+        return {
+            "service": settings.app_name,
+            "version": settings.app_version,
+            "status": "ok",
+            "calibration_basis": CALIBRATION_BASIS,
+        }
+
+    app.include_router(auth.router)
+    app.include_router(patients.router)
+    app.include_router(assessments.router)
+    app.include_router(alerts.router)
+    app.include_router(handoff.router)
+    app.include_router(outcomes.router)
+    app.include_router(vision.router)
+    app.include_router(audit.router)
+    return app
+
+
+app = create_app()

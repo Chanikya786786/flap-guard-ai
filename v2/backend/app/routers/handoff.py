@@ -1,0 +1,105 @@
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.audit import append_audit_event
+from app.deps import AuthContext, get_current_context, get_session
+from app.models import ClinicalAlert, FlapAssessment, Patient, ShiftHandoff, utcnow
+from app.schemas import HandoffResponse
+
+router = APIRouter(prefix="/api/v2/handoffs", tags=["SBAR Shift Handoff & Sign-Off"])
+
+
+@router.post("", response_model=HandoffResponse, status_code=status.HTTP_201_CREATED)
+async def create_sbar_handoff(
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> HandoffResponse:
+    p_res = await session.execute(
+        select(Patient)
+        .where(Patient.ward_id == ctx.ward.id, Patient.is_discharged.is_(False))
+        .order_by(Patient.mrn.asc())
+    )
+    patients = list(p_res.scalars().all())
+    a_res = await session.execute(
+        select(ClinicalAlert).where(ClinicalAlert.ward_id == ctx.ward.id, ClinicalAlert.status == "open")
+    )
+    open_alerts = list(a_res.scalars().all())
+
+    lines = [
+        f"FLAPGUARD SBAR HANDOFF | Ward: {ctx.ward.name} | Outgoing: {ctx.user.full_name} ({ctx.user.role})",
+        f"Active Patients: {len(patients)} | Open Alerts: {len(open_alerts)}",
+    ]
+    snapshot_items: list[dict] = []
+    for p in patients:
+        last_res = await session.execute(
+            select(FlapAssessment)
+            .where(
+                FlapAssessment.patient_id == p.id,
+                FlapAssessment.is_artifact.is_(False),
+                FlapAssessment.entered_in_error.is_(False),
+            )
+            .order_by(FlapAssessment.recorded_at.desc())
+            .limit(1)
+        )
+        last = last_res.scalar_one_or_none()
+        status_str = f"{last.classification} ({last.risk_band})" if last else "No valid baseline reading yet"
+        lines.append(f"- {p.mrn} {p.full_name} ({p.flap_type}, {p.reconstruction_site}): {status_str}")
+        snapshot_items.append({"patient_id": p.id, "mrn": p.mrn, "status": status_str})
+
+    handoff = ShiftHandoff(
+        ward_id=ctx.ward.id,
+        outgoing_user_id=ctx.user.id,
+        snapshot_json=json.dumps({"patients": snapshot_items, "open_alerts": len(open_alerts)}),
+        sbar_text="\n".join(lines),
+    )
+    session.add(handoff)
+    await session.flush()
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="SBAR_HANDOFF_CREATED",
+        resource_type="shift_handoff",
+        resource_id=handoff.id,
+        detail=f"Snapshot locked for {len(patients)} patients",
+    )
+    await session.commit()
+    return HandoffResponse.model_validate(handoff)
+
+
+@router.post("/{handoff_id}/sign-off", response_model=HandoffResponse)
+async def sign_off_handoff(
+    handoff_id: str,
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> HandoffResponse:
+    res = await session.execute(
+        select(ShiftHandoff).where(ShiftHandoff.id == handoff_id, ShiftHandoff.ward_id == ctx.ward.id)
+    )
+    handoff = res.scalar_one_or_none()
+    if handoff is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shift handoff not found in your ward.")
+    if handoff.outgoing_user_id == ctx.user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Outgoing clinician cannot self-sign-off; incoming clinician must accept handoff.",
+        )
+    if handoff.acknowledged_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Shift handoff already signed off.")
+
+    handoff.incoming_user_id = ctx.user.id
+    handoff.acknowledged_at = utcnow()
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="SBAR_HANDOFF_SIGNED_OFF",
+        resource_type="shift_handoff",
+        resource_id=handoff.id,
+        detail=f"Accepted by incoming clinician {ctx.user.id}",
+    )
+    await session.commit()
+    return HandoffResponse.model_validate(handoff)

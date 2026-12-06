@@ -9,3 +9,9 @@ ml_engine/data/sample_images/
 mobile_app/.gradle/
 mobile_app/app/build/instance/
 mobile_app/local.properties
+
+# Stage 2 v2.0 Backend
+v2/backend/.venv/
+v2/backend/*.db
+v2/backend/*.db-journal
+v2/backend/.pytest_cache/
