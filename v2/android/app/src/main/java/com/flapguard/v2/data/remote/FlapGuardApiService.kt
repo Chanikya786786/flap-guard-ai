@@ -1,0 +1,85 @@
+package com.flapguard.v2.data.remote
+
+import com.flapguard.v2.data.remote.dto.*
+import retrofit2.http.*
+
+interface FlapGuardApiService {
+    @POST("/api/v2/auth/bootstrap-ward")
+    suspend fun bootstrapWard(@Body body: BootstrapWardRequest): TokenPairDto
+
+    @POST("/api/v2/auth/login")
+    suspend fun login(@Body body: LoginRequest): TokenPairDto
+
+    @POST("/api/v2/auth/register")
+    suspend fun registerWithInvite(@Body body: RegisterInviteRequest): TokenPairDto
+
+    @POST("/api/v2/auth/refresh")
+    suspend fun refresh(@Body body: RefreshRequest): TokenPairDto
+
+    @POST("/api/v2/auth/logout")
+    suspend fun logout(@Body body: RefreshRequest): Map<String, Boolean>
+
+    @GET("/api/v2/auth/me")
+    suspend fun getMe(): UserProfileDto
+
+    @POST("/api/v2/auth/invites")
+    suspend fun createInvite(@Body body: CreateInviteRequest): InviteResponseDto
+
+    @GET("/api/v2/patients")
+    suspend fun listPatients(): List<PatientDto>
+
+    @POST("/api/v2/patients")
+    suspend fun enrollPatient(@Body body: CreatePatientRequest): PatientDto
+
+    @POST("/api/v2/patients/sandbox-seed")
+    suspend fun seedSandbox(): SandboxSeedDto
+
+    @GET("/api/v2/patients/{id}/series")
+    suspend fun getPatientSeries(
+        @Path("id") patientId: String,
+        @Query("include_artifacts") includeArtifacts: Boolean = true,
+        @Query("include_voided") includeVoided: Boolean = true,
+    ): List<AssessmentDto>
+
+    @POST("/api/v2/patients/{id}/assessments")
+    suspend fun recordAssessment(
+        @Path("id") patientId: String,
+        @Body body: CreateAssessmentRequest,
+    ): AssessmentDto
+
+    @POST("/api/v2/assessments/{id}/void")
+    suspend fun voidAssessment(
+        @Path("id") assessmentId: String,
+        @Body body: VoidAssessmentRequest,
+    ): AssessmentDto
+
+    @POST("/api/v2/patients/{id}/outcomes")
+    suspend fun recordOutcome(
+        @Path("id") patientId: String,
+        @Body body: CreateOutcomeRequest,
+    ): OutcomeDto
+
+    @GET("/api/v2/alerts")
+    suspend fun listAlerts(@Query("status") status: String? = null): List<AlertDto>
+
+    @POST("/api/v2/alerts/{id}/acknowledge")
+    suspend fun acknowledgeAlert(
+        @Path("id") alertId: String,
+        @Body body: AlertAcknowledgeRequest,
+    ): AlertDto
+
+    @GET("/api/v2/handoffs")
+    suspend fun listHandoffs(): List<HandoffDto>
+
+    @POST("/api/v2/handoffs")
+    suspend fun createHandoff(): HandoffDto
+
+    @POST("/api/v2/handoffs/{id}/sign-off")
+    suspend fun signOffHandoff(@Path("id") handoffId: String): HandoffDto
+
+    @GET("/api/v2/audit/verify")
+    suspend fun verifyAudit(): AuditVerifyDto
+
+    @GET("/api/v2/model/status")
+    suspend fun getModelStatus(): ModelStatusDto
+}

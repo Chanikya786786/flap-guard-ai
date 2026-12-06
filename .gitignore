@@ -19,3 +19,10 @@ v2/backend/.pytest_cache/
 # Stage 2 v2.0 Web PWA
 v2/web/node_modules/
 v2/web/dist/
+
+# Stage 2 v2.0 Native Android (Compose)
+v2/android/.gradle/
+v2/android/.idea/
+v2/android/local.properties
+v2/android/build/
+v2/android/app/build/
