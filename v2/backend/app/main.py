@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.clinical import CALIBRATION_BASIS
 from app.config import Settings, get_settings
@@ -29,6 +30,15 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.auth_limiter = SlidingWindowLimiter(max_requests=12, window_seconds=60)
+    origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip() and o.strip() != "*"]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next) -> Response:

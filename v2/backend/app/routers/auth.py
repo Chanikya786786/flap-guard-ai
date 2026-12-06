@@ -335,3 +335,31 @@ async def rotate_refresh_token(
 @router.get("/me", response_model=UserProfileResponse)
 async def get_me(ctx: AuthContext = Depends(get_current_context)) -> UserProfileResponse:
     return _profile_payload(ctx.user, ctx.ward)
+
+
+@router.post("/logout")
+async def logout(
+    body: RefreshRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    token_hash = hash_opaque_token(body.refresh_token.strip())
+    res = await session.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+    stored = res.scalar_one_or_none()
+    if stored is not None:
+        now = utcnow()
+        await session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.family_id == stored.family_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        await append_audit_event(
+            session,
+            ward_id=stored.ward_id,
+            actor_user_id=stored.user_id,
+            action="CLINICIAN_LOGOUT",
+            resource_type="refresh_token_family",
+            resource_id=stored.family_id,
+            detail="Clinician explicitly revoked refresh token family.",
+        )
+        await session.commit()
+    return {"revoked": True}

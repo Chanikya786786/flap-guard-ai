@@ -15,3 +15,7 @@ v2/backend/.venv/
 v2/backend/*.db
 v2/backend/*.db-journal
 v2/backend/.pytest_cache/
+
+# Stage 2 v2.0 Web PWA
+v2/web/node_modules/
+v2/web/dist/

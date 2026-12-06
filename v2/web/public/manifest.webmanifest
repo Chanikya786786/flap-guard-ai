@@ -1,0 +1,17 @@
+{
+  "name": "FlapGuard v2.0 - Microsurgical Perfusion Monitoring",
+  "short_name": "FlapGuard",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#007aff",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

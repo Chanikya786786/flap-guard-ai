@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = Field(default=15, ge=5, le=60)
     refresh_token_days: int = Field(default=14, ge=1, le=90)
     invite_default_hours: int = Field(default=24, ge=1, le=168)
+    cors_origins: str = ""
 
     @model_validator(mode="after")
     def validate_secrets(self) -> "Settings":

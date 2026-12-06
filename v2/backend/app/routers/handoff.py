@@ -12,6 +12,20 @@ from app.schemas import HandoffResponse
 router = APIRouter(prefix="/api/v2/handoffs", tags=["SBAR Shift Handoff & Sign-Off"])
 
 
+@router.get("", response_model=list[HandoffResponse])
+async def list_sbar_handoffs(
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> list[HandoffResponse]:
+    res = await session.execute(
+        select(ShiftHandoff)
+        .where(ShiftHandoff.ward_id == ctx.ward.id)
+        .order_by(ShiftHandoff.created_at.desc())
+        .limit(25)
+    )
+    return [HandoffResponse.model_validate(h) for h in res.scalars().all()]
+
+
 @router.post("", response_model=HandoffResponse, status_code=status.HTTP_201_CREATED)
 async def create_sbar_handoff(
     ctx: AuthContext = Depends(get_current_context),

@@ -158,6 +158,14 @@ async def test_refresh_token_rotation_and_reuse_family_revocation(app_client):
     r2 = await client.post("/api/v2/auth/refresh", json={"refresh_token": t2})
     assert r2.status_code == 401
 
+    # Explicit logout must revoke the refresh family
+    login_r = await client.post("/api/v2/auth/login", json={"email": "sec@hospital.org", "password": "StrongSecurityPassword#2026"})
+    assert login_r.status_code == 200
+    t3 = login_r.json()["refresh_token"]
+    lo = await client.post("/api/v2/auth/logout", json={"refresh_token": t3})
+    assert lo.status_code == 200 and lo.json()["revoked"] is True
+    assert (await client.post("/api/v2/auth/refresh", json={"refresh_token": t3})).status_code == 401
+
 
 async def test_artifact_gate_dedup_alerts_soft_void_sbar_and_tamper_detection(app_client):
     _, client, db_file = app_client
@@ -260,6 +268,8 @@ async def test_artifact_gate_dedup_alerts_soft_void_sbar_and_tamper_detection(ap
     handoff = (await client.post("/api/v2/handoffs", headers=hdr_nurse)).json()
     self_sign = await client.post(f"/api/v2/handoffs/{handoff['id']}/sign-off", headers=hdr_nurse)
     assert self_sign.status_code == 400
+    list_ho = await client.get("/api/v2/handoffs", headers=hdr_admin)
+    assert list_ho.status_code == 200 and len(list_ho.json()) == 1
     incoming_sign = await client.post(f"/api/v2/handoffs/{handoff['id']}/sign-off", headers=hdr_admin)
     assert incoming_sign.status_code == 200 and incoming_sign.json()["acknowledged_at"] is not None
 
