@@ -11,11 +11,33 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+
+
+class UTCDateTime(TypeDecorator):
+    """Stores UTC timestamps and guarantees timezone-aware UTC on readback (including SQLite)."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 
 def utcnow() -> datetime:
@@ -35,7 +57,7 @@ class HospitalWard(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     specialty: Mapped[str] = mapped_column(String(80), nullable=False, default="Microvascular Reconstruction")
     is_sandbox: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
 class User(Base):
@@ -49,7 +71,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(24), nullable=False)
     phone_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
 class WardInvite(Base):
@@ -60,10 +82,10 @@ class WardInvite(Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     role: Mapped[str] = mapped_column(String(24), nullable=False)
     created_by_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     consumed_by_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
 class RefreshToken(Base):
@@ -75,9 +97,9 @@ class RefreshToken(Base):
     family_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     device_label: Mapped[str] = mapped_column(String(80), nullable=False, default="Unknown Device")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     replaced_by_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
 
@@ -92,10 +114,10 @@ class Patient(Base):
     age: Mapped[int] = mapped_column(Integer, nullable=False)
     flap_type: Mapped[str] = mapped_column(String(120), nullable=False)
     reconstruction_site: Mapped[str] = mapped_column(String(140), nullable=False)
-    surgery_completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    surgery_completed_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     check_interval_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     is_discharged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
 class FlapAssessment(Base):
@@ -106,7 +128,7 @@ class FlapAssessment(Base):
     ward_id: Mapped[str] = mapped_column(String(36), ForeignKey("hospital_wards.id", ondelete="CASCADE"), nullable=False, index=True)
     patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
     recorded_by_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    recorded_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
     flap_temp_c: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     control_temp_c: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -134,7 +156,7 @@ class FlapAssessment(Base):
     entered_in_error: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     void_reason: Mapped[Optional[str]] = mapped_column(String(240), nullable=True)
     voided_by_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    voided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class ClinicalAlert(Base):
@@ -150,10 +172,10 @@ class ClinicalAlert(Base):
     summary: Mapped[str] = mapped_column(String(320), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
     occurrence_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    first_triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
-    last_triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    first_triggered_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    last_triggered_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
     acknowledged_by_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     action_code: Mapped[Optional[str]] = mapped_column(String(48), nullable=True)
     action_note: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
 
@@ -165,8 +187,8 @@ class ShiftHandoff(Base):
     ward_id: Mapped[str] = mapped_column(String(36), ForeignKey("hospital_wards.id", ondelete="CASCADE"), nullable=False, index=True)
     outgoing_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     incoming_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
-    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     snapshot_json: Mapped[str] = mapped_column(Text, nullable=False)
     sbar_text: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -199,4 +221,4 @@ class ClinicalOutcome(Base):
     verification_method: Mapped[str] = mapped_column(String(48), nullable=False)
     notes: Mapped[str] = mapped_column(String(400), nullable=False, default="")
     recorded_by_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    recorded_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)

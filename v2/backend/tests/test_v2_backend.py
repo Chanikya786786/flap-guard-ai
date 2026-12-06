@@ -254,6 +254,7 @@ async def test_artifact_gate_dedup_alerts_soft_void_sbar_and_tamper_detection(ap
     # 4. Time series excludes artifacts by default; soft-void excludes voided entry while preserving record
     series_clean = (await client.get(f"/api/v2/patients/{patient_id}/series", headers=hdr_admin)).json()
     assert len(series_clean) == 2
+    assert series_clean[0]["recorded_at"].endswith(("Z", "+00:00"))
 
     voided = await client.post(
         f"/api/v2/assessments/{v2.json()['id']}/void",

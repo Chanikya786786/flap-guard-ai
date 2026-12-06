@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, KeyRound, ShieldAlert, ShieldCheck } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Copy, KeyRound, ShieldAlert, ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
 import type { InviteResponse, Role, UserProfile } from "../api/types";
 
@@ -12,8 +12,10 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
   const canAudit = user.role === "Admin" || user.role === "Surgeon";
   const isAdmin = user.role === "Admin";
 
+  const qc = useQueryClient();
   const [inviteRole, setInviteRole] = useState<Role>("Nurse");
   const [latestInvite, setLatestInvite] = useState<InviteResponse | null>(null);
+  const [copiedToken, setCopiedToken] = useState(false);
 
   const modelQuery = useQuery({
     queryKey: ["modelStatus"],
@@ -34,7 +36,12 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
 
   const inviteMut = useMutation({
     mutationFn: () => api.createInvite(inviteRole, 24),
-    onSuccess: (inv) => setLatestInvite(inv),
+    onSuccess: (inv) => {
+      setLatestInvite(inv);
+      setCopiedToken(false);
+      void qc.invalidateQueries({ queryKey: ["auditVerify"] });
+      void qc.invalidateQueries({ queryKey: ["auditEvents"] });
+    },
   });
 
   const ms = modelQuery.data;
@@ -85,6 +92,7 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
           </div>
           <div className="row-actions">
             <select
+              className="styled-select"
               aria-label="Invite Role"
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as Role)}
@@ -105,7 +113,19 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
           </div>
           {latestInvite && (
             <div className="banner banner-success">
-              <strong>Single-Use {latestInvite.role} Token:</strong>{" "}
+              <div className="panel-head-row">
+                <strong>Single-Use {latestInvite.role} Token:</strong>
+                <button
+                  type="button"
+                  className="btn-ghost-sm"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(latestInvite.invite_token);
+                    setCopiedToken(true);
+                  }}
+                >
+                  <Copy size={13} /> {copiedToken ? "Copied" : "Copy Token"}
+                </button>
+              </div>
               <code className="token-code">{latestInvite.invite_token}</code>
             </div>
           )}

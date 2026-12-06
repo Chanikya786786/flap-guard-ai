@@ -9,6 +9,13 @@ from app.deps import AuthContext, get_current_context, get_session
 from app.models import ClinicalAlert, FlapAssessment, Patient, ShiftHandoff, utcnow
 from app.schemas import HandoffResponse
 
+def _display_name(raw: str) -> str:
+    t = raw.strip()
+    if t and t == t.upper() and any(ch.isalpha() for ch in t):
+        return " ".join(w.capitalize() for w in t.split())
+    return t
+
+
 router = APIRouter(prefix="/api/v2/handoffs", tags=["SBAR Shift Handoff & Sign-Off"])
 
 
@@ -43,7 +50,7 @@ async def create_sbar_handoff(
     open_alerts = list(a_res.scalars().all())
 
     lines = [
-        f"FLAPGUARD SBAR HANDOFF | Ward: {ctx.ward.name} | Outgoing: {ctx.user.full_name} ({ctx.user.role})",
+        f"FLAPGUARD SBAR HANDOFF | Ward: {ctx.ward.name} | Outgoing: {_display_name(ctx.user.full_name)} ({ctx.user.role})",
         f"Active Patients: {len(patients)} | Open Alerts: {len(open_alerts)}",
     ]
     snapshot_items: list[dict] = []
