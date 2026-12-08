@@ -1,0 +1,462 @@
+package com.flapguard.v2.ui.components
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.Surface
+import android.view.TextureView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.flapguard.v2.data.remote.dto.VisionAnalyzeResponseDto
+import com.flapguard.v2.ui.theme.ClinicalAmber
+import com.flapguard.v2.ui.theme.ClinicalGreen
+import com.flapguard.v2.ui.theme.ClinicalRed
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private fun encodeBitmapToDataUrl(raw: Bitmap, maxDim: Int = 960): String {
+    val scale = if (max(raw.width, raw.height) > maxDim) {
+        maxDim.toFloat() / max(raw.width, raw.height).toFloat()
+    } else 1f
+    val resized = if (scale < 1f) {
+        Bitmap.createScaledBitmap(
+            raw,
+            (raw.width * scale).roundToInt().coerceAtLeast(1),
+            (raw.height * scale).roundToInt().coerceAtLeast(1),
+            true,
+        )
+    } else raw
+    val out = ByteArrayOutputStream()
+    resized.compress(Bitmap.CompressFormat.JPEG, 90, out)
+    if (resized !== raw) resized.recycle()
+    return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+}
+
+private fun decodeUriToBitmap(context: Context, uri: Uri, maxDim: Int = 960): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxDim * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+@Composable
+fun VisionReticleSection(
+    patientKey: String,
+    visionBusy: Boolean,
+    visionResult: VisionAnalyzeResponseDto?,
+    visionError: String?,
+    onAnalyze: (flapB64: String, controlB64: String?) -> Unit,
+    onClearResult: () -> Unit,
+) {
+    val context = LocalContext.current
+    var cameraOpen by remember(patientKey) { mutableStateOf(false) }
+    var flapBitmap by remember(patientKey) { mutableStateOf<Bitmap?>(null) }
+    var flapB64 by remember(patientKey) { mutableStateOf<String?>(null) }
+    var controlB64 by remember(patientKey) { mutableStateOf<String?>(null) }
+    var localErr by remember(patientKey) { mutableStateOf<String?>(null) }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            cameraOpen = true
+            localErr = null
+        } else {
+            localErr = "Camera permission denied. Upload a flap photo from Gallery instead."
+        }
+    }
+
+    val flapPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val bmp = decodeUriToBitmap(context, uri)
+            if (bmp != null) {
+                flapBitmap = bmp
+                flapB64 = encodeBitmapToDataUrl(bmp)
+                localErr = null
+                onClearResult()
+            } else {
+                localErr = "Could not decode selected flap photo."
+            }
+        }
+    }
+
+    val controlPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val bmp = decodeUriToBitmap(context, uri)
+            if (bmp != null) {
+                controlB64 = encodeBitmapToDataUrl(bmp)
+                localErr = null
+            } else {
+                localErr = "Could not decode control skin photo."
+            }
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Guided Flap Color Check (Optional)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text(
+                        "Center flap tissue inside the 35% reticle. Gate blocks blur, glare & underexposure.",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (flapB64 != null) {
+                    IconButton(onClick = {
+                        flapBitmap = null
+                        flapB64 = null
+                        controlB64 = null
+                        onClearResult()
+                    }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear photo")
+                    }
+                }
+            }
+
+            if (cameraOpen) {
+                LiveCamera2Reticle(
+                    onCaptured = { bmp ->
+                        flapBitmap = bmp
+                        flapB64 = encodeBitmapToDataUrl(bmp)
+                        cameraOpen = false
+                        localErr = null
+                        onClearResult()
+                    },
+                    onCancel = { cameraOpen = false },
+                    onError = { msg ->
+                        localErr = msg
+                        cameraOpen = false
+                    },
+                )
+            } else if (flapBitmap == null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                PackageManager.PERMISSION_GRANTED
+                            if (ok) cameraOpen = true else permLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Guided Camera", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { flapPicker.launch("image/*") },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Upload Photo", fontSize = 12.sp)
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(120.dp)
+                            .aspectRatio(4f / 3f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black),
+                    ) {
+                        Image(
+                            bitmap = flapBitmap!!.asImageBitmap(),
+                            contentDescription = "Captured flap preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        ReticleOverlayCanvas()
+                    }
+
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { controlPicker.launch("image/*") },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (controlB64 != null) "Replace Control Skin" else "+ Adjacent Control Skin",
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        Button(
+                            onClick = { flapB64?.let { onAnalyze(it, controlB64) } },
+                            enabled = !visionBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (visionBusy) "Checking Quality..." else "Run CIE-LAB Gate",
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            (localErr ?: visionError)?.let { err ->
+                Text(err, color = ClinicalRed, fontSize = 12.sp)
+            }
+
+            visionResult?.let { res ->
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (res.qualityPassed) ClinicalGreen.copy(alpha = 0.12f) else ClinicalAmber.copy(alpha = 0.14f)
+                    ),
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (res.qualityPassed) "Quality Gate Passed (Linked to Assessment)"
+                            else "Quality Gate Rejected \u2014 Retake Required",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = if (res.qualityPassed) ClinicalGreen else ClinicalAmber,
+                        )
+                        if (!res.qualityPassed) {
+                            res.qualityIssues.forEach { iss ->
+                                Text("\u2022 $iss", fontSize = 11.5.sp, color = ClinicalAmber)
+                            }
+                        } else {
+                            Text(
+                                "Sharpness ${res.blurScore.roundToInt()} \u00b7 Glare ${"%.1f".format(res.glarePct)}% \u00b7 " +
+                                    "Congestion ${res.congestionIndex?.roundToInt() ?: "-"}/100 \u00b7 Pallor ${res.pallorIndex?.roundToInt() ?: "-"}/100",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "CIE-LAB \u0394a ${res.deltaA?.let { "%.1f".format(it) } ?: "-"} \u00b7 \u0394L ${res.deltaL?.let { "%.1f".format(it) } ?: "-"}",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReticleOverlayCanvas() {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val left = size.width * 0.325f
+        val top = size.height * 0.325f
+        val w = size.width * 0.35f
+        val h = size.height * 0.35f
+        val shade = Color.Black.copy(alpha = 0.35f)
+        drawRect(shade, Offset(0f, 0f), Size(size.width, top))
+        drawRect(shade, Offset(0f, top + h), Size(size.width, size.height - top - h))
+        drawRect(shade, Offset(0f, top), Size(left, h))
+        drawRect(shade, Offset(left + w, top), Size(size.width - left - w, h))
+        drawRect(
+            color = Color(0xFF5AC8FA),
+            topLeft = Offset(left, top),
+            size = Size(w, h),
+            style = Stroke(width = 3.5f),
+        )
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Suppress("DEPRECATION")
+@Composable
+private fun LiveCamera2Reticle(
+    onCaptured: (Bitmap) -> Unit,
+    onCancel: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val textureRef = remember { mutableStateOf<TextureView?>(null) }
+    val cameraRef = remember { mutableStateOf<CameraDevice?>(null) }
+    val sessionRef = remember { mutableStateOf<CameraCaptureSession?>(null) }
+    val sensorOrientRef = remember { mutableStateOf(90) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try { sessionRef.value?.close() } catch (_: Exception) {}
+            try { cameraRef.value?.close() } catch (_: Exception) {}
+            sessionRef.value = null
+            cameraRef.value = null
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.Black),
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        textureRef.value = this
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                try {
+                                    val mgr = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                                    val backId = mgr.cameraIdList.firstOrNull { id ->
+                                        mgr.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                                            CameraCharacteristics.LENS_FACING_BACK
+                                    } ?: mgr.cameraIdList.firstOrNull()
+                                    if (backId == null) {
+                                        onError("No camera available on this device.")
+                                        return
+                                    }
+                                    sensorOrientRef.value =
+                                        mgr.getCameraCharacteristics(backId).get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                                    mgr.openCamera(
+                                        backId,
+                                        object : CameraDevice.StateCallback() {
+                                            override fun onOpened(camera: CameraDevice) {
+                                                cameraRef.value = camera
+                                                try {
+                                                    val surface = Surface(st)
+                                                    val reqBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                                        addTarget(surface)
+                                                    }
+                                                    camera.createCaptureSession(
+                                                        listOf(surface),
+                                                        object : CameraCaptureSession.StateCallback() {
+                                                            override fun onConfigured(session: CameraCaptureSession) {
+                                                                sessionRef.value = session
+                                                                try {
+                                                                    session.setRepeatingRequest(reqBuilder.build(), null, mainHandler)
+                                                                } catch (_: Exception) {}
+                                                            }
+
+                                                            override fun onConfigureFailed(session: CameraCaptureSession) {
+                                                                onError("Could not start camera preview.")
+                                                            }
+                                                        },
+                                                        mainHandler,
+                                                    )
+                                                } catch (e: Exception) {
+                                                    onError("Camera session error: ${e.message}")
+                                                }
+                                            }
+
+                                            override fun onDisconnected(camera: CameraDevice) {
+                                                camera.close()
+                                            }
+
+                                            override fun onError(camera: CameraDevice, error: Int) {
+                                                camera.close()
+                                                onError("Camera hardware error ($error).")
+                                            }
+                                        },
+                                        mainHandler,
+                                    )
+                                } catch (e: Exception) {
+                                    onError("Unable to open camera: ${e.message}")
+                                }
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                        }
+                    }
+                },
+            )
+            ReticleOverlayCanvas()
+            Text(
+                "Center Flap ROI (35%)",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    val raw = textureRef.value?.bitmap
+                    if (raw != null) {
+                        val orient = sensorOrientRef.value
+                        val upright = if (orient == 90 || orient == 270) {
+                            val m = Matrix().apply { postRotate(orient.toFloat()) }
+                            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).also { raw.recycle() }
+                        } else raw
+                        onCaptured(upright)
+                    } else {
+                        onError("Camera frame not ready yet; try again.")
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Capture Frame")
+            }
+            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
+                Text("Cancel")
+            }
+        }
+    }
+}

@@ -39,6 +39,9 @@ data class UiState(
     val auditVerify: AuditVerifyDto? = null,
     val latestInvite: InviteResponseDto? = null,
     val pendingOutboxCount: Int = 0,
+    val visionBusy: Boolean = false,
+    val visionResult: VisionAnalyzeResponseDto? = null,
+    val visionError: String? = null,
 ) {
     val selectedPatient: PatientDto?
         get() = patients.firstOrNull { it.id == selectedPatientId } ?: patients.firstOrNull()
@@ -112,7 +115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: MainTab) {
-        _state.update { it.copy(activeTab = tab, error = null) }
+        _state.update { it.copy(activeTab = tab, error = null, notice = null) }
         if (tab == MainTab.ALERTS || tab == MainTab.GOVERNANCE) syncAll()
     }
 
@@ -267,7 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectPatient(patientId: String) {
-        _state.update { it.copy(selectedPatientId = patientId) }
+        _state.update { it.copy(selectedPatientId = patientId, visionResult = null, visionError = null) }
         viewModelScope.launch {
             try {
                 val series = withContext(Dispatchers.IO) {
@@ -409,11 +412,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val inv = withContext(Dispatchers.IO) { app.currentApi().createInvite(CreateInviteRequest(role)) }
-                _state.update { it.copy(latestInvite = inv, notice = "Single-use $role invite token minted.") }
+                val audit = withContext(Dispatchers.IO) { try { app.currentApi().verifyAudit() } catch (_: Exception) { null } }
+                _state.update { it.copy(latestInvite = inv, auditVerify = audit ?: it.auditVerify, notice = "Single-use $role invite token minted.") }
             } catch (e: Exception) {
                 _state.update { it.copy(error = humanError(e)) }
             }
         }
+    }
+
+    fun analyzeVision(flapB64: String, controlB64: String?) {
+        viewModelScope.launch {
+            _state.update { it.copy(visionBusy = true, visionError = null) }
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    app.currentApi().analyzeVision(
+                        VisionAnalyzeRequest(flapImageB64 = flapB64, controlImageB64 = controlB64)
+                    )
+                }
+                _state.update { it.copy(visionBusy = false, visionResult = res) }
+            } catch (e: Exception) {
+                _state.update { it.copy(visionBusy = false, visionResult = null, visionError = humanError(e)) }
+            }
+        }
+    }
+
+    fun clearVision() {
+        _state.update { it.copy(visionResult = null, visionError = null) }
     }
 
     private fun humanError(e: Exception): String {

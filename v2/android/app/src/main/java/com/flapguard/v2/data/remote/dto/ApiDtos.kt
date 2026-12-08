@@ -93,6 +93,8 @@ data class CreateAssessmentRequest(
     @SerializedName("flap_turgor") val flapTurgor: String? = null,
     @SerializedName("pinprick_bleeding") val pinprickBleeding: String? = null,
     @SerializedName("arterial_doppler") val arterialDoppler: String? = null,
+    @SerializedName("visual_delta_a") val visualDeltaA: Double? = null,
+    @SerializedName("visual_delta_l") val visualDeltaL: Double? = null,
 )
 
 data class AssessmentDto(
@@ -190,4 +192,36 @@ data class AuditVerifyDto(
 data class SandboxSeedDto(
     @SerializedName("seeded") val seeded: Int,
     @SerializedName("sandbox") val sandbox: Boolean,
+)
+
+data class VisionRoiDto(
+    @SerializedName("x") val x: Double = 0.325,
+    @SerializedName("y") val y: Double = 0.325,
+    @SerializedName("w") val w: Double = 0.35,
+    @SerializedName("h") val h: Double = 0.35,
+)
+
+data class VisionAnalyzeRequest(
+    @SerializedName("flap_image_b64") val flapImageB64: String,
+    @SerializedName("control_image_b64") val controlImageB64: String? = null,
+    @SerializedName("flap_roi") val flapRoi: VisionRoiDto = VisionRoiDto(),
+    @SerializedName("control_roi") val controlRoi: VisionRoiDto = VisionRoiDto(),
+)
+
+data class VisionAnalyzeResponseDto(
+    @SerializedName("quality_passed") val qualityPassed: Boolean,
+    @SerializedName("quality_issues") val qualityIssues: List<String> = emptyList(),
+    @SerializedName("width") val width: Int = 0,
+    @SerializedName("height") val height: Int = 0,
+    @SerializedName("blur_score") val blurScore: Double = 0.0,
+    @SerializedName("glare_pct") val glarePct: Double = 0.0,
+    @SerializedName("underexposed_pct") val underexposedPct: Double = 0.0,
+    @SerializedName("control_skin_used") val controlSkinUsed: Boolean = false,
+    @SerializedName("delta_l") val deltaL: Double? = null,
+    @SerializedName("delta_a") val deltaA: Double? = null,
+    @SerializedName("delta_b") val deltaB: Double? = null,
+    @SerializedName("delta_e_76") val deltaE76: Double? = null,
+    @SerializedName("congestion_index") val congestionIndex: Double? = null,
+    @SerializedName("pallor_index") val pallorIndex: Double? = null,
+    @SerializedName("advisory") val advisory: String = "",
 )

@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package com.flapguard.v2.ui
 
@@ -30,7 +30,12 @@ import com.flapguard.v2.R
 import com.flapguard.v2.data.remote.dto.*
 import com.flapguard.v2.domain.ClinicalMath
 import com.flapguard.v2.security.SessionVault
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import com.flapguard.v2.ui.components.TimeScaledTrendCanvas
+import com.flapguard.v2.ui.components.VisionReticleSection
 import com.flapguard.v2.ui.theme.*
 import kotlin.math.roundToInt
 
@@ -350,7 +355,15 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     colors = CardDefaults.cardColors(containerColor = ClinicalRed.copy(alpha = 0.12f)),
                 ) {
-                    Text(it, color = ClinicalRed, fontSize = 12.5.sp, modifier = Modifier.padding(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(it, color = ClinicalRed, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { vm.clearBanner() }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = ClinicalRed, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
             }
             state.notice?.let {
@@ -358,7 +371,15 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     colors = CardDefaults.cardColors(containerColor = ClinicalGreen.copy(alpha = 0.12f)),
                 ) {
-                    Text(it, color = ClinicalGreen, fontSize = 12.5.sp, modifier = Modifier.padding(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(it, color = ClinicalGreen, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { vm.clearBanner() }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = ClinicalGreen, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
             }
 
@@ -543,6 +564,9 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
     var spo2 by remember(patient.id) { mutableStateOf("") }
     var doppler by remember(patient.id) { mutableStateOf("") }
     var capRefill by remember(patient.id) { mutableStateOf<String?>(null) }
+    var flapTurgor by remember(patient.id) { mutableStateOf<String?>(null) }
+    var pinprick by remember(patient.id) { mutableStateOf<String?>(null) }
+    var artDoppler by remember(patient.id) { mutableStateOf<String?>(null) }
 
     val liveDeltaT = ClinicalMath.computeLiveDeltaT(flapTemp, controlTemp)
     val probeWarning = ClinicalMath.previewProbeArtifactWarning(
@@ -610,7 +634,7 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                 }
 
                 Text("Capillary Refill (Optional)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("1-3s", "<1s Brisk", ">3s Slow", "Absent").forEach { opt ->
                         FilterChip(
                             selected = capRefill == opt,
@@ -620,8 +644,51 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                     }
                 }
 
+                Text("Flap Turgor", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Soft", "Tense", "Flaccid").forEach { opt ->
+                        FilterChip(
+                            selected = flapTurgor == opt,
+                            onClick = { flapTurgor = if (flapTurgor == opt) null else opt },
+                            label = { Text(opt, fontSize = 11.sp) },
+                        )
+                    }
+                }
+
+                Text("Pinprick Bleeding", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Bright Red", "Dark Rapid", "Minimal").forEach { opt ->
+                        FilterChip(
+                            selected = pinprick == opt,
+                            onClick = { pinprick = if (pinprick == opt) null else opt },
+                            label = { Text(opt, fontSize = 11.sp) },
+                        )
+                    }
+                }
+
+                Text("Arterial Doppler Signal", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Tri", "Bi", "Weak", "Ven Only", "Absent").forEach { opt ->
+                        FilterChip(
+                            selected = artDoppler == opt,
+                            onClick = { artDoppler = if (artDoppler == opt) null else opt },
+                            label = { Text(opt, fontSize = 11.sp) },
+                        )
+                    }
+                }
+
+                VisionReticleSection(
+                    patientKey = patient.id,
+                    visionBusy = state.visionBusy,
+                    visionResult = state.visionResult,
+                    visionError = state.visionError,
+                    onAnalyze = { flapB64, controlB64 -> vm.analyzeVision(flapB64, controlB64) },
+                    onClearResult = { vm.clearVision() },
+                )
+
                 Button(
                     onClick = {
+                        val passedVision = state.visionResult?.takeIf { it.qualityPassed }
                         vm.submitAssessment(
                             patient.id,
                             CreateAssessmentRequest(
@@ -630,9 +697,16 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                                 tissueSpo2Pct = spo2.toDoubleOrNull(),
                                 dopplerFlowCms = doppler.toDoubleOrNull(),
                                 capillaryRefill = capRefill,
+                                flapTurgor = flapTurgor,
+                                pinprickBleeding = pinprick,
+                                arterialDoppler = artDoppler,
+                                visualDeltaA = passedVision?.deltaA,
+                                visualDeltaL = passedVision?.deltaL,
                             ),
                         ) {
-                            flapTemp = ""; controlTemp = ""; spo2 = ""; doppler = ""; capRefill = null
+                            flapTemp = ""; controlTemp = ""; spo2 = ""; doppler = ""
+                            capRefill = null; flapTurgor = null; pinprick = null; artDoppler = null
+                            vm.clearVision()
                         }
                     },
                     enabled = !state.busy,
@@ -797,8 +871,24 @@ private fun GovernanceTab(state: UiState, vm: MainViewModel) {
                                 OutlinedButton(onClick = { vm.createInvite(r) }) { Text(r, fontSize = 12.sp) }
                             }
                         }
+                        val ctx = LocalContext.current
+                        var copied by remember(state.latestInvite?.inviteId) { mutableStateOf(false) }
                         state.latestInvite?.let { inv ->
-                            Text("Token (${inv.role}): ${inv.inviteToken}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
+                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Single-Use ${inv.role} Token", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text(inv.inviteToken, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
+                                    OutlinedButton(onClick = {
+                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("FlapGuard Invite", inv.inviteToken))
+                                        copied = true
+                                    }) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (copied) "Copied to Clipboard" else "Copy Invite Token", fontSize = 12.sp)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

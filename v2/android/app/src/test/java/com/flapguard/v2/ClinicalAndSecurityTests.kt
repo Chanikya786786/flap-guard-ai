@@ -3,6 +3,9 @@ package com.flapguard.v2
 import com.flapguard.v2.data.remote.TokenRefreshAuthenticator
 import com.flapguard.v2.data.remote.TokenStore
 import com.flapguard.v2.data.remote.dto.AssessmentDto
+import com.flapguard.v2.data.remote.dto.CreateAssessmentRequest
+import com.flapguard.v2.data.remote.dto.VisionAnalyzeRequest
+import com.google.gson.Gson
 import com.flapguard.v2.domain.ChartMetric
 import com.flapguard.v2.domain.ClinicalMath
 import com.flapguard.v2.security.AppLockStateMachine
@@ -155,5 +158,17 @@ class ClinicalAndSecurityTests {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test
+    fun visionDtoContract_preservesDefaultRoiAndVisualDeltaKeys() {
+        val gson = Gson()
+        val vJson = gson.toJson(VisionAnalyzeRequest(flapImageB64 = "data:image/jpeg;base64,abc"))
+        assertTrue(vJson.contains("\"flap_image_b64\""))
+        assertTrue(vJson.contains("\"w\":0.35"))
+
+        val aJson = gson.toJson(CreateAssessmentRequest(tissueSpo2Pct = 82.0, dopplerFlowCms = 10.0, visualDeltaA = 6.2, visualDeltaL = -4.1))
+        assertTrue(aJson.contains("\"visual_delta_a\":6.2"))
+        assertTrue(aJson.contains("\"visual_delta_l\":-4.1"))
     }
 }

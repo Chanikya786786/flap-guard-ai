@@ -80,6 +80,9 @@ interface FlapGuardApiService {
     @GET("/api/v2/audit/verify")
     suspend fun verifyAudit(): AuditVerifyDto
 
+    @POST("/api/v2/vision/analyze")
+    suspend fun analyzeVision(@Body body: VisionAnalyzeRequest): VisionAnalyzeResponseDto
+
     @GET("/api/v2/model/status")
     suspend fun getModelStatus(): ModelStatusDto
 }

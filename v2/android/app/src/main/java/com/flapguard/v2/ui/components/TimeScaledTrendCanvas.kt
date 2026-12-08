@@ -77,7 +77,7 @@ fun TimeScaledTrendCanvas(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Perfusion Trajectory", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
                         "True elapsed-time X-axis \u00b7 Drag to inspect",

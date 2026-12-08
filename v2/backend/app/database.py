@@ -1,3 +1,4 @@
+from app.db_url import normalize_async_database_url
 from collections.abc import AsyncGenerator
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
@@ -9,7 +10,7 @@ class Base(DeclarativeBase):
 
 
 def build_engine(database_url: str) -> AsyncEngine:
-    engine = create_async_engine(database_url, echo=False, future=True)
+    engine = create_async_engine(*(_eng_args := normalize_async_database_url(database_url))[:1], connect_args=_eng_args[1], echo=False, future=True)
     if database_url.startswith("sqlite"):
         @event.listens_for(engine.sync_engine, "connect")
         def _enable_sqlite_fk(dbapi_conn, _conn_record):

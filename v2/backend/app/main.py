@@ -1,6 +1,8 @@
+from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.clinical import CALIBRATION_BASIS
@@ -68,6 +70,20 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.include_router(outcomes.router)
     app.include_router(vision.router)
     app.include_router(audit.router)
+    # Optional single-origin SPA hosting (activated when v2/Dockerfile copies v2/web/dist -> static_web)
+    static_dir = (Path(__file__).resolve().parent.parent / "static_web").resolve()
+    if (static_dir / "index.html").is_file():
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def serve_spa(full_path: str):
+            if full_path.startswith("api/") or full_path == "api":
+                raise HTTPException(status_code=404, detail="Not Found")
+            if full_path:
+                candidate = (static_dir / full_path).resolve()
+                if static_dir in candidate.parents and candidate.is_file():
+                    return FileResponse(candidate)
+            return FileResponse(static_dir / "index.html")
+
     return app
 
 
