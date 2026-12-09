@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -10,6 +10,7 @@ import {
   LogOut,
   Moon,
   Plus,
+  Search,
   ShieldCheck,
   Sun,
   UserCog,
@@ -25,13 +26,14 @@ import {
 import type { Patient, UserProfile } from "./api/types";
 import { AlertsPanel } from "./components/AlertsPanel";
 import { AuthGate } from "./components/AuthGate";
+import { AvatarBadge } from "./components/AvatarBadge";
 import { GovernancePanel } from "./components/GovernancePanel";
 import { HandoffPanel } from "./components/HandoffPanel";
 import { OverviewPanel } from "./components/OverviewPanel";
 import { PatientWorkspace } from "./components/PatientWorkspace";
 import { ProfilePanel } from "./components/ProfilePanel";
 import { TeamPanel } from "./components/TeamPanel";
-import { formatClinicianName, formatHoursPostOp } from "./utils/clinical";
+import { derivePatientStatus, formatClinicianName, formatHoursPostOp } from "./utils/clinical";
 
 type NavSection =
   | "overview"
@@ -56,6 +58,8 @@ export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [section, setSection] = useState<NavSection>("overview");
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
+  const [patientFilter, setPatientFilter] = useState<"active" | "discharged">("active");
+  const [patientSearch, setPatientSearch] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     window.localStorage.getItem("fg_v2_theme") === "dark" ? "dark" : "light"
   );
@@ -94,14 +98,14 @@ export const App: React.FC = () => {
 
   const patientsQuery = useQuery({
     queryKey: ["patients"],
-    queryFn: () => api.listPatients(),
-    enabled: Boolean(user),
+    queryFn: () => api.listPatients(true),
+    enabled: Boolean(user) && !bootstrapping,
   });
 
   const openAlertsQuery = useQuery({
     queryKey: ["alerts", "open"],
     queryFn: () => api.listAlerts("open"),
-    enabled: Boolean(user),
+    enabled: Boolean(user) && !bootstrapping,
   });
 
   const enrollMut = useMutation({
@@ -136,6 +140,7 @@ export const App: React.FC = () => {
       setSite("");
       setCustomFlap("");
       setEnrollErr(null);
+      setPatientFilter("active");
       setSelectedPatientId(created.id);
       setSection("patients");
       void qc.invalidateQueries({ queryKey: ["patients"] });
@@ -153,6 +158,22 @@ export const App: React.FC = () => {
     setUser(null);
     qc.clear();
   };
+
+  const allPatients: Patient[] = patientsQuery.data ?? [];
+  const activePatients = useMemo(() => allPatients.filter((p) => !p.is_discharged), [allPatients]);
+  const dischargedPatients = useMemo(() => allPatients.filter((p) => p.is_discharged), [allPatients]);
+
+  const railPatients = useMemo(() => {
+    const base = patientFilter === "active" ? activePatients : dischargedPatients;
+    const q = patientSearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (p) =>
+        p.full_name.toLowerCase().includes(q) ||
+        p.mrn.toLowerCase().includes(q) ||
+        p.flap_type.toLowerCase().includes(q)
+    );
+  }, [activePatients, dischargedPatients, patientFilter, patientSearch]);
 
   if (bootstrapping) {
     return (
@@ -173,15 +194,17 @@ export const App: React.FC = () => {
     );
   }
 
-  const patients: Patient[] = patientsQuery.data ?? [];
   const activePatient =
-    patients.find((p) => p.id === selectedPatientId) ?? patients[0] ?? null;
+    railPatients.find((p) => p.id === selectedPatientId) ??
+    allPatients.find((p) => p.id === selectedPatientId) ??
+    railPatients[0] ??
+    null;
   const openAlerts = openAlertsQuery.data ?? [];
 
   return (
     <div className="workspace-layout">
       {/* Clean Left Clinical Sidebar */}
-      <aside className="sidebar" aria-label="Ward Navigation">
+      <aside className="sidebar no-print" aria-label="Ward Navigation">
         <div className="sidebar-brand">
           <img src="/logo.svg" alt="FlapGuard" className="brand-mark-sm" />
           <div className="sidebar-brand-text">
@@ -212,7 +235,7 @@ export const App: React.FC = () => {
           >
             <Users size={16} />
             <span>Patients</span>
-            <span className="side-count tabular">{patients.length}</span>
+            <span className="side-count tabular">{activePatients.length}</span>
           </button>
           <button
             type="button"
@@ -260,9 +283,7 @@ export const App: React.FC = () => {
             className={`profile-chip-btn ${section === "profile" ? "active" : ""}`}
             onClick={() => setSection("profile")}
           >
-            <span className="avatar-circle sm">
-              {formatClinicianName(user.full_name).slice(0, 2).toUpperCase()}
-            </span>
+            <AvatarBadge name={user.full_name} avatarUrl={user.avatar_data_url} size="sm" />
             <span className="profile-chip-meta">
               <strong className="truncate">{formatClinicianName(user.full_name)}</strong>
               <span className="muted-xs">{user.role} &middot; Profile</span>
@@ -299,9 +320,10 @@ export const App: React.FC = () => {
           {section === "overview" && (
             <OverviewPanel
               user={user}
-              patients={patients}
+              patients={allPatients}
               openAlerts={openAlerts}
               onOpenPatient={(id) => {
+                setPatientFilter("active");
                 setSelectedPatientId(id);
                 setSection("patients");
               }}
@@ -317,9 +339,9 @@ export const App: React.FC = () => {
 
           {section === "patients" && (
             <div className="patients-split">
-              <aside className="patients-rail panel">
+              <aside className="patients-rail panel no-print">
                 <div className="panel-head-row">
-                  <h2 className="panel-title">Patients ({patients.length})</h2>
+                  <h2 className="panel-title">Patients</h2>
                   <button
                     type="button"
                     className="btn-primary-sm"
@@ -332,43 +354,77 @@ export const App: React.FC = () => {
                   </button>
                 </div>
 
-                {user.is_sandbox && (user.role === "Admin" || user.role === "Surgeon") && (
+                <div className="segmented-track compact">
                   <button
                     type="button"
-                    className="btn-secondary full-width"
-                    disabled={seedMut.isPending}
-                    onClick={() => seedMut.mutate()}
+                    className={`seg-btn ${patientFilter === "active" ? "active" : ""}`}
+                    onClick={() => setPatientFilter("active")}
                   >
-                    <FlaskConical size={14} /> Seed Sandbox Cases
+                    Active ({activePatients.length})
                   </button>
-                )}
+                  <button
+                    type="button"
+                    className={`seg-btn ${patientFilter === "discharged" ? "active" : ""}`}
+                    onClick={() => setPatientFilter("discharged")}
+                  >
+                    Archived ({dischargedPatients.length})
+                  </button>
+                </div>
 
-                {patients.length === 0 ? (
+                <div className="search-box full-width">
+                  <Search size={14} />
+                  <input
+                    value={patientSearch}
+                    onChange={(e) => setPatientSearch(e.target.value)}
+                    placeholder="Filter by name or MRN..."
+                  />
+                </div>
+
+                {user.is_sandbox &&
+                  (user.role === "Admin" || user.role === "Surgeon") &&
+                  allPatients.length === 0 && (
+                    <button
+                      type="button"
+                      className="btn-secondary full-width"
+                      disabled={seedMut.isPending}
+                      onClick={() => seedMut.mutate()}
+                    >
+                      <FlaskConical size={14} /> Seed Sandbox Cases
+                    </button>
+                  )}
+
+                {railPatients.length === 0 ? (
                   <div className="empty-state">
                     <Activity size={22} />
-                    <p>No active patients.</p>
+                    <p>No {patientFilter} patients found.</p>
                   </div>
                 ) : (
                   <div className="patient-list">
-                    {patients.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={`patient-row ${activePatient?.id === p.id ? "active" : ""}`}
-                        onClick={() => setSelectedPatientId(p.id)}
-                      >
-                        <div className="patient-row-top">
-                          <strong>{p.full_name}</strong>
-                          <span className="muted-xs tabular">{p.mrn}</span>
-                        </div>
-                        <span className="muted-xs">
-                          {p.flap_type} &mdash; {p.reconstruction_site}
-                        </span>
-                        <span className="muted-xs tabular">
-                          {formatHoursPostOp(p.surgery_completed_at)} &middot; Q{p.check_interval_hours}h
-                        </span>
-                      </button>
-                    ))}
+                    {railPatients.map((p) => {
+                      const st = derivePatientStatus(p);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`patient-row ${activePatient?.id === p.id ? "active" : ""}`}
+                          onClick={() => setSelectedPatientId(p.id)}
+                        >
+                          <div className="patient-row-top">
+                            <strong>{p.full_name}</strong>
+                            <span className="muted-xs tabular">{p.mrn}</span>
+                          </div>
+                          <span className="muted-xs">
+                            {p.flap_type} &mdash; {p.reconstruction_site}
+                          </span>
+                          <div className="patient-row-top" style={{ marginTop: 4 }}>
+                            <span className="muted-xs tabular">
+                              {formatHoursPostOp(p.surgery_completed_at)} &middot; Q{p.check_interval_hours}h
+                            </span>
+                            <span className={`pill pill-${st.tone} tiny-pill`}>{st.label}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </aside>
@@ -385,9 +441,16 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {section === "alerts" && <AlertsPanel patients={patients} />}
+          {section === "alerts" && <AlertsPanel patients={allPatients} />}
           {section === "handoffs" && <HandoffPanel user={user} />}
-          {section === "team" && <TeamPanel user={user} />}
+          {section === "team" && (
+            <TeamPanel
+              user={user}
+              onWardUpdated={(name, specialty) =>
+                setUser((prev) => (prev ? { ...prev, ward_name: name, ward_specialty: specialty } : prev))
+              }
+            />
+          )}
           {section === "audit" && <GovernancePanel user={user} />}
           {section === "profile" && (
             <ProfilePanel
@@ -400,12 +463,12 @@ export const App: React.FC = () => {
           )}
         </main>
 
-        <footer className="app-footer">
+        <footer className="app-footer no-print">
           FlapGuard v2.0 &middot; Research Prototype (Not CDSCO/FDA/CE Cleared) &middot; MIT License &middot; Confirm all findings clinically at bedside.
         </footer>
       </div>
 
-      {/* Clean Enroll Patient Modal with Close Button & Inline Validation */}
+      {/* Clean Enroll Patient Modal */}
       {showEnroll && (
         <div
           className="modal-backdrop"

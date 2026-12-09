@@ -23,7 +23,10 @@ from app.schemas import (
     UpdateMemberRequest,
     UpdateProfileRequest,
     UserProfileResponse,
+    RevokeOtherSessionsRequest,
+    UpdateWardRequest,
     WardMemberResponse,
+    WardSettingsResponse,
 )
 from app.security import (
     create_access_jwt,
@@ -42,11 +45,13 @@ def _profile_payload(user: User, ward: HospitalWard) -> UserProfileResponse:
         id=user.id,
         ward_id=ward.id,
         ward_name=ward.name,
+        ward_specialty=ward.specialty,
         is_sandbox=ward.is_sandbox,
         full_name=user.full_name,
         email=user.email,
         role=user.role,
         phone_number=user.phone_number,
+        avatar_data_url=user.avatar_data_url,
     )
 
 
@@ -83,6 +88,7 @@ async def _issue_token_pair(
             access_token=access_token,
             refresh_token=raw_refresh,
             expires_in=exp_sec,
+            session_family_id=rt.family_id,
             user=_profile_payload(user, ward),
         ),
         rt,
@@ -382,6 +388,10 @@ async def update_me(
 
     ctx.user.full_name = body.full_name.strip()
     ctx.user.phone_number = phone
+    if body.clear_avatar:
+        ctx.user.avatar_data_url = None
+    elif body.avatar_data_url is not None:
+        ctx.user.avatar_data_url = body.avatar_data_url
     await append_audit_event(
         session,
         ward_id=ctx.ward.id,
@@ -518,6 +528,7 @@ async def list_ward_members(
             email=u.email,
             role=u.role,
             phone_number=u.phone_number,
+            avatar_data_url=u.avatar_data_url,
             is_active=u.is_active,
             created_at=u.created_at,
         )
@@ -594,6 +605,7 @@ async def update_ward_member(
         email=target.email,
         role=target.role,
         phone_number=target.phone_number,
+        avatar_data_url=target.avatar_data_url,
         is_active=target.is_active,
         created_at=target.created_at,
     )
@@ -630,3 +642,88 @@ async def list_ward_invites(
             )
         )
     return rows
+
+
+@router.post("/sessions/revoke-others")
+async def revoke_other_sessions(
+    body: RevokeOtherSessionsRequest,
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    now = utcnow()
+    res = await session.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == ctx.user.id,
+            RefreshToken.family_id != body.keep_family_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    revoked_count = res.rowcount or 0
+    if revoked_count > 0:
+        await append_audit_event(
+            session,
+            ward_id=ctx.ward.id,
+            actor_user_id=ctx.user.id,
+            action="OTHER_SESSIONS_REVOKED",
+            resource_type="user",
+            resource_id=ctx.user.id,
+            detail=f"Revoked {revoked_count} refresh token(s) on other devices",
+        )
+        await session.commit()
+    return {"revoked_count": revoked_count}
+
+
+@router.delete("/invites/{invite_id}")
+async def revoke_ward_invite(
+    invite_id: str,
+    ctx: AuthContext = Depends(require_roles("Admin")),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    res = await session.execute(
+        select(WardInvite).where(WardInvite.id == invite_id, WardInvite.ward_id == ctx.ward.id)
+    )
+    inv = res.scalar_one_or_none()
+    if inv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found in your ward.")
+    if inv.consumed_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invite has already been used.")
+    inv.expires_at = utcnow() - timedelta(seconds=1)
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="WARD_INVITE_REVOKED",
+        resource_type="ward_invite",
+        resource_id=inv.id,
+        detail=f"Revoked unused {inv.role} invite",
+    )
+    await session.commit()
+    return {"revoked": True}
+
+
+@router.patch("/ward", response_model=WardSettingsResponse)
+async def update_ward_settings(
+    body: UpdateWardRequest,
+    ctx: AuthContext = Depends(require_roles("Admin")),
+    session: AsyncSession = Depends(get_session),
+) -> WardSettingsResponse:
+    ctx.ward.name = body.name.strip()
+    ctx.ward.specialty = body.specialty.strip()
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="WARD_SETTINGS_UPDATED",
+        resource_type="hospital_ward",
+        resource_id=ctx.ward.id,
+        detail=f"Updated ward to '{ctx.ward.name}' ({ctx.ward.specialty})",
+    )
+    await session.commit()
+    return WardSettingsResponse(
+        id=ctx.ward.id,
+        name=ctx.ward.name,
+        specialty=ctx.ward.specialty,
+        is_sandbox=ctx.ward.is_sandbox,
+    )

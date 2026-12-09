@@ -2,16 +2,88 @@ import json
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import append_audit_event
 from app.clinical import CALIBRATION_BASIS
 from app.deps import AuthContext, get_current_context, get_session, require_roles
-from app.models import FlapAssessment, Patient, utcnow
-from app.schemas import AssessmentResponse, CreatePatientRequest, PatientResponse
+from app.models import ClinicalAlert, FlapAssessment, Patient, ensure_utc, utcnow
+from app.schemas import (
+    AssessmentResponse,
+    CreatePatientRequest,
+    PatientResponse,
+    UpdatePatientRequest,
+)
 
 router = APIRouter(prefix="/api/v2/patients", tags=["Patients & Time-Scaled Trends"])
+
+
+async def _enrich_patients(
+    session: AsyncSession,
+    ward_id: str,
+    patients: list[Patient],
+) -> list[PatientResponse]:
+    if not patients:
+        return []
+    pids = [p.id for p in patients]
+    now = utcnow()
+
+    # Batch fetch valid assessments (newest first) to pick latest per patient without N+1 queries
+    a_res = await session.execute(
+        select(FlapAssessment)
+        .where(
+            FlapAssessment.ward_id == ward_id,
+            FlapAssessment.patient_id.in_(pids),
+            FlapAssessment.is_artifact.is_(False),
+            FlapAssessment.entered_in_error.is_(False),
+        )
+        .order_by(FlapAssessment.recorded_at.desc())
+    )
+    latest_by_pid: dict[str, FlapAssessment] = {}
+    for row in a_res.scalars().all():
+        if row.patient_id not in latest_by_pid:
+            latest_by_pid[row.patient_id] = row
+
+    # Batch count open alerts per patient
+    al_res = await session.execute(
+        select(ClinicalAlert.patient_id, func.count(ClinicalAlert.id))
+        .where(
+            ClinicalAlert.ward_id == ward_id,
+            ClinicalAlert.patient_id.in_(pids),
+            ClinicalAlert.status == "open",
+        )
+        .group_by(ClinicalAlert.patient_id)
+    )
+    alert_counts: dict[str, int] = {pid: int(cnt) for pid, cnt in al_res.all()}
+
+    out: list[PatientResponse] = []
+    for p in patients:
+        last = latest_by_pid.get(p.id)
+        is_overdue = False
+        if not p.is_discharged and last is not None:
+            is_overdue = (now - ensure_utc(last.recorded_at)) > timedelta(hours=p.check_interval_hours)
+        out.append(
+            PatientResponse(
+                id=p.id,
+                ward_id=p.ward_id,
+                mrn=p.mrn,
+                full_name=p.full_name,
+                age=p.age,
+                flap_type=p.flap_type,
+                reconstruction_site=p.reconstruction_site,
+                surgery_completed_at=p.surgery_completed_at,
+                check_interval_hours=p.check_interval_hours,
+                is_discharged=p.is_discharged,
+                latest_assessment_at=last.recorded_at if last else None,
+                latest_classification=last.classification if last else None,
+                latest_risk_band=last.risk_band if last else None,
+                latest_risk_score=last.risk_score if last else None,
+                is_overdue=is_overdue,
+                open_alert_count=alert_counts.get(p.id, 0),
+            )
+        )
+    return out
 
 
 @router.post("", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)
@@ -50,20 +122,20 @@ async def enroll_patient(
         detail=f"Enrolled {patient.mrn} ({patient.flap_type})",
     )
     await session.commit()
-    return PatientResponse.model_validate(patient)
+    return (await _enrich_patients(session, ctx.ward.id, [patient]))[0]
 
 
 @router.get("", response_model=list[PatientResponse])
 async def list_ward_patients(
+    include_discharged: bool = Query(default=False),
     ctx: AuthContext = Depends(get_current_context),
     session: AsyncSession = Depends(get_session),
 ) -> list[PatientResponse]:
-    res = await session.execute(
-        select(Patient)
-        .where(Patient.ward_id == ctx.ward.id, Patient.is_discharged.is_(False))
-        .order_by(Patient.created_at.desc())
-    )
-    return [PatientResponse.model_validate(p) for p in res.scalars().all()]
+    stmt = select(Patient).where(Patient.ward_id == ctx.ward.id)
+    if not include_discharged:
+        stmt = stmt.where(Patient.is_discharged.is_(False))
+    res = await session.execute(stmt.order_by(Patient.created_at.desc()))
+    return await _enrich_patients(session, ctx.ward.id, list(res.scalars().all()))
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)
@@ -78,7 +150,59 @@ async def get_patient(
     patient = res.scalar_one_or_none()
     if patient is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found in your ward.")
-    return PatientResponse.model_validate(patient)
+    return (await _enrich_patients(session, ctx.ward.id, [patient]))[0]
+
+
+@router.patch("/{patient_id}", response_model=PatientResponse)
+async def update_patient(
+    patient_id: str,
+    body: UpdatePatientRequest,
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> PatientResponse:
+    res = await session.execute(
+        select(Patient).where(Patient.id == patient_id, Patient.ward_id == ctx.ward.id)
+    )
+    patient = res.scalar_one_or_none()
+    if patient is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found in your ward.")
+
+    changes: list[str] = []
+    if body.full_name is not None and body.full_name.strip() != patient.full_name:
+        patient.full_name = body.full_name.strip()
+        changes.append("name")
+    if body.age is not None and body.age != patient.age:
+        patient.age = body.age
+        changes.append(f"age={body.age}")
+    if body.flap_type is not None and body.flap_type.strip() != patient.flap_type:
+        patient.flap_type = body.flap_type.strip()
+        changes.append("flap_type")
+    if body.reconstruction_site is not None and body.reconstruction_site.strip() != patient.reconstruction_site:
+        patient.reconstruction_site = body.reconstruction_site.strip()
+        changes.append("site")
+    if body.check_interval_hours is not None and body.check_interval_hours != patient.check_interval_hours:
+        patient.check_interval_hours = body.check_interval_hours
+        changes.append(f"interval=Q{body.check_interval_hours}h")
+
+    action = "PATIENT_UPDATED"
+    if body.is_discharged is not None and body.is_discharged != patient.is_discharged:
+        patient.is_discharged = body.is_discharged
+        action = "PATIENT_DISCHARGED" if body.is_discharged else "PATIENT_READMITTED"
+        changes.append("discharged" if body.is_discharged else "readmitted")
+
+    if changes:
+        await append_audit_event(
+            session,
+            ward_id=ctx.ward.id,
+            actor_user_id=ctx.user.id,
+            action=action,
+            resource_type="patient",
+            resource_id=patient.id,
+            detail=f"{patient.mrn}: {', '.join(changes)}",
+        )
+        await session.commit()
+
+    return (await _enrich_patients(session, ctx.ward.id, [patient]))[0]
 
 
 @router.get("/{patient_id}/series", response_model=list[AssessmentResponse])
@@ -167,14 +291,17 @@ async def seed_sandbox_patients(
                 )
             )
             created += 1
-    await append_audit_event(
-        session,
-        ward_id=ctx.ward.id,
-        actor_user_id=ctx.user.id,
-        action="SANDBOX_SEEDED",
-        resource_type="hospital_ward",
-        resource_id=ctx.ward.id,
-        detail=f"Seeded {created} synthetic sandbox patients",
-    )
-    await session.commit()
+
+    # Only append to the immutable SHA-256 audit chain when new patients were actually inserted
+    if created > 0:
+        await append_audit_event(
+            session,
+            ward_id=ctx.ward.id,
+            actor_user_id=ctx.user.id,
+            action="SANDBOX_SEEDED",
+            resource_type="hospital_ward",
+            resource_id=ctx.ward.id,
+            detail=f"Seeded {created} synthetic sandbox patients",
+        )
+        await session.commit()
     return {"seeded": created, "sandbox": True}

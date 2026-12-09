@@ -17,9 +17,11 @@ import type {
   UserProfile,
   VisionAnalyzeResponse,
   WardMember,
+  WardSettings,
 } from "./types";
 
 const REFRESH_STORAGE_KEY = "fg_v2_refresh_token";
+const SESSION_FAMILY_KEY = "fg_v2_session_family";
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 export class ApiError extends Error {
@@ -47,10 +49,21 @@ export function getStoredRefreshToken(): string | null {
   }
 }
 
+export function getStoredSessionFamilyId(): string | null {
+  try {
+    return window.sessionStorage.getItem(SESSION_FAMILY_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export function setSessionTokens(pair: TokenPairResponse): void {
   memoryAccessToken = pair.access_token;
   try {
     window.sessionStorage.setItem(REFRESH_STORAGE_KEY, pair.refresh_token);
+    if (pair.session_family_id) {
+      window.sessionStorage.setItem(SESSION_FAMILY_KEY, pair.session_family_id);
+    }
   } catch {
     // Fallback to memory-only if sessionStorage is restricted
   }
@@ -60,6 +73,7 @@ export function clearSessionTokens(): void {
   memoryAccessToken = null;
   try {
     window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+    window.sessionStorage.removeItem(SESSION_FAMILY_KEY);
   } catch {
     // ignore
   }
@@ -201,7 +215,7 @@ export const api = {
     return apiFetch<UserProfile>("/api/v2/auth/me");
   },
 
-  updateMe(payload: { full_name: string; phone_number?: string | null }) {
+  updateMe(payload: { full_name: string; phone_number?: string | null; avatar_data_url?: string | null; clear_avatar?: boolean }) {
     return apiFetch<UserProfile>("/api/v2/auth/me", {
       method: "PATCH",
       body: JSON.stringify(payload),
@@ -240,8 +254,28 @@ export const api = {
     });
   },
 
+  revokeOtherSessions(keep_family_id: string) {
+    return apiFetch<{ revoked_count: number }>("/api/v2/auth/sessions/revoke-others", {
+      method: "POST",
+      body: JSON.stringify({ keep_family_id }),
+    });
+  },
+
+  updateWard(payload: { name: string; specialty: string }) {
+    return apiFetch<WardSettings>("/api/v2/auth/ward", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
   listInvites() {
     return apiFetch<InviteSummary[]>("/api/v2/auth/invites");
+  },
+
+  revokeInvite(inviteId: string) {
+    return apiFetch<{ revoked: boolean }>(`/api/v2/auth/invites/${inviteId}`, {
+      method: "DELETE",
+    });
   },
 
   createInvite(role: Role, expires_in_hours = 24) {
@@ -251,8 +285,26 @@ export const api = {
     });
   },
 
-  listPatients() {
-    return apiFetch<Patient[]>("/api/v2/patients");
+  listPatients(includeDischarged = false) {
+    const q = includeDischarged ? "?include_discharged=true" : "";
+    return apiFetch<Patient[]>(`/api/v2/patients${q}`);
+  },
+
+  updatePatient(
+    patientId: string,
+    payload: {
+      full_name?: string;
+      age?: number;
+      flap_type?: string;
+      reconstruction_site?: string;
+      check_interval_hours?: number;
+      is_discharged?: boolean;
+    }
+  ) {
+    return apiFetch<Patient>(`/api/v2/patients/${patientId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
   },
 
   enrollPatient(payload: {

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, ClipboardList, Clock, Copy } from "lucide-react";
+import { Check, CheckCircle2, ClipboardList, Clock, Copy, Printer } from "lucide-react";
 import { api } from "../api/client";
 import type { ShiftHandoff, UserProfile } from "../api/types";
 import { formatClinicianName, formatShortTimestamp } from "../utils/clinical";
@@ -89,14 +89,19 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
             Locked shift transfer snapshots requiring dual-clinician sign-off (self-sign-off blocked).
           </p>
         </div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={createMut.isPending}
+        <div className="row-actions no-print">
+          <button type="button" className="btn-secondary" onClick={() => window.print()}>
+            <Printer size={15} /> Print
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={createMut.isPending}
           onClick={() => createMut.mutate()}
         >
-          <ClipboardList size={15} /> {createMut.isPending ? "Locking..." : "Create Shift Snapshot"}
-        </button>
+            <ClipboardList size={15} /> {createMut.isPending ? "Locking..." : "Create Shift Snapshot"}
+          </button>
+        </div>
       </div>
 
       {notice && <div className="banner banner-success">{notice}</div>}
@@ -137,7 +142,7 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
                     {!signed && (
                       <button
                         type="button"
-                        className="btn-primary-sm"
+                        className={isOwn ? "btn-muted-disabled" : "btn-primary-sm"}
                         disabled={isOwn || signMut.isPending}
                         title={isOwn ? "An incoming clinician other than the author must sign off." : "Accept shift handoff"}
                         onClick={() => signMut.mutate(h.id)}

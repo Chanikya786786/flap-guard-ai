@@ -17,11 +17,13 @@ export interface UserProfile {
   id: string;
   ward_id: string;
   ward_name: string;
+  ward_specialty?: string;
   is_sandbox: boolean;
   full_name: string;
   email: string;
   role: Role;
   phone_number: string | null;
+  avatar_data_url?: string | null;
 }
 
 export interface TokenPairResponse {
@@ -29,6 +31,7 @@ export interface TokenPairResponse {
   refresh_token: string;
   token_type: "bearer";
   expires_in: number;
+  session_family_id?: string | null;
   user: UserProfile;
 }
 
@@ -50,6 +53,12 @@ export interface Patient {
   surgery_completed_at: string;
   check_interval_hours: number;
   is_discharged: boolean;
+  latest_assessment_at?: string | null;
+  latest_classification?: string | null;
+  latest_risk_band?: string | null;
+  latest_risk_score?: number | null;
+  is_overdue?: boolean;
+  open_alert_count?: number;
 }
 
 export interface Assessment {
@@ -193,6 +202,7 @@ export interface WardMember {
   email: string;
   role: Role;
   phone_number: string | null;
+  avatar_data_url?: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -204,4 +214,11 @@ export interface InviteSummary {
   expires_at: string;
   consumed_at: string | null;
   status: "active" | "used" | "expired";
+}
+
+export interface WardSettings {
+  id: string;
+  name: string;
+  specialty: string;
+  is_sandbox: boolean;
 }

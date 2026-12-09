@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
 import type { UserProfile } from "../api/types";
+import { downloadCsv, formatShortTimestamp } from "../utils/clinical";
 
 interface Props {
   user: UserProfile;
@@ -10,6 +11,7 @@ interface Props {
 
 export const GovernancePanel: React.FC<Props> = ({ user }) => {
   const [tab, setTab] = useState<"model" | "audit">("model");
+  const [actionFilter, setActionFilter] = useState<string>("ALL");
   const canAudit = user.role === "Admin" || user.role === "Surgeon";
 
   const modelQuery = useQuery({
@@ -31,7 +33,34 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
 
   const m = modelQuery.data;
   const v = verifyQuery.data;
+  // Backend returns AuditEvent.seq.desc() (newest first) — preserve newest-first ordering
   const events = eventsQuery.data ?? [];
+
+  const actionTypes = useMemo(() => {
+    const s = new Set(events.map((e) => e.action));
+    return ["ALL", ...Array.from(s).sort()];
+  }, [events]);
+
+  const filteredEvents = useMemo(
+    () => (actionFilter === "ALL" ? events : events.filter((e) => e.action === actionFilter)),
+    [events, actionFilter]
+  );
+
+  const exportAuditCsv = () => {
+    downloadCsv(
+      "flapguard_ward_audit_log.csv",
+      ["Seq", "Timestamp (UTC)", "Action", "Resource Type", "Resource ID", "Detail", "SHA-256 Hash"],
+      filteredEvents.map((ev) => [
+        ev.seq,
+        ev.occurred_at_iso,
+        ev.action,
+        ev.resource_type,
+        ev.resource_id,
+        ev.detail,
+        ev.event_hash,
+      ])
+    );
+  };
 
   return (
     <div className="page-stack">
@@ -109,19 +138,36 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
           <div className="panel-head-row">
             <div>
               <h2 className="panel-title">Tamper-Evident Audit Chain</h2>
-              <p className="muted-sm">Sequential SHA-256 hash chain covering authentication, clinical, and governance actions.</p>
+              <p className="muted-sm">Newest events first. Sequential SHA-256 hash chain over every security and clinical event.</p>
             </div>
             {canAudit && (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  void verifyQuery.refetch();
-                  void eventsQuery.refetch();
-                }}
-              >
-                <RefreshCw size={14} /> Verify Hash Chain
-              </button>
+              <div className="row-actions">
+                <select
+                  className="inline-select"
+                  aria-label="Filter Audit Actions"
+                  value={actionFilter}
+                  onChange={(e) => setActionFilter(e.target.value)}
+                >
+                  {actionTypes.map((act) => (
+                    <option key={act} value={act}>
+                      {act === "ALL" ? "All Actions" : act}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn-secondary-sm" onClick={exportAuditCsv}>
+                  <Download size={13} /> Export CSV
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary-sm"
+                  onClick={() => {
+                    void verifyQuery.refetch();
+                    void eventsQuery.refetch();
+                  }}
+                >
+                  <RefreshCw size={13} /> Verify Chain
+                </button>
+              </div>
             )}
           </div>
 
@@ -138,7 +184,7 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
                     {v.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
                     <strong>
                       {v.valid
-                        ? `Integrity Verified \u2014 ${v.checked_events} sequential hash-chained events intact.`
+                        ? `Integrity Verified — ${v.checked_events} sequential hash-chained events intact.`
                         : `Tamper Detected at sequence #${v.broken_seq}!`}
                     </strong>
                   </div>
@@ -150,18 +196,18 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
                   <thead>
                     <tr>
                       <th>#</th>
+                      <th>Time</th>
                       <th>Action</th>
-                      <th>Resource</th>
                       <th>Detail</th>
-                      <th>SHA-256 Prefix</th>
+                      <th>SHA-256</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {[...events].reverse().map((ev) => (
+                    {filteredEvents.map((ev) => (
                       <tr key={ev.seq}>
                         <td className="tabular muted-xs">{ev.seq}</td>
+                        <td className="tabular muted-xs">{formatShortTimestamp(ev.occurred_at_iso)}</td>
                         <td><code className="action-tag">{ev.action}</code></td>
-                        <td className="muted-xs">{ev.resource_type}</td>
                         <td className="muted-xs">{ev.detail}</td>
                         <td className="tabular muted-xs"><code>{ev.event_hash.slice(0, 12)}</code></td>
                       </tr>

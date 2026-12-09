@@ -1,18 +1,25 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   Bell,
   CheckCircle2,
+  Clock,
   FlaskConical,
   Plus,
+  Search,
   ShieldCheck,
-  Users,
 } from "lucide-react";
 import { api } from "../api/client";
 import type { ClinicalAlert, Patient, UserProfile } from "../api/types";
-import { formatClinicianName, formatHoursPostOp } from "../utils/clinical";
+import {
+  derivePatientStatus,
+  formatClinicianName,
+  formatHoursPostOp,
+  formatShortTimestamp,
+} from "../utils/clinical";
 
 interface Props {
   user: UserProfile;
@@ -35,10 +42,7 @@ export const OverviewPanel: React.FC<Props> = ({
   onSeedSandbox,
   seeding,
 }) => {
-  const membersQuery = useQuery({
-    queryKey: ["ward-members"],
-    queryFn: () => api.listMembers(),
-  });
+  const [search, setSearch] = useState("");
 
   const auditQuery = useQuery({
     queryKey: ["audit-verify"],
@@ -46,13 +50,32 @@ export const OverviewPanel: React.FC<Props> = ({
     enabled: user.role === "Admin" || user.role === "Surgeon",
   });
 
-  const activeMembers = (membersQuery.data ?? []).filter((m) => m.is_active).length;
-  const alertByPatient = new Map<string, ClinicalAlert>();
-  for (const al of openAlerts) {
-    if (!alertByPatient.has(al.patient_id)) {
-      alertByPatient.set(al.patient_id, al);
-    }
-  }
+  const activePatients = useMemo(() => patients.filter((p) => !p.is_discharged), [patients]);
+
+  const attentionCount = useMemo(
+    () =>
+      activePatients.filter((p) => {
+        const st = derivePatientStatus(p).key;
+        return st === "overdue" || st === "baseline" || st === "warning" || st === "critical";
+      }).length,
+    [activePatients]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return activePatients;
+    return activePatients.filter(
+      (p) =>
+        p.full_name.toLowerCase().includes(q) ||
+        p.mrn.toLowerCase().includes(q) ||
+        p.flap_type.toLowerCase().includes(q)
+    );
+  }, [activePatients, search]);
+
+  const showSeedBtn =
+    user.is_sandbox &&
+    (user.role === "Admin" || user.role === "Surgeon") &&
+    activePatients.length === 0;
 
   return (
     <div className="page-stack">
@@ -70,7 +93,7 @@ export const OverviewPanel: React.FC<Props> = ({
         </div>
 
         <div className="row-actions">
-          {user.is_sandbox && (user.role === "Admin" || user.role === "Surgeon") && (
+          {showSeedBtn && (
             <button
               type="button"
               className="btn-secondary"
@@ -90,7 +113,7 @@ export const OverviewPanel: React.FC<Props> = ({
         <div className="kpi-card">
           <div className="kpi-icon blue"><Activity size={18} /></div>
           <div>
-            <div className="kpi-value tabular">{patients.length}</div>
+            <div className="kpi-value tabular">{activePatients.length}</div>
             <div className="kpi-label">Active Monitored Flaps</div>
           </div>
         </div>
@@ -106,10 +129,12 @@ export const OverviewPanel: React.FC<Props> = ({
         </button>
 
         <div className="kpi-card">
-          <div className="kpi-icon slate"><Users size={18} /></div>
+          <div className={`kpi-icon ${attentionCount > 0 ? "amber" : "green"}`}>
+            <Clock size={18} />
+          </div>
           <div>
-            <div className="kpi-value tabular">{activeMembers || 1}</div>
-            <div className="kpi-label">Active Ward Clinicians</div>
+            <div className="kpi-value tabular">{attentionCount}</div>
+            <div className="kpi-label">Due / Baseline Needed</div>
           </div>
         </div>
 
@@ -132,17 +157,38 @@ export const OverviewPanel: React.FC<Props> = ({
         <div className="panel-head-row">
           <div>
             <h2 className="panel-title">Active Free-Flap Patients</h2>
-            <p className="muted-sm">Select a patient to view trends, record a bedside check, or review history.</p>
+            <p className="muted-sm">Live clinical status computed from each patient&rsquo;s latest valid reading and check interval.</p>
           </div>
+          {activePatients.length > 0 && (
+            <div className="search-box">
+              <Search size={14} />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, MRN, flap..."
+              />
+            </div>
+          )}
         </div>
 
-        {patients.length === 0 ? (
+        {activePatients.length === 0 ? (
           <div className="empty-state">
             <Activity size={26} />
             <p>No active patients enrolled in {user.ward_name} yet.</p>
-            <button type="button" className="btn-primary" onClick={onOpenEnroll}>
-              <Plus size={15} /> Enroll First Patient
-            </button>
+            <div className="row-actions">
+              <button type="button" className="btn-primary" onClick={onOpenEnroll}>
+                <Plus size={15} /> Enroll First Patient
+              </button>
+              {showSeedBtn && (
+                <button type="button" className="btn-secondary" disabled={seeding} onClick={onSeedSandbox}>
+                  <FlaskConical size={15} /> Seed Sandbox Cases
+                </button>
+              )}
+            </div>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty-state">
+            <p>No patients match &ldquo;{search}&rdquo;.</p>
           </div>
         ) : (
           <div className="clean-table-wrap">
@@ -152,20 +198,20 @@ export const OverviewPanel: React.FC<Props> = ({
                   <th>Patient</th>
                   <th>Flap &amp; Site</th>
                   <th>Post-Op</th>
-                  <th>Schedule</th>
+                  <th>Last Valid Check</th>
                   <th>Status</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {patients.map((p) => {
-                  const al = alertByPatient.get(p.id);
+                {filtered.map((p) => {
+                  const st = derivePatientStatus(p);
                   return (
                     <tr key={p.id}>
                       <td>
                         <strong>{p.full_name}</strong>
                         <div className="muted-xs tabular">
-                          {p.mrn} &middot; {p.age}y
+                          {p.mrn} &middot; {p.age}y &middot; Q{p.check_interval_hours}h
                         </div>
                       </td>
                       <td>
@@ -173,17 +219,17 @@ export const OverviewPanel: React.FC<Props> = ({
                         <div className="muted-xs">{p.reconstruction_site}</div>
                       </td>
                       <td className="tabular">{formatHoursPostOp(p.surgery_completed_at)}</td>
-                      <td className="tabular">Q{p.check_interval_hours}h</td>
+                      <td className="tabular muted-xs">
+                        {p.latest_assessment_at ? formatShortTimestamp(p.latest_assessment_at) : "None yet"}
+                      </td>
                       <td>
-                        {al ? (
-                          <span className={`pill pill-${al.severity}`}>
-                            {al.etiology}
-                          </span>
-                        ) : (
-                          <span className="pill pill-normal">
-                            <CheckCircle2 size={12} /> Stable / Monitoring
-                          </span>
-                        )}
+                        <span className={`pill pill-${st.tone}`}>
+                          {st.key === "normal" && <CheckCircle2 size={12} />}
+                          {(st.key === "overdue" || st.key === "warning" || st.key === "critical") && (
+                            <AlertTriangle size={12} />
+                          )}
+                          {st.label}
+                        </span>
                       </td>
                       <td className="text-right">
                         <button

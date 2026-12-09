@@ -3,11 +3,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
+  Archive,
   Camera,
   CheckCircle2,
+  Download,
   FileCheck2,
   History,
+  Pencil,
   Plus,
+  Printer,
+  RotateCcw,
   Stethoscope,
   X,
 } from "lucide-react";
@@ -25,6 +30,8 @@ import type {
 } from "../api/types";
 import {
   computeLiveDeltaT,
+  derivePatientStatus,
+  downloadCsv,
   formatHoursPostOp,
   formatShortTimestamp,
   previewProbeArtifactWarning,
@@ -57,6 +64,15 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
   const [formError, setFormError] = useState<string | null>(null);
   const [lastSubmitted, setLastSubmitted] = useState<Assessment | null>(null);
 
+  // Edit Patient modal state
+  const [showEdit, setShowEdit] = useState(false);
+  const [editName, setEditName] = useState(patient.full_name);
+  const [editAge, setEditAge] = useState(String(patient.age));
+  const [editFlap, setEditFlap] = useState(patient.flap_type);
+  const [editSite, setEditSite] = useState(patient.reconstruction_site);
+  const [editInterval, setEditInterval] = useState(String(patient.check_interval_hours));
+  const [editErr, setEditErr] = useState<string | null>(null);
+
   // Soft-void modal state
   const [voidTarget, setVoidTarget] = useState<Assessment | null>(null);
   const [voidReason, setVoidReason] = useState("");
@@ -85,6 +101,8 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
     return valid.length > 0 ? valid[valid.length - 1] : null;
   }, [assessments]);
 
+  const statusBadge = derivePatientStatus(patient);
+
   const liveDeltaT = computeLiveDeltaT(flapTemp, controlTemp);
   const parsedFlap = flapTemp.trim() ? Number(flapTemp) : null;
   const parsedCtrl = controlTemp.trim() ? Number(controlTemp) : null;
@@ -99,7 +117,11 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
     doppler: Number.isFinite(parsedDoppler) ? parsedDoppler : null,
   });
 
-  const hasTempPair = parsedFlap !== null && parsedCtrl !== null && Number.isFinite(parsedFlap) && Number.isFinite(parsedCtrl);
+  const hasTempPair =
+    parsedFlap !== null &&
+    parsedCtrl !== null &&
+    Number.isFinite(parsedFlap) &&
+    Number.isFinite(parsedCtrl);
   const numericModalityCount =
     Number(hasTempPair) +
     Number(parsedSpo2 !== null && Number.isFinite(parsedSpo2)) +
@@ -140,6 +162,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
       setVisionResult(null);
       setShowPhoto(false);
       void qc.invalidateQueries({ queryKey: ["series", patient.id] });
+      void qc.invalidateQueries({ queryKey: ["patients"] });
       void qc.invalidateQueries({ queryKey: ["alerts"] });
       void qc.invalidateQueries({ queryKey: ["audit-verify"] });
       setSubTab("trends");
@@ -149,13 +172,47 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
     },
   });
 
+  const editPatientMut = useMutation({
+    mutationFn: () => {
+      const ageNum = Number.parseInt(editAge, 10);
+      const intNum = Number.parseInt(editInterval, 10);
+      if (editName.trim().length < 2) throw new Error("Enter patient full name.");
+      if (!Number.isFinite(ageNum) || ageNum < 0 || ageNum > 120) throw new Error("Age must be 0–120.");
+      if (editFlap.trim().length < 2) throw new Error("Enter free-flap type.");
+      if (editSite.trim().length < 2) throw new Error("Enter reconstruction site.");
+      if (!Number.isFinite(intNum) || intNum < 1 || intNum > 24) throw new Error("Check interval must be 1–24 hours.");
+      return api.updatePatient(patient.id, {
+        full_name: editName.trim(),
+        age: ageNum,
+        flap_type: editFlap.trim(),
+        reconstruction_site: editSite.trim(),
+        check_interval_hours: intNum,
+      });
+    },
+    onSuccess: () => {
+      setShowEdit(false);
+      setEditErr(null);
+      void qc.invalidateQueries({ queryKey: ["patients"] });
+      void qc.invalidateQueries({ queryKey: ["audit-verify"] });
+    },
+    onError: (e) => setEditErr(e instanceof Error ? e.message : "Failed to update patient."),
+  });
+
+  const dischargeMut = useMutation({
+    mutationFn: (discharged: boolean) => api.updatePatient(patient.id, { is_discharged: discharged }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["patients"] });
+      void qc.invalidateQueries({ queryKey: ["audit-verify"] });
+    },
+  });
+
   const voidMut = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
-      api.voidAssessment(id, reason),
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.voidAssessment(id, reason),
     onSuccess: () => {
       setVoidTarget(null);
       setVoidReason("");
       void qc.invalidateQueries({ queryKey: ["series", patient.id] });
+      void qc.invalidateQueries({ queryKey: ["patients"] });
     },
   });
 
@@ -175,6 +232,40 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
     },
   });
 
+  const exportHistoryCsv = () => {
+    downloadCsv(
+      `flapguard_${patient.mrn.toLowerCase()}_history.csv`,
+      [
+        "Recorded At (UTC)",
+        "Status",
+        "Classification",
+        "Risk Band",
+        "Risk Score (%)",
+        "Flap Temp (C)",
+        "Control Temp (C)",
+        "Delta-T (C)",
+        "Tissue SpO2 (%)",
+        "Doppler (cm/s)",
+        "Artifact Reason",
+        "Void Reason",
+      ],
+      assessments.map((a) => [
+        a.recorded_at,
+        a.entered_in_error ? "Voided" : a.is_artifact ? "Artifact" : "Valid",
+        a.classification,
+        a.risk_band,
+        a.risk_score != null ? (a.risk_score * 100).toFixed(1) : "",
+        a.flap_temp_c ?? "",
+        a.control_temp_c ?? "",
+        a.temp_delta_c ?? "",
+        a.tissue_spo2_pct ?? "",
+        a.doppler_flow_cms ?? "",
+        a.artifact_reason ?? "",
+        a.void_reason ?? "",
+      ])
+    );
+  };
+
   const canRecordOutcome = user.role === "Admin" || user.role === "Surgeon";
 
   return (
@@ -185,13 +276,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
           <div>
             <div className="title-inline">
               <h2 className="patient-banner-name">{patient.full_name}</h2>
-              {latestValid ? (
-                <span className={`pill pill-${latestValid.risk_band}`}>
-                  {latestValid.classification}
-                </span>
-              ) : (
-                <span className="pill pill-neutral">Awaiting Baseline</span>
-              )}
+              <span className={`pill pill-${statusBadge.tone}`}>{statusBadge.label}</span>
             </div>
             <p className="muted-sm tabular">
               {patient.mrn} &middot; {patient.age}y &middot; {formatHoursPostOp(patient.surgery_completed_at)} &middot; Q{patient.check_interval_hours}h checks
@@ -201,21 +286,56 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
             </p>
           </div>
 
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => {
-              setLastSubmitted(null);
-              setFormError(null);
-              setSubTab("check");
-            }}
-          >
-            <Plus size={15} /> Record Bedside Check
-          </button>
+          <div className="row-actions no-print">
+            <button
+              type="button"
+              className="btn-secondary-sm"
+              onClick={() => {
+                setEditName(patient.full_name);
+                setEditAge(String(patient.age));
+                setEditFlap(patient.flap_type);
+                setEditSite(patient.reconstruction_site);
+                setEditInterval(String(patient.check_interval_hours));
+                setEditErr(null);
+                setShowEdit(true);
+              }}
+            >
+              <Pencil size={13} /> Edit
+            </button>
+            <button
+              type="button"
+              className="btn-secondary-sm"
+              disabled={dischargeMut.isPending}
+              onClick={() => dischargeMut.mutate(!patient.is_discharged)}
+            >
+              {patient.is_discharged ? <RotateCcw size={13} /> : <Archive size={13} />}
+              {patient.is_discharged ? "Re-Admit" : "Discharge"}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary-sm"
+              onClick={() => window.print()}
+            >
+              <Printer size={13} /> Print
+            </button>
+            {!patient.is_discharged && subTab !== "check" && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  setLastSubmitted(null);
+                  setFormError(null);
+                  setSubTab("check");
+                }}
+              >
+                <Plus size={15} /> Record Bedside Check
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* 4 Focused Sub-Tabs — Only One Task Visible at a Time */}
-        <div className="subtab-bar" role="tablist" aria-label="Patient Workspace Sections">
+        {/* 4 Focused Sub-Tabs */}
+        <div className="subtab-bar no-print" role="tablist" aria-label="Patient Workspace Sections">
           <button
             type="button"
             role="tab"
@@ -225,15 +345,17 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
           >
             <Activity size={14} /> Trends &amp; Vitals
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "check"}
-            className={`subtab-btn ${subTab === "check" ? "active" : ""}`}
-            onClick={() => setSubTab("check")}
-          >
-            <Stethoscope size={14} /> New Check
-          </button>
+          {!patient.is_discharged && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === "check"}
+              className={`subtab-btn ${subTab === "check" ? "active" : ""}`}
+              onClick={() => setSubTab("check")}
+            >
+              <Stethoscope size={14} /> New Check
+            </button>
+          )}
           <button
             type="button"
             role="tab"
@@ -305,7 +427,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
       )}
 
       {/* TAB 2: FOCUSED BEDSIDE ASSESSMENT ENTRY */}
-      {subTab === "check" && (
+      {subTab === "check" && !patient.is_discharged && (
         <form
           className="panel stack-md"
           onSubmit={(e) => {
@@ -465,6 +587,11 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
               <h3 className="panel-title">Assessment History ({assessments.length})</h3>
               <p className="muted-sm">Chronological audit trail of bedside readings. Voided rows stay traceable.</p>
             </div>
+            {assessments.length > 0 && (
+              <button type="button" className="btn-secondary-sm no-print" onClick={exportHistoryCsv}>
+                <Download size={13} /> Export CSV
+              </button>
+            )}
           </div>
 
           {assessments.length === 0 ? (
@@ -481,7 +608,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
                     <th>Classification</th>
                     <th>Vitals</th>
                     <th>Conformal Set &amp; Risk</th>
-                    <th />
+                    <th className="no-print" />
                   </tr>
                 </thead>
                 <tbody>
@@ -502,7 +629,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
                         {a.risk_score != null ? `${Math.round(a.risk_score * 100)}%` : "—"}
                         {a.conformal_set.length > 0 && ` · [${a.conformal_set.join(", ")}]`}
                       </td>
-                      <td className="text-right">
+                      <td className="text-right no-print">
                         {!a.entered_in_error && (
                           <button
                             type="button"
@@ -607,6 +734,61 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Edit Patient Modal */}
+      {showEdit && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit Patient">
+          <div className="modal-card">
+            <div className="panel-head-row">
+              <h3>Edit Patient ({patient.mrn})</h3>
+              <button type="button" className="icon-btn" onClick={() => setShowEdit(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form
+              noValidate
+              className="stack-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setEditErr(null);
+                editPatientMut.mutate();
+              }}
+            >
+              <label className="field">
+                <span>Patient Full Name</span>
+                <input value={editName} onChange={(e) => setEditName(e.target.value)} />
+              </label>
+              <div className="grid-2">
+                <label className="field">
+                  <span>Age (yrs)</span>
+                  <input type="number" min={0} max={120} value={editAge} onChange={(e) => setEditAge(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>Check Interval (h)</span>
+                  <input type="number" min={1} max={24} value={editInterval} onChange={(e) => setEditInterval(e.target.value)} />
+                </label>
+              </div>
+              <label className="field">
+                <span>Free-Flap Type</span>
+                <input value={editFlap} onChange={(e) => setEditFlap(e.target.value)} />
+              </label>
+              <label className="field">
+                <span>Reconstruction Site</span>
+                <input value={editSite} onChange={(e) => setEditSite(e.target.value)} />
+              </label>
+              {editErr && <div className="banner banner-danger">{editErr}</div>}
+              <div className="row-actions">
+                <button type="submit" className="btn-primary" disabled={editPatientMut.isPending}>
+                  {editPatientMut.isPending ? "Saving..." : "Save Changes"}
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => setShowEdit(false)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Camera,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -9,11 +10,17 @@ import {
   Moon,
   ShieldCheck,
   Sun,
+  Trash2,
   User,
 } from "lucide-react";
-import { api, setSessionTokens } from "../api/client";
+import { api, getStoredSessionFamilyId, setSessionTokens } from "../api/client";
 import type { UserProfile } from "../api/types";
-import { formatClinicianName, formatShortTimestamp } from "../utils/clinical";
+import {
+  formatClinicianName,
+  formatShortTimestamp,
+  resizeAvatarToDataUrl,
+} from "../utils/clinical";
+import { AvatarBadge } from "./AvatarBadge";
 
 interface Props {
   user: UserProfile;
@@ -31,10 +38,12 @@ export const ProfilePanel: React.FC<Props> = ({
   onSignOut,
 }) => {
   const qc = useQueryClient();
+  const currentFamilyId = getStoredSessionFamilyId();
 
   // Personal profile state
   const [fullName, setFullName] = useState(formatClinicianName(user.full_name));
   const [phone, setPhone] = useState(user.phone_number ?? "");
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileErr, setProfileErr] = useState<string | null>(null);
 
@@ -52,10 +61,11 @@ export const ProfilePanel: React.FC<Props> = ({
   });
 
   const profileMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (override?: { avatar_data_url?: string | null; clear_avatar?: boolean }) =>
       api.updateMe({
-        full_name: fullName.trim(),
+        full_name: fullName.trim() || user.full_name,
         phone_number: phone.trim() ? phone.trim() : null,
+        ...override,
       }),
     onSuccess: (updated) => {
       setProfileErr(null);
@@ -65,6 +75,24 @@ export const ProfilePanel: React.FC<Props> = ({
     },
     onError: (e) => setProfileErr(e instanceof Error ? e.message : "Could not update profile."),
   });
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setProfileErr(null);
+    setProfileNotice(null);
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await resizeAvatarToDataUrl(file, 256);
+      await profileMut.mutateAsync({ avatar_data_url: dataUrl });
+      setProfileNotice("Profile photo updated.");
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : "Could not process profile photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const pwMut = useMutation({
     mutationFn: () => {
@@ -96,6 +124,13 @@ export const ProfilePanel: React.FC<Props> = ({
     },
   });
 
+  const revokeOthersMut = useMutation({
+    mutationFn: (keepId: string) => api.revokeOtherSessions(keepId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["my-sessions"] });
+    },
+  });
+
   const sessions = sessionsQuery.data ?? [];
 
   return (
@@ -104,7 +139,7 @@ export const ProfilePanel: React.FC<Props> = ({
         <div>
           <h1 className="page-title">Profile &amp; Settings</h1>
           <p className="muted-sm">
-            Manage your clinician profile, password security, active devices, and display mode.
+            Manage your clinician photo, profile details, password security, active devices, and display mode.
           </p>
         </div>
         <button type="button" className="btn-secondary" onClick={onSignOut}>
@@ -112,12 +147,10 @@ export const ProfilePanel: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* Identity Summary Card */}
+      {/* Identity + Profile Photo Card */}
       <div className="panel profile-identity-card">
-        <div className="avatar-circle lg">
-          {formatClinicianName(user.full_name).slice(0, 2).toUpperCase()}
-        </div>
-        <div style={{ flex: 1 }}>
+        <AvatarBadge name={user.full_name} avatarUrl={user.avatar_data_url} size="lg" />
+        <div style={{ flex: 1, minWidth: 200 }}>
           <div className="title-inline">
             <h2 className="panel-title">{formatClinicianName(user.full_name)}</h2>
             <span className="count-pill">{user.role}</span>
@@ -126,6 +159,29 @@ export const ProfilePanel: React.FC<Props> = ({
             </span>
           </div>
           <p className="muted-sm">{user.email} &middot; {user.ward_name}</p>
+        </div>
+
+        <div className="row-actions">
+          <label className="btn-secondary-sm file-btn">
+            <Camera size={14} /> {avatarBusy ? "Uploading..." : user.avatar_data_url ? "Change Photo" : "Upload Photo"}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              hidden
+              disabled={avatarBusy || profileMut.isPending}
+              onChange={(e) => void handleAvatarUpload(e)}
+            />
+          </label>
+          {user.avatar_data_url && (
+            <button
+              type="button"
+              className="btn-secondary-sm"
+              disabled={profileMut.isPending}
+              onClick={() => profileMut.mutate({ clear_avatar: true })}
+            >
+              <Trash2 size={14} /> Remove
+            </button>
+          )}
         </div>
       </div>
 
@@ -137,7 +193,7 @@ export const ProfilePanel: React.FC<Props> = ({
             e.preventDefault();
             setProfileNotice(null);
             setProfileErr(null);
-            profileMut.mutate();
+            profileMut.mutate(undefined);
           }}
         >
           <div className="title-inline">
@@ -293,32 +349,53 @@ export const ProfilePanel: React.FC<Props> = ({
         </div>
 
         <div className="panel stack-md">
-          <div className="title-inline">
-            <ShieldCheck size={17} />
-            <h3 className="panel-title">Active Device Sessions ({sessions.length})</h3>
+          <div className="panel-head-row">
+            <div className="title-inline">
+              <ShieldCheck size={17} />
+              <h3 className="panel-title">Active Device Sessions ({sessions.length})</h3>
+            </div>
+            {currentFamilyId && sessions.length > 1 && (
+              <button
+                type="button"
+                className="btn-secondary-sm"
+                disabled={revokeOthersMut.isPending}
+                onClick={() => revokeOthersMut.mutate(currentFamilyId)}
+              >
+                Sign Out Other Devices
+              </button>
+            )}
           </div>
+
           {sessions.length === 0 ? (
             <p className="muted-sm">No active refresh token families found.</p>
           ) : (
             <div className="stack-xs">
-              {sessions.map((s) => (
-                <div key={s.family_id} className="session-row">
-                  <div>
-                    <strong>{s.device_label}</strong>
-                    <div className="muted-xs tabular">
-                      Signed in {formatShortTimestamp(s.created_at)}
+              {sessions.map((s) => {
+                const isCurrent = Boolean(currentFamilyId && s.family_id === currentFamilyId);
+                return (
+                  <div key={s.family_id} className="session-row">
+                    <div>
+                      <div className="title-inline">
+                        <strong>{s.device_label}</strong>
+                        {isCurrent && <span className="pill pill-normal">This Device</span>}
+                      </div>
+                      <div className="muted-xs tabular">
+                        Signed in {formatShortTimestamp(s.created_at)}
+                      </div>
                     </div>
+                    {!isCurrent && (
+                      <button
+                        type="button"
+                        className="btn-secondary-sm"
+                        disabled={revokeMut.isPending}
+                        onClick={() => revokeMut.mutate(s.family_id)}
+                      >
+                        Revoke
+                      </button>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    className="btn-secondary-sm"
-                    disabled={revokeMut.isPending}
-                    onClick={() => revokeMut.mutate(s.family_id)}
-                  >
-                    Revoke
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

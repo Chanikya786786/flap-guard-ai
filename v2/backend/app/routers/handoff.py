@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -6,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import append_audit_event
 from app.deps import AuthContext, get_current_context, get_session
-from app.models import ClinicalAlert, FlapAssessment, Patient, ShiftHandoff, utcnow
+from app.models import ClinicalAlert, FlapAssessment, Patient, ShiftHandoff, ensure_utc, utcnow
 from app.schemas import HandoffResponse
 
 def _display_name(raw: str) -> str:
@@ -70,10 +71,32 @@ async def create_sbar_handoff(
         lines.append(f"- {p.mrn} {p.full_name} ({p.flap_type}, {p.reconstruction_site}): {status_str}")
         snapshot_items.append({"patient_id": p.id, "mrn": p.mrn, "status": status_str})
 
+    snap_str = json.dumps({"patients": snapshot_items, "open_alerts": len(open_alerts)})
+    recent_res = await session.execute(
+        select(ShiftHandoff)
+        .where(
+            ShiftHandoff.ward_id == ctx.ward.id,
+            ShiftHandoff.outgoing_user_id == ctx.user.id,
+            ShiftHandoff.acknowledged_at.is_(None),
+        )
+        .order_by(ShiftHandoff.created_at.desc())
+        .limit(1)
+    )
+    recent = recent_res.scalar_one_or_none()
+    if (
+        recent is not None
+        and recent.snapshot_json == snap_str
+        and (utcnow() - ensure_utc(recent.created_at)) < timedelta(seconds=60)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An identical shift handoff snapshot was just locked. Wait 60s or record new patient data first.",
+        )
+
     handoff = ShiftHandoff(
         ward_id=ctx.ward.id,
         outgoing_user_id=ctx.user.id,
-        snapshot_json=json.dumps({"patients": snapshot_items, "open_alerts": len(open_alerts)}),
+        snapshot_json=snap_str,
         sbar_text="\n".join(lines),
     )
     session.add(handoff)

@@ -64,11 +64,13 @@ class UserProfileResponse(StrictModel):
     id: str
     ward_id: str
     ward_name: str
+    ward_specialty: str = 'Microvascular Reconstruction'
     is_sandbox: bool
     full_name: str
     email: EmailStr
     role: RoleLiteral
     phone_number: Optional[str] = None
+    avatar_data_url: Optional[str] = None
 
 
 class TokenPairResponse(StrictModel):
@@ -76,6 +78,7 @@ class TokenPairResponse(StrictModel):
     refresh_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
+    session_family_id: Optional[str] = None
     user: UserProfileResponse
 
 
@@ -100,6 +103,12 @@ class PatientResponse(StrictModel):
     surgery_completed_at: datetime
     check_interval_hours: int
     is_discharged: bool
+    latest_assessment_at: Optional[datetime] = None
+    latest_classification: Optional[str] = None
+    latest_risk_band: Optional[str] = None
+    latest_risk_score: Optional[float] = None
+    is_overdue: bool = False
+    open_alert_count: int = 0
 
 
 class CreateAssessmentRequest(StrictModel):
@@ -259,6 +268,16 @@ class ModelStatusResponse(StrictModel):
 class UpdateProfileRequest(StrictModel):
     full_name: str = Field(min_length=2, max_length=120)
     phone_number: Optional[str] = None
+    avatar_data_url: Optional[str] = Field(default=None, max_length=250_000)
+    clear_avatar: bool = False
+
+    @model_validator(mode="after")
+    def validate_avatar(self) -> "UpdateProfileRequest":
+        if self.avatar_data_url is not None:
+            allowed = ("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")
+            if not self.avatar_data_url.startswith(allowed):
+                raise ValueError("Avatar must be a base64 JPEG, PNG, or WebP data URL.")
+        return self
 
 
 class ChangePasswordRequest(StrictModel):
@@ -280,6 +299,7 @@ class WardMemberResponse(StrictModel):
     email: EmailStr
     role: RoleLiteral
     phone_number: Optional[str] = None
+    avatar_data_url: Optional[str] = None
     is_active: bool
     created_at: datetime
 
@@ -296,3 +316,28 @@ class InviteSummaryResponse(StrictModel):
     expires_at: datetime
     consumed_at: Optional[datetime] = None
     status: Literal["active", "used", "expired"]
+
+
+class UpdateWardRequest(StrictModel):
+    name: str = Field(min_length=2, max_length=120)
+    specialty: str = Field(min_length=2, max_length=80)
+
+
+class WardSettingsResponse(StrictModel):
+    id: str
+    name: str
+    specialty: str
+    is_sandbox: bool
+
+
+class RevokeOtherSessionsRequest(StrictModel):
+    keep_family_id: str = Field(min_length=8, max_length=64)
+
+
+class UpdatePatientRequest(StrictModel):
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    age: Optional[int] = Field(default=None, ge=0, le=120)
+    flap_type: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    reconstruction_site: Optional[str] = Field(default=None, min_length=2, max_length=140)
+    check_interval_hours: Optional[int] = Field(default=None, ge=1, le=24)
+    is_discharged: Optional[bool] = None

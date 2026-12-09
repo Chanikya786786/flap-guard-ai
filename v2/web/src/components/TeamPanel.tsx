@@ -1,17 +1,19 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, KeyRound, UserCog, Users } from "lucide-react";
+import { Building2, Check, Copy, KeyRound, Trash2, UserCog, Users } from "lucide-react";
 import { api } from "../api/client";
 import type { InviteResponse, Role, UserProfile, WardMember } from "../api/types";
 import { formatClinicianName, formatShortTimestamp } from "../utils/clinical";
+import { AvatarBadge } from "./AvatarBadge";
 
 interface Props {
   user: UserProfile;
+  onWardUpdated?: (name: string, specialty: string) => void;
 }
 
 const ROLES: Role[] = ["Admin", "Surgeon", "Nurse", "Resident"];
 
-export const TeamPanel: React.FC<Props> = ({ user }) => {
+export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
   const qc = useQueryClient();
   const isAdmin = user.role === "Admin";
   const [inviteRole, setInviteRole] = useState<Role>("Nurse");
@@ -19,6 +21,10 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Admin Ward Settings
+  const [wardName, setWardName] = useState(user.ward_name);
+  const [wardSpec, setWardSpec] = useState(user.ward_specialty ?? "Microvascular Reconstruction");
 
   const membersQuery = useQuery({
     queryKey: ["ward-members"],
@@ -45,6 +51,18 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
     onError: (e) => setError(e instanceof Error ? e.message : "Could not mint invite."),
   });
 
+  const revokeInviteMut = useMutation({
+    mutationFn: (id: string) => api.revokeInvite(id),
+    onSuccess: () => {
+      setError(null);
+      setNotice("Unused invite token revoked.");
+      void qc.invalidateQueries({ queryKey: ["ward-invites"] });
+      void qc.invalidateQueries({ queryKey: ["audit-verify"] });
+      void qc.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Could not revoke invite."),
+  });
+
   const memberMut = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: { role?: Role; is_active?: boolean } }) =>
       api.updateMember(id, payload),
@@ -55,6 +73,17 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
       void qc.invalidateQueries({ queryKey: ["audit-verify"] });
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Could not update clinician."),
+  });
+
+  const wardMut = useMutation({
+    mutationFn: () => api.updateWard({ name: wardName.trim(), specialty: wardSpec.trim() }),
+    onSuccess: (updated) => {
+      setError(null);
+      setNotice(`Ward settings updated to "${updated.name}".`);
+      onWardUpdated?.(updated.name, updated.specialty);
+      void qc.invalidateQueries({ queryKey: ["audit-verify"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Could not update ward settings."),
   });
 
   const members: WardMember[] = membersQuery.data ?? [];
@@ -111,9 +140,7 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
                   <tr key={m.id}>
                     <td>
                       <div className="title-inline">
-                        <span className="avatar-circle sm">
-                          {formatClinicianName(m.full_name).slice(0, 2).toUpperCase()}
-                        </span>
+                        <AvatarBadge name={m.full_name} avatarUrl={m.avatar_data_url} size="sm" />
                         <div>
                           <strong>
                             {formatClinicianName(m.full_name)} {isSelf && <span className="muted-xs">(You)</span>}
@@ -180,7 +207,7 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
                 <UserCog size={18} />
                 <h2 className="panel-title">Single-Use Ward Invites</h2>
               </div>
-              <p className="muted-sm">Generate a 24-hour single-use token for a verified incoming clinician.</p>
+              <p className="muted-sm">Generate or revoke 24-hour single-use onboarding tokens.</p>
             </div>
             <div className="row-actions">
               <select
@@ -231,6 +258,7 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
                     <th>Status</th>
                     <th>Created</th>
                     <th>Expires</th>
+                    <th />
                   </tr>
                 </thead>
                 <tbody>
@@ -252,6 +280,18 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
                       </td>
                       <td className="muted-xs tabular">{formatShortTimestamp(inv.created_at)}</td>
                       <td className="muted-xs tabular">{formatShortTimestamp(inv.expires_at)}</td>
+                      <td className="text-right">
+                        {inv.status === "active" && (
+                          <button
+                            type="button"
+                            className="btn-secondary-sm"
+                            disabled={revokeInviteMut.isPending}
+                            onClick={() => revokeInviteMut.mutate(inv.id)}
+                          >
+                            <Trash2 size={13} /> Revoke
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -259,6 +299,47 @@ export const TeamPanel: React.FC<Props> = ({ user }) => {
             </div>
           )}
         </div>
+      )}
+
+      {/* Admin Ward Settings */}
+      {isAdmin && (
+        <form
+          className="panel stack-md"
+          onSubmit={(e) => {
+            e.preventDefault();
+            wardMut.mutate();
+          }}
+        >
+          <div className="title-inline">
+            <Building2 size={18} />
+            <h2 className="panel-title">Ward Settings</h2>
+          </div>
+          <div className="grid-2">
+            <label className="field">
+              <span>Ward Name</span>
+              <input
+                required
+                minLength={2}
+                value={wardName}
+                onChange={(e) => setWardName(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Clinical Specialty</span>
+              <input
+                required
+                minLength={2}
+                value={wardSpec}
+                onChange={(e) => setWardSpec(e.target.value)}
+              />
+            </label>
+          </div>
+          <div>
+            <button type="submit" className="btn-primary" disabled={wardMut.isPending}>
+              {wardMut.isPending ? "Saving..." : "Save Ward Settings"}
+            </button>
+          </div>
+        </form>
       )}
     </div>
   );

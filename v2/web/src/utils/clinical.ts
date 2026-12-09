@@ -1,4 +1,4 @@
-import type { Assessment } from "../api/types";
+import type { Assessment, Patient } from "../api/types";
 
 export type ChartMetric = "spo2" | "deltaT" | "doppler" | "risk";
 
@@ -265,4 +265,117 @@ export function formatHoursPostOp(surgeryCompletedAt: string): string {
     return `POD ${days} (${remH}h)`;
   }
   return `${hrs.toFixed(1)}h post-op`;
+}
+
+export function getInitials(raw: string): string {
+  const formatted = formatClinicianName(raw);
+  const words = formatted
+    .split(/\s+/)
+    .map((w) => w.replace(/[^A-Za-z0-9]/g, ""))
+    .filter((w) => w.length > 0 && !["dr", "mr", "ms", "mrs", "prof", "nurse"].includes(w.toLowerCase()));
+  if (words.length >= 2) {
+    return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+  }
+  if (words.length === 1) {
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  return "FG";
+}
+
+export interface PatientStatusBadge {
+  key: "discharged" | "critical" | "warning" | "overdue" | "baseline" | "normal";
+  label: string;
+  tone: "critical" | "warning" | "normal" | "neutral";
+}
+
+export function derivePatientStatus(patient: Patient): PatientStatusBadge {
+  if (patient.is_discharged) {
+    return { key: "discharged", label: "Discharged", tone: "neutral" };
+  }
+  if ((patient.open_alert_count ?? 0) > 0 || patient.latest_risk_band === "critical") {
+    return {
+      key: "critical",
+      label: patient.latest_classification || "Critical Alert",
+      tone: "critical",
+    };
+  }
+  if (patient.latest_risk_band === "warning" || patient.latest_risk_band === "watch") {
+    return {
+      key: "warning",
+      label: patient.latest_classification || "Watch Closely",
+      tone: "warning",
+    };
+  }
+  if (!patient.latest_assessment_at) {
+    return { key: "baseline", label: "Awaiting Baseline", tone: "neutral" };
+  }
+  if (patient.is_overdue) {
+    return { key: "overdue", label: "Check Overdue", tone: "warning" };
+  }
+  return { key: "normal", label: "Stable", tone: "normal" };
+}
+
+export function escapeCsvCell(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  let s = String(value);
+  if (/^[=+@\t\r]/.test(s)) {
+    s = "'" + s;
+  }
+  if (/[",\n\r]/.test(s)) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+export function downloadCsv(
+  filename: string,
+  headers: string[],
+  rows: (string | number | boolean | null | undefined)[][]
+): void {
+  const lines = [
+    headers.map(escapeCsvCell).join(","),
+    ...rows.map((r) => r.map(escapeCsvCell).join(",")),
+  ];
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function resizeAvatarToDataUrl(file: File, maxDim = 256): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Select a JPG, PNG, or WebP image file."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read selected photo."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Could not decode image file."));
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const sx = Math.floor((img.width - side) / 2);
+        const sy = Math.floor((img.height - side) / 2);
+        const outDim = Math.min(maxDim, side);
+        const canvas = document.createElement("canvas");
+        canvas.width = outDim;
+        canvas.height = outDim;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas unavailable for avatar resize."));
+          return;
+        }
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, outDim, outDim);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
 }

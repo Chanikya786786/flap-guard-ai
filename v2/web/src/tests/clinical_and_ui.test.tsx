@@ -8,6 +8,9 @@ import {
   buildTimeScaledProjection,
   computeLiveDeltaT,
   formatClinicianName,
+  derivePatientStatus,
+  escapeCsvCell,
+  getInitials,
   previewProbeArtifactWarning,
 } from "../utils/clinical";
 import { TimeScaledTrendChart } from "../components/TimeScaledTrendChart";
@@ -288,5 +291,48 @@ describe("ProfilePanel validation & appearance switch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update Password" }));
 
     expect(await screen.findByText(/do not match/i)).toBeInTheDocument();
+  });
+});
+
+describe("Milestone 9 clinical utilities", () => {
+  it("computes two-word initials, accurate zero-reading status, and safe CSV cells", () => {
+    expect(getInitials("Mysur Chanikya")).toBe("MC");
+    expect(getInitials("Dr. Meera Nair")).toBe("MN");
+
+    const awaiting = derivePatientStatus({
+      id: "p1",
+      ward_id: "w1",
+      mrn: "SBX-1",
+      full_name: "Case A",
+      age: 50,
+      flap_type: "ALT",
+      reconstruction_site: "Jaw",
+      surgery_completed_at: "2026-12-09T00:00:00Z",
+      check_interval_hours: 1,
+      is_discharged: false,
+      latest_assessment_at: null,
+      open_alert_count: 0,
+    });
+    expect(awaiting.key).toBe("baseline");
+    expect(awaiting.label).toBe("Awaiting Baseline");
+
+    const overdue = derivePatientStatus({
+      id: "p2",
+      ward_id: "w1",
+      mrn: "SBX-2",
+      full_name: "Case B",
+      age: 50,
+      flap_type: "ALT",
+      reconstruction_site: "Jaw",
+      surgery_completed_at: "2026-12-09T00:00:00Z",
+      check_interval_hours: 1,
+      is_discharged: false,
+      latest_assessment_at: "2026-12-09T01:00:00Z",
+      latest_risk_band: "normal",
+      is_overdue: true,
+      open_alert_count: 0,
+    });
+    expect(overdue.key).toBe("overdue");
+    expect(escapeCsvCell("=SUM(A1:A2)")).toBe("'=SUM(A1:A2)");
   });
 });
