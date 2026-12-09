@@ -714,8 +714,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun humanError(e: Exception): String {
         if (e is HttpException) {
             val raw = try { e.response()?.errorBody()?.string().orEmpty() } catch (_: Exception) { "" }
-            val m = Regex("\"detail\"\\s*:\\s*\"([^\"]+)\"").find(raw)
-            return m?.groupValues?.getOrNull(1) ?: "Server error (HTTP ${e.code()})"
+            val strMatch = Regex("\"detail\"\\s*:\\s*\"([^\"]+)\"").find(raw)
+            if (strMatch != null) return strMatch.groupValues[1]
+            val arrMatch = Regex("\"msg\"\\s*:\\s*\"([^\"]+)\"").find(raw)
+            if (arrMatch != null) return arrMatch.groupValues[1].removePrefix("Value error, ")
+            return "Server error (HTTP ${e.code()})"
         }
         return e.message ?: "Unexpected network error"
     }

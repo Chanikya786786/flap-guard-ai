@@ -186,8 +186,10 @@ class ClinicalAndSecurityTests {
         assertFalse(badNum.valid)
         val tooFew = ClinicalMath.validateAssessmentInputs("", "", "95", "", false)
         assertFalse(tooFew.valid)
-        val withVision = ClinicalMath.validateAssessmentInputs("", "", "95", "", true)
-        assertTrue(withVision.valid)
+        val withVisionOnly = ClinicalMath.validateAssessmentInputs("", "", "95", "", true)
+        assertFalse(withVisionOnly.valid)
+        val twoNumWithVision = ClinicalMath.validateAssessmentInputs("", "", "95", "18", true)
+        assertTrue(twoNumWithVision.valid)
         val okPair = ClinicalMath.validateAssessmentInputs("35.8", "36.5", "94", "", false)
         assertTrue(okPair.valid)
 

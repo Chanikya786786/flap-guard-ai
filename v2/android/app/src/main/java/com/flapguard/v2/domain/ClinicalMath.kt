@@ -246,12 +246,11 @@ object ClinicalMath {
         if (f != null && c != null) count++
         if (s != null) count++
         if (d != null) count++
-        if (hasPassedVision) count++
 
         if (count < 2) {
             return AssessmentValidation(
                 valid = false,
-                error = "Enter at least 2 modalities (\u0394T pair, SpO2, Doppler, or passed Vision check).",
+                error = "Enter at least 2 numeric modalities (\u0394T pair, Tissue SpO2, or Doppler Flow). Photo color is an adjunct.",
                 flapTemp = f,
                 controlTemp = c,
                 spo2 = s,
