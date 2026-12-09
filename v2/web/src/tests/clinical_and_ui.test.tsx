@@ -1,3 +1,4 @@
+import { AuthGate } from "../components/AuthGate";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Assessment, ClinicalAlert } from "../api/types";
@@ -212,5 +213,33 @@ describe("API client single-flight refresh rotation", () => {
     const patients = await api.listPatients();
     expect(patients).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("AuthGate isolated forms & password toggle", () => {
+  it("uses current-password without minLength on Sign In and toggles visibility cleanly", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ status: "ok", version: "2.0.0-alpha.1" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    try {
+      render(<AuthGate onAuthenticated={() => {}} />);
+      const pwdInput = screen.getByPlaceholderText("Enter your password") as HTMLInputElement;
+      expect(pwdInput.getAttribute("autocomplete")).toBe("current-password");
+      expect(pwdInput.hasAttribute("minlength")).toBe(false);
+      expect(pwdInput.type).toBe("password");
+
+      fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+      expect(pwdInput.type).toBe("text");
+
+      fireEvent.click(screen.getByRole("tab", { name: "New Ward" }));
+      const newPwd = screen.getByPlaceholderText("Minimum 12 characters") as HTMLInputElement;
+      expect(newPwd.getAttribute("autocomplete")).toBe("new-password");
+      expect(newPwd.getAttribute("minlength")).toBe("12");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

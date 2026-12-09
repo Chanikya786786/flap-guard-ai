@@ -71,8 +71,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.include_router(vision.router)
     app.include_router(audit.router)
     # Optional single-origin SPA hosting (activated when v2/Dockerfile copies v2/web/dist -> static_web)
-    static_dir = (Path(__file__).resolve().parent.parent / "static_web").resolve()
-    if (static_dir / "index.html").is_file():
+    _candidates = [
+        (Path(__file__).resolve().parent.parent / "static_web").resolve(),
+        (Path(__file__).resolve().parent.parent.parent / "web" / "dist").resolve(),
+    ]
+    static_dir = next((d for d in _candidates if (d / "index.html").is_file()), None)
+    if static_dir is not None:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str):
