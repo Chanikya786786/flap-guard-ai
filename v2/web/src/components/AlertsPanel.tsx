@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCircle2 } from "lucide-react";
+import { Bell, CheckCircle2, X } from "lucide-react";
 import { api } from "../api/client";
-import type { ActionCode, ClinicalAlert } from "../api/types";
+import type { ActionCode, ClinicalAlert, Patient } from "../api/types";
 import { formatShortTimestamp } from "../utils/clinical";
 
 export const ACTION_CODE_LABELS: Record<ActionCode, string> = {
@@ -33,7 +33,12 @@ export const AlertAckModal: React.FC<ModalProps> = ({
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Acknowledge Clinical Alert">
       <div className="modal-card">
-        <h3>Acknowledge Clinical Alert</h3>
+        <div className="panel-head-row">
+          <h3>Acknowledge Clinical Alert</h3>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onCancel}>
+            <X size={16} />
+          </button>
+        </div>
         <p className="muted-sm">{alert.summary}</p>
         <label className="field">
           <span>Mandatory Bedside Action Code</span>
@@ -76,7 +81,11 @@ export const AlertAckModal: React.FC<ModalProps> = ({
   );
 };
 
-export const AlertsPanel: React.FC = () => {
+interface AlertsPanelProps {
+  patients?: Patient[];
+}
+
+export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [] }) => {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<"open" | "acknowledged">("open");
   const [ackTarget, setAckTarget] = useState<ClinicalAlert | null>(null);
@@ -95,18 +104,19 @@ export const AlertsPanel: React.FC = () => {
     },
   });
 
+  const patientMap = new Map(patients.map((p) => [p.id, p]));
   const alerts = alertsQuery.data ?? [];
 
   return (
-    <div className="panel stack-md">
-      <div className="panel-head-row">
+    <div className="page-stack">
+      <div className="page-header">
         <div>
-          <h2 className="panel-title">Clinical Alerts</h2>
+          <h1 className="page-title">Clinical Alerts</h1>
           <p className="muted-sm">
             Deduplicated by patient &amp; etiology; every dismissal requires a structured bedside action code.
           </p>
         </div>
-        <div className="segmented-track compact">
+        <div className="segmented-track compact nowrap-track">
           <button
             type="button"
             className={`seg-btn ${filter === "open" ? "active" : ""}`}
@@ -119,52 +129,59 @@ export const AlertsPanel: React.FC = () => {
             className={`seg-btn ${filter === "acknowledged" ? "active" : ""}`}
             onClick={() => setFilter("acknowledged")}
           >
-            History
+            Resolved
           </button>
         </div>
       </div>
 
-      {alerts.length === 0 ? (
-        <div className="empty-state">
-          <CheckCircle2 size={24} />
-          <p>No {filter === "open" ? "active alerts requiring action" : "acknowledged alerts yet"}.</p>
-        </div>
-      ) : (
-        <div className="stack-sm">
-          {alerts.map((a) => (
-            <div key={a.id} className="alert-card">
-              <div className="alert-card-head">
-                <div className="title-inline">
-                  <Bell size={15} />
-                  <strong>{a.etiology}</strong>
-                  <span className={`pill pill-${a.severity}`}>{a.severity}</span>
-                  {a.occurrence_count > 1 && (
-                    <span className="count-pill tabular">x{a.occurrence_count} deduplicated</span>
+      <div className="panel stack-md">
+        {alerts.length === 0 ? (
+          <div className="empty-state">
+            <CheckCircle2 size={26} />
+            <p>No {filter === "open" ? "active alerts requiring action" : "resolved alerts yet"}.</p>
+          </div>
+        ) : (
+          <div className="stack-sm">
+            {alerts.map((a) => {
+              const pat = patientMap.get(a.patient_id);
+              return (
+                <div key={a.id} className="alert-card">
+                  <div className="alert-card-head">
+                    <div className="title-inline">
+                      <Bell size={15} />
+                      <strong>{pat ? `${pat.full_name} (${pat.mrn})` : a.etiology}</strong>
+                      <span className={`pill pill-${a.severity}`}>{a.severity}</span>
+                      {a.occurrence_count > 1 && (
+                        <span className="count-pill tabular">x{a.occurrence_count} deduplicated</span>
+                      )}
+                    </div>
+                    <span className="muted-xs tabular">
+                      Last: {formatShortTimestamp(a.last_triggered_at)}
+                    </span>
+                  </div>
+                  <p className="alert-summary">{a.summary}</p>
+                  {a.status === "open" ? (
+                    <div>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setAckTarget(a)}
+                      >
+                        Document Action &amp; Acknowledge
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="muted-xs">
+                      Action: <strong>{a.action_code ? ACTION_CODE_LABELS[a.action_code] : "Recorded"}</strong>
+                      {a.action_note ? ` \u2014 ${a.action_note}` : ""}
+                    </p>
                   )}
                 </div>
-                <span className="muted-xs tabular">
-                  Last: {formatShortTimestamp(a.last_triggered_at)}
-                </span>
-              </div>
-              <p className="alert-summary">{a.summary}</p>
-              {a.status === "open" ? (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setAckTarget(a)}
-                >
-                  Document Action &amp; Acknowledge
-                </button>
-              ) : (
-                <p className="muted-xs">
-                  Action: <strong>{a.action_code ? ACTION_CODE_LABELS[a.action_code] : "Recorded"}</strong>
-                  {a.action_note ? ` \u2014 ${a.action_note}` : ""}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {ackTarget && (
         <AlertAckModal

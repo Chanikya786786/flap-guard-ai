@@ -103,7 +103,6 @@ class PatientResponse(StrictModel):
 
 
 class CreateAssessmentRequest(StrictModel):
-    recorded_at: datetime | None = None
     flap_temp_c: Optional[float] = Field(default=None, ge=-10.0, le=60.0)
     control_temp_c: Optional[float] = Field(default=None, ge=-10.0, le=60.0)
     tissue_spo2_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
@@ -257,3 +256,43 @@ class ModelStatusResponse(StrictModel):
     test_brier_compromise: float
     verified_clinical_outcomes_count: int
     regulatory_notice: str
+class UpdateProfileRequest(StrictModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    phone_number: Optional[str] = None
+
+
+class ChangePasswordRequest(StrictModel):
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+    device_label: str = Field(default="Clinician Device", max_length=80)
+
+
+class SessionInfoResponse(StrictModel):
+    family_id: str
+    device_label: str
+    created_at: datetime
+    expires_at: datetime
+
+
+class WardMemberResponse(StrictModel):
+    id: str
+    full_name: str
+    email: EmailStr
+    role: RoleLiteral
+    phone_number: Optional[str] = None
+    is_active: bool
+    created_at: datetime
+
+
+class UpdateMemberRequest(StrictModel):
+    role: Optional[RoleLiteral] = None
+    is_active: Optional[bool] = None
+
+
+class InviteSummaryResponse(StrictModel):
+    id: str
+    role: RoleLiteral
+    created_at: datetime
+    expires_at: datetime
+    consumed_at: Optional[datetime] = None
+    status: Literal["active", "used", "expired"]

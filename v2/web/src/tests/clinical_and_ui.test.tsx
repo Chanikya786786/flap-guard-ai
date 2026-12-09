@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ProfilePanel } from "../components/ProfilePanel";
 import { AuthGate } from "../components/AuthGate";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -241,5 +243,50 @@ describe("AuthGate isolated forms & password toggle", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe("ProfilePanel validation & appearance switch", () => {
+  it("blocks mismatched password change and invokes theme toggle", async () => {
+    vi.spyOn(api, "listSessions").mockResolvedValue([]);
+    const onTheme = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ProfilePanel
+          user={{
+            id: "u1",
+            ward_id: "w1",
+            ward_name: "OMFS ICU",
+            is_sandbox: true,
+            full_name: "MYSUR CHANIKYA",
+            email: "admin@ward.org",
+            role: "Admin",
+            phone_number: null,
+          }}
+          theme="light"
+          onThemeChange={onTheme}
+          onProfileUpdated={vi.fn()}
+          onSignOut={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByDisplayValue("Mysur Chanikya")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /OLED ICU Night/i }));
+    expect(onTheme).toHaveBeenCalledWith("dark");
+
+    fireEvent.change(screen.getByPlaceholderText("Enter current password"), {
+      target: { value: "CurrentPass#2026" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Minimum 12 characters"), {
+      target: { value: "NewStrongPass#2026" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Repeat new password"), {
+      target: { value: "DifferentPass#2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update Password" }));
+
+    expect(await screen.findByText(/do not match/i)).toBeInTheDocument();
   });
 });

@@ -2,7 +2,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import append_audit_event
@@ -17,7 +17,13 @@ from app.schemas import (
     RefreshRequest,
     RegisterWithInviteRequest,
     TokenPairResponse,
+    ChangePasswordRequest,
+    InviteSummaryResponse,
+    SessionInfoResponse,
+    UpdateMemberRequest,
+    UpdateProfileRequest,
     UserProfileResponse,
+    WardMemberResponse,
 )
 from app.security import (
     create_access_jwt,
@@ -363,3 +369,264 @@ async def logout(
         )
         await session.commit()
     return {"revoked": True}
+@router.patch("/me", response_model=UserProfileResponse)
+async def update_me(
+    body: UpdateProfileRequest,
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> UserProfileResponse:
+    try:
+        phone = normalize_phone_number(body.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    ctx.user.full_name = body.full_name.strip()
+    ctx.user.phone_number = phone
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="CLINICIAN_PROFILE_UPDATED",
+        resource_type="user",
+        resource_id=ctx.user.id,
+        detail="Updated clinician display name / contact details",
+    )
+    await session.commit()
+    return _profile_payload(ctx.user, ctx.ward)
+
+
+@router.post("/change-password", response_model=TokenPairResponse)
+async def change_password(
+    body: ChangePasswordRequest,
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TokenPairResponse:
+    if not verify_password(ctx.user.password_hash, body.current_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect.",
+        )
+    if body.new_password == body.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your current password.",
+        )
+
+    now = utcnow()
+    ctx.user.password_hash = hash_password(body.new_password)
+    await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == ctx.user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="CLINICIAN_PASSWORD_CHANGED",
+        resource_type="user",
+        resource_id=ctx.user.id,
+        detail="Password rotated; previous refresh token families revoked.",
+    )
+    pair, _ = await _issue_token_pair(
+        session,
+        user=ctx.user,
+        ward=ctx.ward,
+        settings=settings,
+        device_label=body.device_label,
+    )
+    await session.commit()
+    return pair
+
+
+@router.get("/sessions", response_model=list[SessionInfoResponse])
+async def list_my_sessions(
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> list[SessionInfoResponse]:
+    now = utcnow()
+    res = await session.execute(
+        select(RefreshToken)
+        .where(
+            RefreshToken.user_id == ctx.user.id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        .order_by(RefreshToken.created_at.desc())
+    )
+    seen: set[str] = set()
+    items: list[SessionInfoResponse] = []
+    for tok in res.scalars().all():
+        if tok.family_id in seen:
+            continue
+        seen.add(tok.family_id)
+        items.append(
+            SessionInfoResponse(
+                family_id=tok.family_id,
+                device_label=tok.device_label,
+                created_at=tok.created_at,
+                expires_at=tok.expires_at,
+            )
+        )
+    return items
+
+
+@router.post("/sessions/{family_id}/revoke")
+async def revoke_my_session(
+    family_id: str,
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    now = utcnow()
+    res = await session.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == ctx.user.id,
+            RefreshToken.family_id == family_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    if res.rowcount == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found.")
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="SESSION_FAMILY_REVOKED",
+        resource_type="refresh_token_family",
+        resource_id=family_id,
+        detail="Clinician revoked active device session from Profile.",
+    )
+    await session.commit()
+    return {"revoked": True}
+
+
+@router.get("/members", response_model=list[WardMemberResponse])
+async def list_ward_members(
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> list[WardMemberResponse]:
+    res = await session.execute(
+        select(User).where(User.ward_id == ctx.ward.id).order_by(User.created_at.asc())
+    )
+    return [
+        WardMemberResponse(
+            id=u.id,
+            full_name=u.full_name,
+            email=u.email,
+            role=u.role,
+            phone_number=u.phone_number,
+            is_active=u.is_active,
+            created_at=u.created_at,
+        )
+        for u in res.scalars().all()
+    ]
+
+
+@router.patch("/members/{user_id}", response_model=WardMemberResponse)
+async def update_ward_member(
+    user_id: str,
+    body: UpdateMemberRequest,
+    ctx: AuthContext = Depends(require_roles("Admin")),
+    session: AsyncSession = Depends(get_session),
+) -> WardMemberResponse:
+    res = await session.execute(
+        select(User).where(User.id == user_id, User.ward_id == ctx.ward.id)
+    )
+    target = res.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ward clinician not found.")
+
+    if target.id == ctx.user.id and body.is_active is False:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot deactivate your own Admin account.",
+        )
+
+    removing_admin = target.role == "Admin" and (
+        (body.role is not None and body.role != "Admin") or (body.is_active is False)
+    )
+    if removing_admin:
+        cnt_res = await session.execute(
+            select(func.count(User.id)).where(
+                User.ward_id == ctx.ward.id,
+                User.role == "Admin",
+                User.is_active.is_(True),
+            )
+        )
+        if (cnt_res.scalar_one() or 0) <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ward must retain at least one active Admin.",
+            )
+
+    changes: list[str] = []
+    if body.role is not None and body.role != target.role:
+        changes.append(f"role={target.role}->{body.role}")
+        target.role = body.role
+    if body.is_active is not None and body.is_active != target.is_active:
+        changes.append(f"active={target.is_active}->{body.is_active}")
+        target.is_active = body.is_active
+        if not target.is_active:
+            await session.execute(
+                update(RefreshToken)
+                .where(RefreshToken.user_id == target.id, RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=utcnow())
+            )
+
+    if changes:
+        await append_audit_event(
+            session,
+            ward_id=ctx.ward.id,
+            actor_user_id=ctx.user.id,
+            action="WARD_MEMBER_UPDATED",
+            resource_type="user",
+            resource_id=target.id,
+            detail=", ".join(changes),
+        )
+        await session.commit()
+
+    return WardMemberResponse(
+        id=target.id,
+        full_name=target.full_name,
+        email=target.email,
+        role=target.role,
+        phone_number=target.phone_number,
+        is_active=target.is_active,
+        created_at=target.created_at,
+    )
+
+
+@router.get("/invites", response_model=list[InviteSummaryResponse])
+async def list_ward_invites(
+    ctx: AuthContext = Depends(require_roles("Admin")),
+    session: AsyncSession = Depends(get_session),
+) -> list[InviteSummaryResponse]:
+    now = utcnow()
+    res = await session.execute(
+        select(WardInvite)
+        .where(WardInvite.ward_id == ctx.ward.id)
+        .order_by(WardInvite.created_at.desc())
+        .limit(50)
+    )
+    rows: list[InviteSummaryResponse] = []
+    for inv in res.scalars().all():
+        if inv.consumed_at is not None:
+            st = "used"
+        elif ensure_utc(inv.expires_at) <= now:
+            st = "expired"
+        else:
+            st = "active"
+        rows.append(
+            InviteSummaryResponse(
+                id=inv.id,
+                role=inv.role,
+                created_at=inv.created_at,
+                expires_at=inv.expires_at,
+                consumed_at=inv.consumed_at,
+                status=st,
+            )
+        )
+    return rows

@@ -6,14 +6,17 @@ import type {
   ClinicalAlert,
   CreateAssessmentPayload,
   InviteResponse,
+  InviteSummary,
   ModelStatus,
   OutcomeRecord,
   Patient,
   Role,
+  SessionInfo,
   ShiftHandoff,
   TokenPairResponse,
   UserProfile,
   VisionAnalyzeResponse,
+  WardMember,
 } from "./types";
 
 const REFRESH_STORAGE_KEY = "fg_v2_refresh_token";
@@ -196,6 +199,49 @@ export const api = {
 
   getMe() {
     return apiFetch<UserProfile>("/api/v2/auth/me");
+  },
+
+  updateMe(payload: { full_name: string; phone_number?: string | null }) {
+    return apiFetch<UserProfile>("/api/v2/auth/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  changePassword(current_password: string, new_password: string) {
+    return apiFetch<TokenPairResponse>("/api/v2/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({
+        current_password,
+        new_password,
+        device_label: "FlapGuard Web PWA",
+      }),
+    });
+  },
+
+  listSessions() {
+    return apiFetch<SessionInfo[]>("/api/v2/auth/sessions");
+  },
+
+  revokeSession(familyId: string) {
+    return apiFetch<{ revoked: boolean }>(`/api/v2/auth/sessions/${familyId}/revoke`, {
+      method: "POST",
+    });
+  },
+
+  listMembers() {
+    return apiFetch<WardMember[]>("/api/v2/auth/members");
+  },
+
+  updateMember(userId: string, payload: { role?: Role; is_active?: boolean }) {
+    return apiFetch<WardMember>(`/api/v2/auth/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listInvites() {
+    return apiFetch<InviteSummary[]>("/api/v2/auth/invites");
   },
 
   createInvite(role: Role, expires_in_hours = 24) {

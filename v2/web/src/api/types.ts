@@ -179,3 +179,29 @@ export interface AuditEventRow {
   detail: string;
   event_hash: string;
 }
+
+export interface SessionInfo {
+  family_id: string;
+  device_label: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface WardMember {
+  id: string;
+  full_name: string;
+  email: string;
+  role: Role;
+  phone_number: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface InviteSummary {
+  id: string;
+  role: Role;
+  created_at: string;
+  expires_at: string;
+  consumed_at: string | null;
+  status: "active" | "used" | "expired";
+}

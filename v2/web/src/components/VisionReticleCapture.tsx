@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, AlertTriangle, Upload, X } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, Upload, X } from "lucide-react";
 import { api } from "../api/client";
 import type { VisionAnalyzeResponse } from "../api/types";
 
@@ -22,6 +22,7 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
   const [flapDataUrl, setFlapDataUrl] = useState<string | null>(null);
   const [controlDataUrl, setControlDataUrl] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VisionAnalyzeResponse | null>(null);
@@ -32,6 +33,7 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
+    setVideoReady(false);
     setCameraActive(false);
   };
 
@@ -42,32 +44,61 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!cameraActive || !streamRef.current || !videoRef.current) return;
+    const videoEl = videoRef.current;
+    videoEl.srcObject = streamRef.current;
+    const onReady = () => {
+      if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        setVideoReady(true);
+      }
+    };
+    videoEl.addEventListener("loadedmetadata", onReady);
+    videoEl.addEventListener("canplay", onReady);
+    void videoEl.play().catch(() => {
+      setError("Browser blocked video preview autoplay. Use Upload Flap Photo instead.");
+    });
+    const timer = window.setTimeout(() => {
+      if (videoEl.videoWidth === 0) {
+        setError("Camera opened but no live video frames arrived (check camera shutter or switch to Upload Flap Photo).");
+      }
+    }, 3500);
+    return () => {
+      window.clearTimeout(timer);
+      videoEl.removeEventListener("loadedmetadata", onReady);
+      videoEl.removeEventListener("canplay", onReady);
+    };
+  }, [cameraActive]);
+
   const startCamera = async () => {
     setError(null);
+    setVideoReady(false);
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("Camera stream unavailable in this browser; upload a flap photograph instead.");
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 960 } },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      }
       streamRef.current = stream;
       setCameraActive(true);
-      requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play();
-        }
-      });
     } catch {
-      setError("Camera permission denied or unavailable. Use file upload below.");
+      setError("No webcam detected or camera permission denied. Use Upload Flap Photo below.");
     }
   };
 
   const captureReticleFrame = () => {
     const v = videoRef.current;
-    if (!v || v.videoWidth === 0) return;
+    if (!v || v.videoWidth === 0) {
+      setError("Camera frame is not ready yet. Check your webcam or upload a photo instead.");
+      return;
+    }
     const canvas = document.createElement("canvas");
     canvas.width = v.videoWidth;
     canvas.height = v.videoHeight;
@@ -110,6 +141,7 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
       if (target === "flap") {
         setFlapDataUrl(url);
         setResult(null);
+        setError(null);
         onVisionPassed(null);
       } else {
         setControlDataUrl(url);
@@ -136,6 +168,7 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
               setFlapDataUrl(null);
               setControlDataUrl(null);
               setResult(null);
+              setError(null);
               onVisionPassed(null);
             }}
           >
@@ -145,13 +178,20 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
       </div>
 
       {cameraActive && (
-        <div className="reticle-stage">
-          <video ref={videoRef} playsInline muted className="reticle-media" />
+        <div className="reticle-stage centered-stage">
+          <video ref={videoRef} playsInline muted autoPlay className="reticle-media" />
           <div className="reticle-frame" aria-hidden="true">
-            <span className="reticle-tag">Center Flap ROI (35%)</span>
+            <span className="reticle-tag">
+              {videoReady ? "Center Flap ROI (35%)" : "Connecting camera..."}
+            </span>
           </div>
           <div className="reticle-controls">
-            <button type="button" className="btn-primary" onClick={captureReticleFrame}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!videoReady}
+              onClick={captureReticleFrame}
+            >
               Capture Frame
             </button>
             <button type="button" className="btn-secondary" onClick={stopCamera}>
