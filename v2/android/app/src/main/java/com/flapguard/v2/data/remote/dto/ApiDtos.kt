@@ -43,22 +43,90 @@ data class InviteResponseDto(
     @SerializedName("expires_at") val expiresAt: String,
 )
 
+data class InviteSummaryDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("role") val role: String,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("expires_at") val expiresAt: String,
+    @SerializedName("consumed_at") val consumedAt: String? = null,
+    @SerializedName("status") val status: String,
+)
+
 data class UserProfileDto(
     @SerializedName("id") val id: String,
     @SerializedName("ward_id") val wardId: String,
     @SerializedName("ward_name") val wardName: String,
+    @SerializedName("ward_specialty") val wardSpecialty: String = "Microvascular Reconstruction",
     @SerializedName("is_sandbox") val isSandbox: Boolean,
     @SerializedName("full_name") val fullName: String,
     @SerializedName("email") val email: String,
     @SerializedName("role") val role: String,
     @SerializedName("phone_number") val phoneNumber: String? = null,
+    @SerializedName("avatar_data_url") val avatarDataUrl: String? = null,
 )
 
 data class TokenPairDto(
     @SerializedName("access_token") val accessToken: String,
     @SerializedName("refresh_token") val refreshToken: String,
     @SerializedName("expires_in") val expiresIn: Int,
+    @SerializedName("session_family_id") val sessionFamilyId: String? = null,
     @SerializedName("user") val user: UserProfileDto,
+)
+
+data class UpdateProfileRequest(
+    @SerializedName("full_name") val fullName: String,
+    @SerializedName("phone_number") val phoneNumber: String? = null,
+    @SerializedName("avatar_data_url") val avatarDataUrl: String? = null,
+    @SerializedName("clear_avatar") val clearAvatar: Boolean = false,
+)
+
+data class ChangePasswordRequest(
+    @SerializedName("current_password") val currentPassword: String,
+    @SerializedName("new_password") val newPassword: String,
+    @SerializedName("device_label") val deviceLabel: String = "FlapGuard v2 Android",
+)
+
+data class SessionInfoDto(
+    @SerializedName("family_id") val familyId: String,
+    @SerializedName("device_label") val deviceLabel: String,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("expires_at") val expiresAt: String,
+)
+
+data class RevokeOtherSessionsRequest(
+    @SerializedName("keep_family_id") val keepFamilyId: String,
+)
+
+data class RevokeCountDto(
+    @SerializedName("revoked_count") val revokedCount: Int,
+)
+
+data class WardMemberDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("full_name") val fullName: String,
+    @SerializedName("email") val email: String,
+    @SerializedName("role") val role: String,
+    @SerializedName("phone_number") val phoneNumber: String? = null,
+    @SerializedName("avatar_data_url") val avatarDataUrl: String? = null,
+    @SerializedName("is_active") val isActive: Boolean = true,
+    @SerializedName("created_at") val createdAt: String = "",
+)
+
+data class UpdateMemberRequest(
+    @SerializedName("role") val role: String? = null,
+    @SerializedName("is_active") val isActive: Boolean? = null,
+)
+
+data class UpdateWardRequest(
+    @SerializedName("name") val name: String,
+    @SerializedName("specialty") val specialty: String,
+)
+
+data class WardSettingsDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("specialty") val specialty: String,
+    @SerializedName("is_sandbox") val isSandbox: Boolean,
 )
 
 data class CreatePatientRequest(
@@ -69,6 +137,15 @@ data class CreatePatientRequest(
     @SerializedName("reconstruction_site") val reconstructionSite: String,
     @SerializedName("hours_post_op") val hoursPostOp: Double = 0.0,
     @SerializedName("check_interval_hours") val checkIntervalHours: Int = 1,
+)
+
+data class UpdatePatientRequest(
+    @SerializedName("full_name") val fullName: String? = null,
+    @SerializedName("age") val age: Int? = null,
+    @SerializedName("flap_type") val flapType: String? = null,
+    @SerializedName("reconstruction_site") val reconstructionSite: String? = null,
+    @SerializedName("check_interval_hours") val checkIntervalHours: Int? = null,
+    @SerializedName("is_discharged") val isDischarged: Boolean? = null,
 )
 
 data class PatientDto(
@@ -82,6 +159,12 @@ data class PatientDto(
     @SerializedName("surgery_completed_at") val surgeryCompletedAt: String,
     @SerializedName("check_interval_hours") val checkIntervalHours: Int,
     @SerializedName("is_discharged") val isDischarged: Boolean,
+    @SerializedName("latest_assessment_at") val latestAssessmentAt: String? = null,
+    @SerializedName("latest_classification") val latestClassification: String? = null,
+    @SerializedName("latest_risk_band") val latestRiskBand: String? = null,
+    @SerializedName("latest_risk_score") val latestRiskScore: Double? = null,
+    @SerializedName("is_overdue") val isOverdue: Boolean = false,
+    @SerializedName("open_alert_count") val openAlertCount: Int = 0,
 )
 
 data class CreateAssessmentRequest(

@@ -22,14 +22,55 @@ interface FlapGuardApiService {
     @GET("/api/v2/auth/me")
     suspend fun getMe(): UserProfileDto
 
+    @PATCH("/api/v2/auth/me")
+    suspend fun updateMe(@Body body: UpdateProfileRequest): UserProfileDto
+
+    @POST("/api/v2/auth/change-password")
+    suspend fun changePassword(@Body body: ChangePasswordRequest): TokenPairDto
+
+    @GET("/api/v2/auth/sessions")
+    suspend fun listSessions(): List<SessionInfoDto>
+
+    @POST("/api/v2/auth/sessions/{family_id}/revoke")
+    suspend fun revokeSession(@Path("family_id") familyId: String): Map<String, Boolean>
+
+    @POST("/api/v2/auth/sessions/revoke-others")
+    suspend fun revokeOtherSessions(@Body body: RevokeOtherSessionsRequest): RevokeCountDto
+
+    @GET("/api/v2/auth/members")
+    suspend fun listMembers(): List<WardMemberDto>
+
+    @PATCH("/api/v2/auth/members/{user_id}")
+    suspend fun updateMember(
+        @Path("user_id") userId: String,
+        @Body body: UpdateMemberRequest,
+    ): WardMemberDto
+
+    @GET("/api/v2/auth/invites")
+    suspend fun listInvites(): List<InviteSummaryDto>
+
     @POST("/api/v2/auth/invites")
     suspend fun createInvite(@Body body: CreateInviteRequest): InviteResponseDto
 
+    @DELETE("/api/v2/auth/invites/{invite_id}")
+    suspend fun revokeInvite(@Path("invite_id") inviteId: String): Map<String, Boolean>
+
+    @PATCH("/api/v2/auth/ward")
+    suspend fun updateWard(@Body body: UpdateWardRequest): WardSettingsDto
+
     @GET("/api/v2/patients")
-    suspend fun listPatients(): List<PatientDto>
+    suspend fun listPatients(
+        @Query("include_discharged") includeDischarged: Boolean = true,
+    ): List<PatientDto>
 
     @POST("/api/v2/patients")
     suspend fun enrollPatient(@Body body: CreatePatientRequest): PatientDto
+
+    @PATCH("/api/v2/patients/{id}")
+    suspend fun updatePatient(
+        @Path("id") patientId: String,
+        @Body body: UpdatePatientRequest,
+    ): PatientDto
 
     @POST("/api/v2/patients/sandbox-seed")
     suspend fun seedSandbox(): SandboxSeedDto

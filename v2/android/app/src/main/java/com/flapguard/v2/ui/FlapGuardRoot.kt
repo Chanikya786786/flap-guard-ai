@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,10 +29,9 @@ import com.flapguard.v2.R
 import com.flapguard.v2.data.remote.dto.*
 import com.flapguard.v2.domain.ClinicalMath
 import com.flapguard.v2.security.SessionVault
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import androidx.compose.ui.platform.LocalContext
+import com.flapguard.v2.ui.components.AvatarCircle
+import com.flapguard.v2.ui.components.ProfileTab
+import com.flapguard.v2.ui.components.TeamOpsTab
 import com.flapguard.v2.ui.components.TimeScaledTrendCanvas
 import com.flapguard.v2.ui.components.VisionReticleSection
 import com.flapguard.v2.ui.theme.*
@@ -289,14 +287,28 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(if (user.isSandbox) "${user.wardName} (SANDBOX)" else user.wardName, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(
-                            "${ClinicalMath.formatClinicianName(user.fullName)} \u00b7 ${user.role}" +
-                                if (state.pendingOutboxCount > 0) " \u00b7 ${state.pendingOutboxCount} offline queued" else "",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AvatarCircle(
+                            name = user.fullName,
+                            avatarDataUrl = user.avatarDataUrl,
+                            size = 34.dp,
+                            onClick = { vm.selectTab(MainTab.PROFILE) },
                         )
+                        Column {
+                            Text(
+                                if (user.isSandbox) "${user.wardName} (SANDBOX)" else user.wardName,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                            )
+                            Text(
+                                "${ClinicalMath.formatClinicianName(user.fullName)} \u00b7 ${user.role}" +
+                                    if (state.pendingOutboxCount > 0) " \u00b7 ${state.pendingOutboxCount} queued" else "",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -322,13 +334,13 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                     selected = state.activeTab == MainTab.WARD,
                     onClick = { vm.selectTab(MainTab.WARD) },
                     icon = { Icon(Icons.Default.LocalHospital, contentDescription = "Ward") },
-                    label = { Text("Ward") },
+                    label = { Text("Ward", fontSize = 11.sp) },
                 )
                 NavigationBarItem(
                     selected = state.activeTab == MainTab.ASSESS,
                     onClick = { vm.selectTab(MainTab.ASSESS) },
                     icon = { Icon(Icons.Default.MonitorHeart, contentDescription = "Assess") },
-                    label = { Text("Assess") },
+                    label = { Text("Assess", fontSize = 11.sp) },
                 )
                 NavigationBarItem(
                     selected = state.activeTab == MainTab.ALERTS,
@@ -338,13 +350,19 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                             if (state.openAlerts.isNotEmpty()) Badge { Text("${state.openAlerts.size}") }
                         }) { Icon(Icons.Default.Notifications, contentDescription = "Alerts") }
                     },
-                    label = { Text("Alerts") },
+                    label = { Text("Alerts", fontSize = 11.sp) },
                 )
                 NavigationBarItem(
-                    selected = state.activeTab == MainTab.GOVERNANCE,
-                    onClick = { vm.selectTab(MainTab.GOVERNANCE) },
-                    icon = { Icon(Icons.Default.VerifiedUser, contentDescription = "Audit") },
-                    label = { Text("SBAR & Sec") },
+                    selected = state.activeTab == MainTab.TEAM,
+                    onClick = { vm.selectTab(MainTab.TEAM) },
+                    icon = { Icon(Icons.Default.VerifiedUser, contentDescription = "Team") },
+                    label = { Text("Team", fontSize = 11.sp) },
+                )
+                NavigationBarItem(
+                    selected = state.activeTab == MainTab.PROFILE,
+                    onClick = { vm.selectTab(MainTab.PROFILE) },
+                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
+                    label = { Text("Profile", fontSize = 11.sp) },
                 )
             }
         },
@@ -387,7 +405,8 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                 MainTab.WARD -> WardTab(state = state, vm = vm)
                 MainTab.ASSESS -> AssessTab(state = state, vm = vm)
                 MainTab.ALERTS -> AlertsTab(state = state, vm = vm)
-                MainTab.GOVERNANCE -> GovernanceTab(state = state, vm = vm)
+                MainTab.TEAM -> TeamOpsTab(state = state, vm = vm)
+                MainTab.PROFILE -> ProfileTab(state = state, vm = vm)
             }
         }
     }
@@ -405,9 +424,58 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
     val user = state.user ?: return
     var voidTarget by remember { mutableStateOf<AssessmentDto?>(null) }
     var showOutcomeDialog by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var showArchived by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 84.dp)) {
-        if (user.isSandbox && (user.role == "Admin" || user.role == "Surgeon")) {
+    val activePatients = remember(state.patients) { state.patients.filter { !it.isDischarged } }
+    val archivedPatients = remember(state.patients) { state.patients.filter { it.isDischarged } }
+    val dueOrBaselineCount = remember(activePatients) {
+        activePatients.count {
+            val k = ClinicalMath.derivePatientStatus(it).key
+            k == "baseline" || k == "overdue" || k == "warning" || k == "critical"
+        }
+    }
+    val visiblePatients = remember(activePatients, archivedPatients, showArchived, search) {
+        val base = if (showArchived) archivedPatients else activePatients
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) base else base.filter {
+            it.fullName.lowercase().contains(q) || it.mrn.lowercase().contains(q) || it.flapType.lowercase().contains(q)
+        }
+    }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 84.dp)) {
+        // Overview KPI Strip
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                KpiMiniCard("Active", "${activePatients.size}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                KpiMiniCard("Due/Base", "$dueOrBaselineCount", if (dueOrBaselineCount > 0) ClinicalAmber else ClinicalGreen, Modifier.weight(1f))
+                KpiMiniCard("Alerts", "${state.openAlerts.size}", if (state.openAlerts.isNotEmpty()) ClinicalRed else ClinicalGreen, Modifier.weight(1f))
+            }
+        }
+
+        // Active / Archived Filter + Search
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !showArchived, onClick = { showArchived = false }, label = { Text("Active (${activePatients.size})") })
+                    FilterChip(selected = showArchived, onClick = { showArchived = true }, label = { Text("Archived (${archivedPatients.size})") })
+                }
+                if (state.patients.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        placeholder = { Text("Search name, MRN, flap...", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                }
+            }
+        }
+
+        if (user.isSandbox && (user.role == "Admin" || user.role == "Surgeon") && state.patients.isEmpty()) {
             item {
                 OutlinedButton(onClick = { vm.seedSandbox() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Seed Synthetic Sandbox Cases")
@@ -415,19 +483,27 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
             }
         }
 
-        if (state.patients.isEmpty()) {
+        if (visiblePatients.isEmpty()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "No active patients in ${user.wardName}. Tap + to enroll a free-flap case.",
-                        modifier = Modifier.padding(20.dp),
+                        if (showArchived) "No discharged patients archived yet."
+                        else "No matching active patients in ${user.wardName}. Tap + to enroll.",
+                        modifier = Modifier.padding(18.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         } else {
-            items(state.patients, key = { it.id }) { p ->
+            items(visiblePatients, key = { it.id }) { p ->
                 val selected = p.id == state.selectedPatient?.id
+                val st = ClinicalMath.derivePatientStatus(p)
+                val badgeColor = when (st.tone) {
+                    "critical" -> ClinicalRed
+                    "warning" -> ClinicalAmber
+                    "normal" -> ClinicalGreen
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Card(
                     modifier = Modifier.fillMaxWidth().clickable { vm.selectPatient(p.id) },
                     shape = RoundedCornerShape(16.dp),
@@ -436,17 +512,44 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
                     ),
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(p.fullName, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(p.mrn, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.fullName, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = badgeColor.copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    st.label,
+                                    color = badgeColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
                         }
                         Text("${p.flapType} \u2014 ${p.reconstructionSite}", fontSize = 13.sp)
-                        Text("${p.age}y \u00b7 Q${p.checkIntervalHours}h check schedule", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${p.mrn} \u00b7 ${p.age}y \u00b7 Q${p.checkIntervalHours}h check schedule", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
 
             state.selectedPatient?.let { patient ->
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { showEditDialog = true }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Edit", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { vm.updatePatient(patient.id, UpdatePatientRequest(isDischarged = !patient.isDischarged)) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (patient.isDischarged) "Re-Admit" else "Discharge", fontSize = 12.sp)
+                        }
+                    }
+                }
+
                 item {
                     TimeScaledTrendCanvas(assessments = state.selectedSeries)
                 }
@@ -498,6 +601,51 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
         }
     }
 
+    val activePatient = state.selectedPatient
+    if (showEditDialog && activePatient != null) {
+        var eName by remember(activePatient.id) { mutableStateOf(activePatient.fullName) }
+        var eAge by remember(activePatient.id) { mutableStateOf(activePatient.age.toString()) }
+        var eFlap by remember(activePatient.id) { mutableStateOf(activePatient.flapType) }
+        var eSite by remember(activePatient.id) { mutableStateOf(activePatient.reconstructionSite) }
+        var eInterval by remember(activePatient.id) { mutableStateOf(activePatient.checkIntervalHours.toString()) }
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text("Edit Patient (${activePatient.mrn})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = eName, onValueChange = { eName = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = eAge, onValueChange = { eAge = it }, label = { Text("Age") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(value = eInterval, onValueChange = { eInterval = it }, label = { Text("Check (h)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                    }
+                    OutlinedTextField(value = eFlap, onValueChange = { eFlap = it }, label = { Text("Flap Type") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = eSite, onValueChange = { eSite = it }, label = { Text("Site") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                val ageInt = eAge.trim().toIntOrNull()
+                val intInt = eInterval.trim().toIntOrNull()
+                val ok = eName.trim().length >= 2 && eFlap.trim().length >= 2 && eSite.trim().length >= 2 && ageInt in 0..120 && intInt in 1..24
+                TextButton(
+                    enabled = ok,
+                    onClick = {
+                        vm.updatePatient(
+                            activePatient.id,
+                            UpdatePatientRequest(
+                                fullName = eName.trim(),
+                                age = ageInt,
+                                flapType = eFlap.trim(),
+                                reconstructionSite = eSite.trim(),
+                                checkIntervalHours = intInt,
+                            ),
+                        ) { showEditDialog = false }
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showEditDialog = false }) { Text("Cancel") } },
+        )
+    }
+
     voidTarget?.let { target ->
         var reason by remember { mutableStateOf("") }
         AlertDialog(
@@ -522,7 +670,6 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
         )
     }
 
-    val activePatient = state.selectedPatient
     if (showOutcomeDialog && activePatient != null) {
         val pid = activePatient.id
         var diag by remember { mutableStateOf("Normal") }
@@ -550,11 +697,27 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
 }
 
 @Composable
+private fun KpiMiniCard(label: String, value: String, tint: Color, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(14.dp)) {
+        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.Start) {
+            Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = tint)
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 private fun AssessTab(state: UiState, vm: MainViewModel) {
     val patient = state.selectedPatient
     if (patient == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Enroll or select a patient in Ward first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    if (patient.isDischarged) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("${patient.fullName} is discharged. Re-admit or select an active patient.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
@@ -737,24 +900,26 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
     var showHistory by remember { mutableStateOf(false) }
     var ackTarget by remember { mutableStateOf<AlertDto?>(null) }
     val list = if (showHistory) state.ackAlerts else state.openAlerts
+    val patientMap = remember(state.patients) { state.patients.associateBy { it.id } }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !showHistory, onClick = { showHistory = false }, label = { Text("Needs Action (${state.openAlerts.size})") })
-            FilterChip(selected = showHistory, onClick = { showHistory = true }, label = { Text("History (${state.ackAlerts.size})") })
+            FilterChip(selected = showHistory, onClick = { showHistory = true }, label = { Text("Resolved (${state.ackAlerts.size})") })
         }
 
         if (list.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No ${if (showHistory) "acknowledged" else "open"} clinical alerts.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No ${if (showHistory) "resolved" else "open"} clinical alerts.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(list, key = { it.id }) { a ->
+                    val pat = patientMap[a.patientId]
                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(a.etiology, fontWeight = FontWeight.Bold)
+                                Text(pat?.let { "${it.fullName} (${it.mrn})" } ?: a.etiology, fontWeight = FontWeight.Bold)
                                 Text(
                                     if (a.occurrenceCount > 1) "${a.severity.uppercase()} \u00b7 x${a.occurrenceCount}" else a.severity.uppercase(),
                                     color = ClinicalRed,
@@ -805,164 +970,6 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
                 ) { Text("Confirm") }
             },
             dismissButton = { TextButton(onClick = { ackTarget = null }) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun GovernanceTab(state: UiState, vm: MainViewModel) {
-    val user = state.user ?: return
-    var showInSessionServerDialog by remember { mutableStateOf(false) }
-
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("SBAR Shift Handoff", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Button(onClick = { vm.createHandoff() }) { Text("Lock SBAR") }
-                    }
-                    state.handoffs.take(3).forEach { h ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(h.sbarText, fontSize = 12.sp)
-                                if (h.acknowledgedAt == null) {
-                                    val isSelf = h.outgoingUserId == user.id
-                                    Button(onClick = { vm.signOffHandoff(h.id) }, enabled = !isSelf) {
-                                        Text(if (isSelf) "Awaiting Incoming Clinician" else "Accept & Sign Off")
-                                    }
-                                } else {
-                                    Text("Signed Off", color = ClinicalGreen, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        state.modelStatus?.let { ms ->
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Conformal Model Status", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text(
-                            "90% Coverage: ${"%.1f".format(ms.empiricalCoverage90 * 100)}% \u00b7 Avg Set: ${"%.2f".format(ms.meanConformalSetSize)} \u00b7 Acc: ${"%.1f".format(ms.testAccuracy * 100)}%",
-                            fontSize = 12.5.sp,
-                        )
-                        Text("Verified Outcomes: ${ms.verifiedClinicalOutcomesCount} \u00b7 ${ms.modelVersion}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(ms.regulatoryNotice, fontSize = 11.5.sp, color = ClinicalAmber)
-                    }
-                }
-            }
-        }
-
-        state.auditVerify?.let { av ->
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Hash-Chained Audit Log", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text(
-                            if (av.valid) "Verified Intact (${av.checkedEvents} SHA-256 chained events)"
-                            else "TAMPER DETECTED at seq #${av.brokenSeq}",
-                            color = if (av.valid) ClinicalGreen else ClinicalRed,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (user.role == "Admin") {
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Admin Ward Invites", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Surgeon", "Nurse", "Resident").forEach { r ->
-                                OutlinedButton(onClick = { vm.createInvite(r) }) { Text(r, fontSize = 12.sp) }
-                            }
-                        }
-                        val ctx = LocalContext.current
-                        var copied by remember(state.latestInvite?.inviteId) { mutableStateOf(false) }
-                        state.latestInvite?.let { inv ->
-                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Single-Use ${inv.role} Token", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    Text(inv.inviteToken, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
-                                    OutlinedButton(onClick = {
-                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("FlapGuard Invite", inv.inviteToken))
-                                        copied = true
-                                    }) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(if (copied) "Copied to Clipboard" else "Copy Invite Token", fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Device Security (MASVS-L2)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Biometric AppLock", fontWeight = FontWeight.Medium)
-                            Text("Process-wide lock on backgrounding", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = state.appLockEnabled, onCheckedChange = { vm.toggleAppLock(it) })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Screen Privacy (FLAG_SECURE)", fontWeight = FontWeight.Medium)
-                            Text("Blocks screenshots & app-switcher previews", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = state.screenPrivacyEnabled, onCheckedChange = { vm.toggleScreenPrivacy(it) })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("API Server Endpoint", fontWeight = FontWeight.Medium)
-                            Text(state.serverUrl, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { showInSessionServerDialog = true }) { Text("Switch") }
-                    }
-                    HorizontalDivider()
-                    OutlinedButton(onClick = { vm.logout() }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sign Out & Wipe Encrypted Local Cache", color = ClinicalRed)
-                    }
-                }
-            }
-        }
-    }
-
-    if (showInSessionServerDialog) {
-        var urlInput by remember { mutableStateOf(state.serverUrl) }
-        AlertDialog(
-            onDismissRequest = { showInSessionServerDialog = false },
-            title = { Text("Switch v2 Backend Server") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Use http://127.0.0.1:8000 (USB adb reverse) or your HTTPS cloud URL.", fontSize = 12.5.sp)
-                    OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.setServerUrl(urlInput)
-                    showInSessionServerDialog = false
-                    vm.syncAll()
-                }) { Text("Save & Sync") }
-            },
-            dismissButton = { TextButton(onClick = { showInSessionServerDialog = false }) { Text("Cancel") } },
         )
     }
 }

@@ -1,6 +1,7 @@
 package com.flapguard.v2.domain
 
 import com.flapguard.v2.data.remote.dto.AssessmentDto
+import com.flapguard.v2.data.remote.dto.PatientDto
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Locale
@@ -75,6 +76,12 @@ data class AssessmentValidation(
     val spo2: Double? = null,
     val doppler: Double? = null,
     val modalityCount: Int = 0,
+)
+
+data class PatientStatusBadge(
+    val key: String,
+    val label: String,
+    val tone: String,
 )
 
 object ClinicalMath {
@@ -282,5 +289,35 @@ object ClinicalMath {
         return t.lowercase(Locale.US).split(Regex("\\s+")).joinToString(" ") { w ->
             w.replaceFirstChar { it.titlecase(Locale.US) }
         }
+    }
+
+    fun getInitials(raw: String): String {
+        val honorifics = setOf("dr", "mr", "ms", "mrs", "prof", "nurse")
+        val words = formatClinicianName(raw)
+            .split(Regex("\\s+"))
+            .map { it.replace(Regex("[^A-Za-z0-9]"), "") }
+            .filter { it.isNotEmpty() && !honorifics.contains(it.lowercase(Locale.US)) }
+        return when {
+            words.size >= 2 -> "${words.first()[0]}${words.last()[0]}".uppercase(Locale.US)
+            words.size == 1 -> words.first().take(2).uppercase(Locale.US)
+            else -> "FG"
+        }
+    }
+
+    fun derivePatientStatus(patient: PatientDto): PatientStatusBadge {
+        if (patient.isDischarged) return PatientStatusBadge("discharged", "Discharged", "neutral")
+        if (patient.openAlertCount > 0 || patient.latestRiskBand == "critical") {
+            return PatientStatusBadge("critical", patient.latestClassification ?: "Critical Alert", "critical")
+        }
+        if (patient.latestRiskBand == "warning" || patient.latestRiskBand == "watch") {
+            return PatientStatusBadge("warning", patient.latestClassification ?: "Watch Closely", "warning")
+        }
+        if (patient.latestAssessmentAt.isNullOrBlank()) {
+            return PatientStatusBadge("baseline", "Awaiting Baseline", "neutral")
+        }
+        if (patient.isOverdue) {
+            return PatientStatusBadge("overdue", "Check Overdue", "warning")
+        }
+        return PatientStatusBadge("normal", "Stable", "normal")
     }
 }

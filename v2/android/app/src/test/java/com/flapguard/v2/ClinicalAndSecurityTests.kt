@@ -1,5 +1,8 @@
 package com.flapguard.v2
 
+import com.flapguard.v2.data.remote.dto.PatientDto
+import com.flapguard.v2.data.remote.dto.UpdateProfileRequest
+
 import com.flapguard.v2.data.remote.TokenRefreshAuthenticator
 import com.flapguard.v2.data.remote.TokenStore
 import com.flapguard.v2.data.remote.dto.AssessmentDto
@@ -193,5 +196,28 @@ class ClinicalAndSecurityTests {
 
         val reqJson = Gson().toJson(CreateAssessmentRequest(tissueSpo2Pct = 94.0, dopplerFlowCms = 18.0, recordedAt = "2026-12-09T09:15:00Z"))
         assertTrue(reqJson.contains("\"recorded_at\":\"2026-12-09T09:15:00Z\""))
+    }
+
+    @Test
+    fun milestone10_initialsStatusAndParityDtos_verified() {
+        assertEquals("MC", ClinicalMath.getInitials("Mysur Chanikya"))
+        assertEquals("MN", ClinicalMath.getInitials("Dr. Meera Nair"))
+
+        val awaiting = PatientDto(
+            id = "p1", wardId = "w1", mrn = "SBX-1", fullName = "Case A",
+            age = 50, flapType = "ALT", reconstructionSite = "Jaw",
+            surgeryCompletedAt = "2026-12-09T00:00:00Z", checkIntervalHours = 1,
+            isDischarged = false, latestAssessmentAt = null,
+        )
+        assertEquals("Awaiting Baseline", ClinicalMath.derivePatientStatus(awaiting).label)
+
+        val overdue = awaiting.copy(latestAssessmentAt = "2026-12-09T01:00:00Z", isOverdue = true)
+        assertEquals("Check Overdue", ClinicalMath.derivePatientStatus(overdue).label)
+
+        val discharged = awaiting.copy(isDischarged = true)
+        assertEquals("Discharged", ClinicalMath.derivePatientStatus(discharged).label)
+
+        val updJson = Gson().toJson(UpdateProfileRequest(fullName = "Mysur Chanikya", clearAvatar = true))
+        assertTrue(updJson.contains("\"clear_avatar\":true"))
     }
 }

@@ -6,12 +6,16 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.media.ExifInterface
+import android.media.ImageReader
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
@@ -28,6 +32,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.*
@@ -51,13 +57,14 @@ import com.flapguard.v2.data.remote.dto.VisionAnalyzeResponseDto
 import com.flapguard.v2.ui.theme.ClinicalAmber
 import com.flapguard.v2.ui.theme.ClinicalGreen
 import com.flapguard.v2.ui.theme.ClinicalRed
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private fun encodeBitmapToDataUrl(raw: Bitmap, maxDim: Int = 960): String {
+private fun encodeBitmapToDataUrl(raw: Bitmap, maxDim: Int = 1280): String {
     val scale = if (max(raw.width, raw.height) > maxDim) {
         maxDim.toFloat() / max(raw.width, raw.height).toFloat()
     } else 1f
@@ -75,7 +82,48 @@ private fun encodeBitmapToDataUrl(raw: Bitmap, maxDim: Int = 960): String {
     return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }
 
-private fun decodeUriToBitmap(context: Context, uri: Uri, maxDim: Int = 960): Bitmap? {
+private fun decodeJpegBytesUpright(bytes: ByteArray, fallbackDegrees: Int, maxDim: Int = 1440): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxDim * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+
+        val exifRot = try {
+            when (ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                ExifInterface.ORIENTATION_NORMAL -> 0
+                else -> -1
+            }
+        } catch (_: Exception) {
+            -1
+        }
+        val degrees = when {
+            exifRot > 0 -> exifRot
+            exifRot == 0 -> 0
+            fallbackDegrees != 0 && decoded.width > decoded.height -> fallbackDegrees
+            else -> 0
+        }
+        if (degrees == 0) {
+            decoded
+        } else {
+            val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
+            val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            if (rotated !== decoded) decoded.recycle()
+            rotated
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun decodeUriToBitmap(context: Context, uri: Uri, maxDim: Int = 1280): Bitmap? {
     return try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -155,7 +203,7 @@ fun VisionReticleSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Guided Flap Color Check (Optional)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Text(
-                        "Center flap tissue inside the 35% reticle. Gate blocks blur, glare & underexposure.",
+                        "High-res still capture with bedside torch. Center flap tissue inside the 35% reticle.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -347,11 +395,19 @@ private fun LiveCamera2Reticle(
     val bgThread = remember { HandlerThread("FlapGuardCamera2").apply { start() } }
     val bgHandler = remember { Handler(bgThread.looper) }
     val closed = remember { AtomicBoolean(false) }
+    val delivered = remember { AtomicBoolean(false) }
 
     val textureRef = remember { mutableStateOf<TextureView?>(null) }
     val cameraRef = remember { mutableStateOf<CameraDevice?>(null) }
     val sessionRef = remember { mutableStateOf<CameraCaptureSession?>(null) }
     val surfaceRef = remember { mutableStateOf<Surface?>(null) }
+    val readerRef = remember { mutableStateOf<ImageReader?>(null) }
+    val hasContinuousAfRef = remember { mutableStateOf(false) }
+    val sensorOrientationRef = remember { mutableStateOf(90) }
+
+    var hasFlash by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
 
     fun postError(msg: String) {
         if (!closed.get()) {
@@ -364,10 +420,104 @@ private fun LiveCamera2Reticle(
         try { sessionRef.value?.stopRepeating() } catch (_: Exception) {}
         try { sessionRef.value?.close() } catch (_: Exception) {}
         try { cameraRef.value?.close() } catch (_: Exception) {}
+        try { readerRef.value?.close() } catch (_: Exception) {}
         try { surfaceRef.value?.release() } catch (_: Exception) {}
         sessionRef.value = null
         cameraRef.value = null
+        readerRef.value = null
         surfaceRef.value = null
+    }
+
+    fun deliverBitmap(bmp: Bitmap) {
+        if (delivered.compareAndSet(false, true)) {
+            mainHandler.post {
+                releaseHardware()
+                onCaptured(bmp)
+            }
+        }
+    }
+
+    fun applyRepeatingPreview(torchOn: Boolean) {
+        val cam = cameraRef.value ?: return
+        val sess = sessionRef.value ?: return
+        val surf = surfaceRef.value ?: return
+        if (closed.get()) return
+        try {
+            bgHandler.post {
+                if (closed.get()) return@post
+                try {
+                    val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                        addTarget(surf)
+                        if (hasContinuousAfRef.value) {
+                            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                        }
+                        set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                        set(
+                            CaptureRequest.FLASH_MODE,
+                            if (torchOn) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF,
+                        )
+                    }.build()
+                    sess.setRepeatingRequest(req, null, bgHandler)
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun triggerStillCapture() {
+        if (capturing || closed.get()) return
+        capturing = true
+        val cam = cameraRef.value
+        val sess = sessionRef.value
+        val reader = readerRef.value
+        if (cam == null || sess == null || reader == null) {
+            val fallback = try { textureRef.value?.bitmap } catch (_: Exception) { null }
+            if (fallback != null && fallback.width > 0) deliverBitmap(fallback)
+            else {
+                capturing = false
+                onError("Camera frame not ready yet; wait a second and try again.")
+            }
+            return
+        }
+
+        // Watchdog fallback to TextureView snapshot if vendor HAL delays JPEG callback
+        mainHandler.postDelayed({
+            if (!delivered.get() && !closed.get()) {
+                val fb = try { textureRef.value?.bitmap } catch (_: Exception) { null }
+                if (fb != null && fb.width > 0) deliverBitmap(fb)
+            }
+        }, 2500L)
+
+        try {
+            bgHandler.post {
+                if (closed.get()) return@post
+                try {
+                    val stillReq = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                        addTarget(reader.surface)
+                        if (hasContinuousAfRef.value) {
+                            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                        }
+                        set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                        set(
+                            CaptureRequest.FLASH_MODE,
+                            if (torchEnabled) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF,
+                        )
+                        set(CaptureRequest.JPEG_ORIENTATION, sensorOrientationRef.value)
+                        set(CaptureRequest.JPEG_QUALITY, 95.toByte())
+                    }.build()
+                    sess.capture(stillReq, null, bgHandler)
+                } catch (_: Exception) {
+                    val fb = try { textureRef.value?.bitmap } catch (_: Exception) { null }
+                    if (fb != null && fb.width > 0) deliverBitmap(fb)
+                    else postError("Still capture failed; try again or upload a photo.")
+                }
+            }
+        } catch (_: Exception) {
+            val fb = try { textureRef.value?.bitmap } catch (_: Exception) { null }
+            if (fb != null && fb.width > 0) deliverBitmap(fb)
+            else postError("Still capture worker unavailable.")
+        }
     }
 
     DisposableEffect(Unit) {
@@ -408,18 +558,50 @@ private fun LiveCamera2Reticle(
                                             }
 
                                             val chars = mgr.getCameraCharacteristics(backId)
+                                            val flashAvailable = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                                            val orientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                                            sensorOrientationRef.value = orientation
+                                            mainHandler.post { hasFlash = flashAvailable }
+
                                             val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                                            val sizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
-                                            val chosen = sizes
+                                            val previewSizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
+                                            val chosenPreview = previewSizes
                                                 .filter { it.width <= 1280 && it.height <= 960 }
                                                 .minByOrNull { abs((it.width.toDouble() / it.height.toDouble()) - (4.0 / 3.0)) * 1000.0 - it.width * 0.01 }
-                                                ?: sizes.firstOrNull()
-                                            if (chosen != null) {
-                                                st.setDefaultBufferSize(chosen.width, chosen.height)
+                                                ?: previewSizes.firstOrNull()
+                                            if (chosenPreview != null) {
+                                                st.setDefaultBufferSize(chosenPreview.width, chosenPreview.height)
                                             }
 
-                                            val afModes = (chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0))
-                                            val hasContinuousAf = afModes.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                                            val jpegSizes = map?.getOutputSizes(ImageFormat.JPEG).orEmpty()
+                                            val chosenStill = jpegSizes
+                                                .filter { it.width in 1024..2400 && it.height in 768..1800 }
+                                                .minByOrNull { abs((it.width.toDouble() / it.height.toDouble()) - (4.0 / 3.0)) * 1000.0 - it.width * 0.01 }
+                                                ?: jpegSizes.filter { it.width <= 2400 }.maxByOrNull { it.width * it.height }
+                                                ?: jpegSizes.firstOrNull()
+
+                                            val reader = if (chosenStill != null) {
+                                                ImageReader.newInstance(chosenStill.width, chosenStill.height, ImageFormat.JPEG, 2).apply {
+                                                    setOnImageAvailableListener({ r ->
+                                                        val img = try { r.acquireLatestImage() } catch (_: Exception) { null } ?: return@setOnImageAvailableListener
+                                                        try {
+                                                            val buf = img.planes[0].buffer
+                                                            val bytes = ByteArray(buf.remaining())
+                                                            buf.get(bytes)
+                                                            val bmp = decodeJpegBytesUpright(bytes, orientation)
+                                                            if (bmp != null) {
+                                                                deliverBitmap(bmp)
+                                                            }
+                                                        } finally {
+                                                            try { img.close() } catch (_: Exception) {}
+                                                        }
+                                                    }, bgHandler)
+                                                }
+                                            } else null
+                                            readerRef.value = reader
+
+                                            val afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0)
+                                            hasContinuousAfRef.value = afModes.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
 
                                             mgr.openCamera(
                                                 backId,
@@ -433,15 +615,9 @@ private fun LiveCamera2Reticle(
                                                         try {
                                                             val surface = Surface(st)
                                                             surfaceRef.value = surface
-                                                            val reqBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                                                                addTarget(surface)
-                                                                if (hasContinuousAf) {
-                                                                    set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-                                                                }
-                                                                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
-                                                            }
+                                                            val outputs = if (reader != null) listOf(surface, reader.surface) else listOf(surface)
                                                             camera.createCaptureSession(
-                                                                listOf(surface),
+                                                                outputs,
                                                                 object : CameraCaptureSession.StateCallback() {
                                                                     override fun onConfigured(session: CameraCaptureSession) {
                                                                         if (closed.get()) {
@@ -449,11 +625,7 @@ private fun LiveCamera2Reticle(
                                                                             return
                                                                         }
                                                                         sessionRef.value = session
-                                                                        try {
-                                                                            session.setRepeatingRequest(reqBuilder.build(), null, bgHandler)
-                                                                        } catch (e: Exception) {
-                                                                            postError("Camera preview interrupted: ${e.message}")
-                                                                        }
+                                                                        applyRepeatingPreview(torchEnabled)
                                                                     }
 
                                                                     override fun onConfigureFailed(session: CameraCaptureSession) {
@@ -499,8 +671,28 @@ private fun LiveCamera2Reticle(
                 },
             )
             ReticleOverlayCanvas()
+
+            if (hasFlash) {
+                FilledTonalIconButton(
+                    onClick = {
+                        torchEnabled = !torchEnabled
+                        applyRepeatingPreview(torchEnabled)
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (torchEnabled) ClinicalAmber else Color.Black.copy(alpha = 0.55f),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        if (torchEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                        contentDescription = if (torchEnabled) "Turn Torch Off" else "Turn Torch On",
+                    )
+                }
+            }
+
             Text(
-                "Center Flap ROI (35%)",
+                if (torchEnabled) "Torch ON \u00b7 Center Flap ROI (35%)" else "Center Flap ROI (35%)",
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -514,18 +706,11 @@ private fun LiveCamera2Reticle(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
-                onClick = {
-                    val raw = try { textureRef.value?.bitmap } catch (_: Exception) { null }
-                    if (raw != null && raw.width > 0 && raw.height > 0) {
-                        releaseHardware()
-                        onCaptured(raw)
-                    } else {
-                        onError("Camera frame not ready yet; wait a second and try again.")
-                    }
-                },
+                onClick = { triggerStillCapture() },
+                enabled = !capturing,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Capture Frame")
+                Text(if (capturing) "Capturing..." else "Capture High-Res")
             }
             OutlinedButton(
                 onClick = {

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.flapguard.v2.FlapGuardApp
 import com.flapguard.v2.data.remote.dto.*
 import com.flapguard.v2.worker.AssessmentSyncWorker
+import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,16 +14,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.google.gson.Gson
 import retrofit2.HttpException
-import java.time.Instant
 import java.io.IOException
+import java.time.Instant
 
-enum class MainTab { WARD, ASSESS, ALERTS, GOVERNANCE }
+enum class MainTab { WARD, ASSESS, ALERTS, TEAM, PROFILE }
 
 data class UiState(
     val initialized: Boolean = false,
     val user: UserProfileDto? = null,
+    val sessionFamilyId: String? = null,
     val activeTab: MainTab = MainTab.WARD,
     val serverUrl: String = "",
     val darkTheme: Boolean = false,
@@ -37,6 +38,9 @@ data class UiState(
     val openAlerts: List<AlertDto> = emptyList(),
     val ackAlerts: List<AlertDto> = emptyList(),
     val handoffs: List<HandoffDto> = emptyList(),
+    val members: List<WardMemberDto> = emptyList(),
+    val invites: List<InviteSummaryDto> = emptyList(),
+    val sessions: List<SessionInfoDto> = emptyList(),
     val modelStatus: ModelStatusDto? = null,
     val auditVerify: AuditVerifyDto? = null,
     val latestInvite: InviteResponseDto? = null,
@@ -46,7 +50,9 @@ data class UiState(
     val visionError: String? = null,
 ) {
     val selectedPatient: PatientDto?
-        get() = patients.firstOrNull { it.id == selectedPatientId } ?: patients.firstOrNull()
+        get() = patients.firstOrNull { it.id == selectedPatientId }
+            ?: patients.firstOrNull { !it.isDischarged }
+            ?: patients.firstOrNull()
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,26 +85,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val savedUser = withContext(Dispatchers.IO) { vault.loadUserProfile() }
             val cachedPatients = withContext(Dispatchers.IO) { store.loadPatients() }
             val outbox = withContext(Dispatchers.IO) { store.pendingOutboxCount() }
+            val famId = withContext(Dispatchers.IO) { store.getCachedJson("session_family_id") }
 
             if (vault.hasSavedSession() && savedUser != null) {
                 app.appLock.lockNowIfEnabled(vault.isAppLockEnabled(), true)
-                val firstId = cachedPatients.firstOrNull()?.id
+                val firstId = cachedPatients.firstOrNull { !it.isDischarged }?.id ?: cachedPatients.firstOrNull()?.id
                 val cachedSeries = firstId?.let { withContext(Dispatchers.IO) { store.loadSeries(it) } }.orEmpty()
                 val cachedOpen = withContext(Dispatchers.IO) { loadCachedList("alerts_open", Array<AlertDto>::class.java) }
                 val cachedAck = withContext(Dispatchers.IO) { loadCachedList("alerts_ack", Array<AlertDto>::class.java) }
                 val cachedHandoffs = withContext(Dispatchers.IO) { loadCachedList("handoffs", Array<HandoffDto>::class.java) }
+                val cachedMembers = withContext(Dispatchers.IO) { loadCachedList("members", Array<WardMemberDto>::class.java) }
+                val cachedInvites = withContext(Dispatchers.IO) { loadCachedList("invites", Array<InviteSummaryDto>::class.java) }
+                val cachedSessions = withContext(Dispatchers.IO) { loadCachedList("sessions", Array<SessionInfoDto>::class.java) }
                 val cachedModel = withContext(Dispatchers.IO) { loadCachedObj("model_status", ModelStatusDto::class.java) }
                 val cachedAudit = withContext(Dispatchers.IO) { loadCachedObj("audit_verify", AuditVerifyDto::class.java) }
                 _state.update {
                     it.copy(
                         initialized = true,
                         user = savedUser,
+                        sessionFamilyId = famId,
                         patients = cachedPatients,
                         selectedPatientId = firstId,
                         selectedSeries = cachedSeries,
                         openAlerts = cachedOpen,
                         ackAlerts = cachedAck,
                         handoffs = cachedHandoffs,
+                        members = cachedMembers,
+                        invites = cachedInvites,
+                        sessions = cachedSessions,
                         modelStatus = cachedModel,
                         auditVerify = cachedAudit,
                         pendingOutboxCount = outbox,
@@ -120,7 +134,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 vault.saveTokens(pair.accessToken, pair.refreshToken)
                 vault.saveUserProfile(pair.user)
-                _state.update { it.copy(user = pair.user) }
+                pair.sessionFamilyId?.let { fid -> withContext(Dispatchers.IO) { store.putCachedJson("session_family_id", fid) } }
+                _state.update { it.copy(user = pair.user, sessionFamilyId = pair.sessionFamilyId ?: it.sessionFamilyId) }
                 AssessmentSyncWorker.enqueue(app)
                 syncAll()
             } catch (_: IOException) {
@@ -132,7 +147,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: MainTab) {
         _state.update { it.copy(activeTab = tab, error = null, notice = null) }
-        if (tab == MainTab.ALERTS || tab == MainTab.GOVERNANCE) syncAll()
+        if (tab == MainTab.ALERTS || tab == MainTab.TEAM || tab == MainTab.PROFILE) syncAll()
     }
 
     fun clearBanner() = _state.update { it.copy(notice = null, error = null) }
@@ -192,7 +207,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val pair = withContext(Dispatchers.IO) { call() }
                 vault.saveTokens(pair.accessToken, pair.refreshToken)
                 vault.saveUserProfile(pair.user)
-                _state.update { it.copy(busy = false, user = pair.user, activeTab = MainTab.WARD) }
+                pair.sessionFamilyId?.let { fid -> withContext(Dispatchers.IO) { store.putCachedJson("session_family_id", fid) } }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        user = pair.user,
+                        sessionFamilyId = pair.sessionFamilyId,
+                        activeTab = MainTab.WARD,
+                    )
+                }
                 syncAll()
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, error = humanError(e)) }
@@ -233,10 +256,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val api = app.currentApi()
                 val drained = withContext(Dispatchers.IO) { flushPendingOutboxNow(api) }
+                val freshUser = withContext(Dispatchers.IO) {
+                    try { api.getMe().also { vault.saveUserProfile(it) } } catch (_: Exception) { u }
+                }
                 val patients = withContext(Dispatchers.IO) {
-                    api.listPatients().also { store.savePatients(it) }
+                    api.listPatients(includeDischarged = true).also { store.savePatients(it) }
                 }
                 val selId = _state.value.selectedPatientId?.takeIf { id -> patients.any { it.id == id } }
+                    ?: patients.firstOrNull { !it.isDischarged }?.id
                     ?: patients.firstOrNull()?.id
                 val series = if (selId != null) {
                     withContext(Dispatchers.IO) {
@@ -247,8 +274,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val openAl = withContext(Dispatchers.IO) { api.listAlerts("open").also { store.putCachedJson("alerts_open", gson.toJson(it)) } }
                 val ackAl = withContext(Dispatchers.IO) { api.listAlerts("acknowledged").also { store.putCachedJson("alerts_ack", gson.toJson(it)) } }
                 val handoffs = withContext(Dispatchers.IO) { api.listHandoffs().also { store.putCachedJson("handoffs", gson.toJson(it)) } }
+                val members = withContext(Dispatchers.IO) {
+                    try { api.listMembers().also { store.putCachedJson("members", gson.toJson(it)) } } catch (_: Exception) { loadCachedList("members", Array<WardMemberDto>::class.java) }
+                }
+                val invites = if (freshUser.role == "Admin") {
+                    withContext(Dispatchers.IO) {
+                        try { api.listInvites().also { store.putCachedJson("invites", gson.toJson(it)) } } catch (_: Exception) { emptyList() }
+                    }
+                } else emptyList()
+                val sessions = withContext(Dispatchers.IO) {
+                    try { api.listSessions().also { store.putCachedJson("sessions", gson.toJson(it)) } } catch (_: Exception) { emptyList() }
+                }
                 val mStat = withContext(Dispatchers.IO) { api.getModelStatus().also { store.putCachedJson("model_status", gson.toJson(it)) } }
-                val audit = if (u.role == "Admin" || u.role == "Surgeon") {
+                val audit = if (freshUser.role == "Admin" || freshUser.role == "Surgeon") {
                     withContext(Dispatchers.IO) { api.verifyAudit().also { store.putCachedJson("audit_verify", gson.toJson(it)) } }
                 } else null
                 val outbox = withContext(Dispatchers.IO) { store.pendingOutboxCount() }
@@ -256,12 +294,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         busy = false,
+                        user = freshUser,
                         patients = patients,
                         selectedPatientId = selId,
                         selectedSeries = series,
                         openAlerts = openAl,
                         ackAlerts = ackAl,
                         handoffs = handoffs,
+                        members = members,
+                        invites = invites,
+                        sessions = sessions,
                         modelStatus = mStat,
                         auditVerify = audit,
                         pendingOutboxCount = outbox,
@@ -270,11 +312,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 val cachedPatients = withContext(Dispatchers.IO) { store.loadPatients() }
-                val selId = _state.value.selectedPatientId ?: cachedPatients.firstOrNull()?.id
+                val selId = _state.value.selectedPatientId ?: cachedPatients.firstOrNull { !it.isDischarged }?.id ?: cachedPatients.firstOrNull()?.id
                 val cachedSeries = selId?.let { withContext(Dispatchers.IO) { store.loadSeries(it) } }.orEmpty()
                 val cachedOpen = withContext(Dispatchers.IO) { loadCachedList("alerts_open", Array<AlertDto>::class.java) }
                 val cachedAck = withContext(Dispatchers.IO) { loadCachedList("alerts_ack", Array<AlertDto>::class.java) }
                 val cachedHandoffs = withContext(Dispatchers.IO) { loadCachedList("handoffs", Array<HandoffDto>::class.java) }
+                val cachedMembers = withContext(Dispatchers.IO) { loadCachedList("members", Array<WardMemberDto>::class.java) }
+                val cachedInvites = withContext(Dispatchers.IO) { loadCachedList("invites", Array<InviteSummaryDto>::class.java) }
+                val cachedSessions = withContext(Dispatchers.IO) { loadCachedList("sessions", Array<SessionInfoDto>::class.java) }
                 val cachedModel = withContext(Dispatchers.IO) { loadCachedObj("model_status", ModelStatusDto::class.java) }
                 val cachedAudit = withContext(Dispatchers.IO) { loadCachedObj("audit_verify", AuditVerifyDto::class.java) }
                 val outbox = withContext(Dispatchers.IO) { store.pendingOutboxCount() }
@@ -288,6 +333,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         openAlerts = cachedOpen,
                         ackAlerts = cachedAck,
                         handoffs = cachedHandoffs,
+                        members = cachedMembers,
+                        invites = cachedInvites,
+                        sessions = cachedSessions,
                         modelStatus = cachedModel,
                         auditVerify = cachedAudit,
                         pendingOutboxCount = outbox,
@@ -328,11 +376,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updatePatient(patientId: String, req: UpdatePatientRequest, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            try {
+                val updated = withContext(Dispatchers.IO) { app.currentApi().updatePatient(patientId, req) }
+                val label = when (req.isDischarged) {
+                    true -> "Discharged ${updated.fullName}"
+                    false -> "Re-admitted ${updated.fullName}"
+                    null -> "Updated ${updated.fullName}"
+                }
+                _state.update { it.copy(busy = false, notice = label) }
+                onDone()
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = humanError(e)) }
+            }
+        }
+    }
+
     fun seedSandbox() {
         viewModelScope.launch {
             try {
                 val res = withContext(Dispatchers.IO) { app.currentApi().seedSandbox() }
-                _state.update { it.copy(notice = "Seeded ${res.seeded} synthetic sandbox cases.") }
+                _state.update { it.copy(notice = if (res.seeded > 0) "Seeded ${res.seeded} synthetic sandbox cases." else "Sandbox cases already present.") }
                 syncAll()
             } catch (e: Exception) {
                 _state.update { it.copy(error = humanError(e)) }
@@ -443,8 +510,139 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val inv = withContext(Dispatchers.IO) { app.currentApi().createInvite(CreateInviteRequest(role)) }
-                val audit = withContext(Dispatchers.IO) { try { app.currentApi().verifyAudit() } catch (_: Exception) { null } }
-                _state.update { it.copy(latestInvite = inv, auditVerify = audit ?: it.auditVerify, notice = "Single-use $role invite token minted.") }
+                _state.update { it.copy(latestInvite = inv, notice = "Single-use $role invite token minted.") }
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = humanError(e)) }
+            }
+        }
+    }
+
+    fun revokeInvite(inviteId: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.currentApi().revokeInvite(inviteId) }
+                _state.update { it.copy(notice = "Unused invite token revoked.") }
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = humanError(e)) }
+            }
+        }
+    }
+
+    fun updateMember(userId: String, role: String? = null, isActive: Boolean? = null) {
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    app.currentApi().updateMember(userId, UpdateMemberRequest(role = role, isActive = isActive))
+                }
+                _state.update { it.copy(notice = "Updated ${updated.fullName} (${updated.role}).") }
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = humanError(e)) }
+            }
+        }
+    }
+
+    fun updateWardSettings(name: String, specialty: String) {
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    app.currentApi().updateWard(UpdateWardRequest(name.trim(), specialty.trim()))
+                }
+                val cur = _state.value.user
+                if (cur != null) {
+                    val nextUser = cur.copy(wardName = updated.name, wardSpecialty = updated.specialty)
+                    withContext(Dispatchers.IO) { vault.saveUserProfile(nextUser) }
+                    _state.update { it.copy(user = nextUser, notice = "Ward settings saved.") }
+                }
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = humanError(e)) }
+            }
+        }
+    }
+
+    fun updateProfile(
+        fullName: String,
+        phoneNumber: String?,
+        avatarDataUrl: String? = null,
+        clearAvatar: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    app.currentApi().updateMe(
+                        UpdateProfileRequest(
+                            fullName = fullName.trim(),
+                            phoneNumber = phoneNumber?.trim()?.takeIf { it.isNotEmpty() },
+                            avatarDataUrl = avatarDataUrl,
+                            clearAvatar = clearAvatar,
+                        )
+                    )
+                }
+                withContext(Dispatchers.IO) { vault.saveUserProfile(updated) }
+                val msg = when {
+                    clearAvatar -> "Profile photo removed."
+                    avatarDataUrl != null -> "Profile photo updated."
+                    else -> "Profile details saved."
+                }
+                _state.update { it.copy(busy = false, user = updated, notice = msg) }
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = humanError(e)) }
+            }
+        }
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            try {
+                val pair = withContext(Dispatchers.IO) {
+                    app.currentApi().changePassword(ChangePasswordRequest(currentPassword, newPassword))
+                }
+                vault.saveTokens(pair.accessToken, pair.refreshToken)
+                vault.saveUserProfile(pair.user)
+                pair.sessionFamilyId?.let { fid -> withContext(Dispatchers.IO) { store.putCachedJson("session_family_id", fid) } }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        user = pair.user,
+                        sessionFamilyId = pair.sessionFamilyId ?: it.sessionFamilyId,
+                        notice = "Password updated. Other active sessions signed out.",
+                    )
+                }
+                onDone()
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = humanError(e)) }
+            }
+        }
+    }
+
+    fun revokeSession(familyId: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.currentApi().revokeSession(familyId) }
+                _state.update { it.copy(notice = "Device session revoked.") }
+                syncAll()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = humanError(e)) }
+            }
+        }
+    }
+
+    fun revokeOtherSessions() {
+        val keepId = _state.value.sessionFamilyId ?: return
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    app.currentApi().revokeOtherSessions(RevokeOtherSessionsRequest(keepId))
+                }
+                _state.update { it.copy(notice = "Signed out ${res.revokedCount} other device session(s).") }
+                syncAll()
             } catch (e: Exception) {
                 _state.update { it.copy(error = humanError(e)) }
             }
