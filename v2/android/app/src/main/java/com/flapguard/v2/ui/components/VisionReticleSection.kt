@@ -6,14 +6,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.util.Base64
 import android.view.Surface
@@ -51,6 +52,8 @@ import com.flapguard.v2.ui.theme.ClinicalAmber
 import com.flapguard.v2.ui.theme.ClinicalGreen
 import com.flapguard.v2.ui.theme.ClinicalRed
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -67,7 +70,7 @@ private fun encodeBitmapToDataUrl(raw: Bitmap, maxDim: Int = 960): String {
         )
     } else raw
     val out = ByteArrayOutputStream()
-    resized.compress(Bitmap.CompressFormat.JPEG, 90, out)
+    resized.compress(Bitmap.CompressFormat.JPEG, 92, out)
     if (resized !== raw) resized.recycle()
     return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }
@@ -108,7 +111,7 @@ fun VisionReticleSection(
             cameraOpen = true
             localErr = null
         } else {
-            localErr = "Camera permission denied. Upload a flap photo from Gallery instead."
+            localErr = "Camera permission denied. Use Upload Photo instead."
         }
     }
 
@@ -188,9 +191,13 @@ fun VisionReticleSection(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = {
-                            val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                                PackageManager.PERMISSION_GRANTED
-                            if (ok) cameraOpen = true else permLauncher.launch(Manifest.permission.CAMERA)
+                            try {
+                                val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                if (ok) cameraOpen = true else permLauncher.launch(Manifest.permission.CAMERA)
+                            } catch (e: Exception) {
+                                localErr = "Could not open camera permission prompt: ${e.message}"
+                            }
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -199,7 +206,13 @@ fun VisionReticleSection(
                         Text("Guided Camera", fontSize = 12.sp)
                     }
                     OutlinedButton(
-                        onClick = { flapPicker.launch("image/*") },
+                        onClick = {
+                            try {
+                                flapPicker.launch("image/*")
+                            } catch (e: Exception) {
+                                localErr = "Could not open photo picker: ${e.message}"
+                            }
+                        },
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -231,7 +244,13 @@ fun VisionReticleSection(
 
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
-                            onClick = { controlPicker.launch("image/*") },
+                            onClick = {
+                                try {
+                                    controlPicker.launch("image/*")
+                                } catch (e: Exception) {
+                                    localErr = "Could not open photo picker: ${e.message}"
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
@@ -324,19 +343,37 @@ private fun LiveCamera2Reticle(
     onCancel: () -> Unit,
     onError: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val bgThread = remember { HandlerThread("FlapGuardCamera2").apply { start() } }
+    val bgHandler = remember { Handler(bgThread.looper) }
+    val closed = remember { AtomicBoolean(false) }
+
     val textureRef = remember { mutableStateOf<TextureView?>(null) }
     val cameraRef = remember { mutableStateOf<CameraDevice?>(null) }
     val sessionRef = remember { mutableStateOf<CameraCaptureSession?>(null) }
-    val sensorOrientRef = remember { mutableStateOf(90) }
+    val surfaceRef = remember { mutableStateOf<Surface?>(null) }
+
+    fun postError(msg: String) {
+        if (!closed.get()) {
+            mainHandler.post { if (!closed.get()) onError(msg) }
+        }
+    }
+
+    fun releaseHardware() {
+        closed.set(true)
+        try { sessionRef.value?.stopRepeating() } catch (_: Exception) {}
+        try { sessionRef.value?.close() } catch (_: Exception) {}
+        try { cameraRef.value?.close() } catch (_: Exception) {}
+        try { surfaceRef.value?.release() } catch (_: Exception) {}
+        sessionRef.value = null
+        cameraRef.value = null
+        surfaceRef.value = null
+    }
 
     DisposableEffect(Unit) {
         onDispose {
-            try { sessionRef.value?.close() } catch (_: Exception) {}
-            try { cameraRef.value?.close() } catch (_: Exception) {}
-            sessionRef.value = null
-            cameraRef.value = null
+            releaseHardware()
+            try { bgThread.quitSafely() } catch (_: Exception) {}
         }
     }
 
@@ -355,67 +392,107 @@ private fun LiveCamera2Reticle(
                         textureRef.value = this
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                if (closed.get()) return
                                 try {
-                                    val mgr = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                                    val backId = mgr.cameraIdList.firstOrNull { id ->
-                                        mgr.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
-                                            CameraCharacteristics.LENS_FACING_BACK
-                                    } ?: mgr.cameraIdList.firstOrNull()
-                                    if (backId == null) {
-                                        onError("No camera available on this device.")
-                                        return
-                                    }
-                                    sensorOrientRef.value =
-                                        mgr.getCameraCharacteristics(backId).get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-                                    mgr.openCamera(
-                                        backId,
-                                        object : CameraDevice.StateCallback() {
-                                            override fun onOpened(camera: CameraDevice) {
-                                                cameraRef.value = camera
-                                                try {
-                                                    val surface = Surface(st)
-                                                    val reqBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                                                        addTarget(surface)
+                                    bgHandler.post {
+                                        if (closed.get()) return@post
+                                        try {
+                                            val mgr = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                                            val backId = mgr.cameraIdList.firstOrNull { id ->
+                                                mgr.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                                                    CameraCharacteristics.LENS_FACING_BACK
+                                            } ?: mgr.cameraIdList.firstOrNull()
+                                            if (backId == null) {
+                                                postError("No camera detected on this device.")
+                                                return@post
+                                            }
+
+                                            val chars = mgr.getCameraCharacteristics(backId)
+                                            val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                                            val sizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
+                                            val chosen = sizes
+                                                .filter { it.width <= 1280 && it.height <= 960 }
+                                                .minByOrNull { abs((it.width.toDouble() / it.height.toDouble()) - (4.0 / 3.0)) * 1000.0 - it.width * 0.01 }
+                                                ?: sizes.firstOrNull()
+                                            if (chosen != null) {
+                                                st.setDefaultBufferSize(chosen.width, chosen.height)
+                                            }
+
+                                            val afModes = (chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0))
+                                            val hasContinuousAf = afModes.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+
+                                            mgr.openCamera(
+                                                backId,
+                                                object : CameraDevice.StateCallback() {
+                                                    override fun onOpened(camera: CameraDevice) {
+                                                        if (closed.get()) {
+                                                            try { camera.close() } catch (_: Exception) {}
+                                                            return
+                                                        }
+                                                        cameraRef.value = camera
+                                                        try {
+                                                            val surface = Surface(st)
+                                                            surfaceRef.value = surface
+                                                            val reqBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                                                addTarget(surface)
+                                                                if (hasContinuousAf) {
+                                                                    set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                                                                }
+                                                                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                                                            }
+                                                            camera.createCaptureSession(
+                                                                listOf(surface),
+                                                                object : CameraCaptureSession.StateCallback() {
+                                                                    override fun onConfigured(session: CameraCaptureSession) {
+                                                                        if (closed.get()) {
+                                                                            try { session.close() } catch (_: Exception) {}
+                                                                            return
+                                                                        }
+                                                                        sessionRef.value = session
+                                                                        try {
+                                                                            session.setRepeatingRequest(reqBuilder.build(), null, bgHandler)
+                                                                        } catch (e: Exception) {
+                                                                            postError("Camera preview interrupted: ${e.message}")
+                                                                        }
+                                                                    }
+
+                                                                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                                                                        postError("Camera preview session could not be configured.")
+                                                                    }
+                                                                },
+                                                                bgHandler,
+                                                            )
+                                                        } catch (e: Exception) {
+                                                            postError("Camera session error: ${e.message}")
+                                                        }
                                                     }
-                                                    camera.createCaptureSession(
-                                                        listOf(surface),
-                                                        object : CameraCaptureSession.StateCallback() {
-                                                            override fun onConfigured(session: CameraCaptureSession) {
-                                                                sessionRef.value = session
-                                                                try {
-                                                                    session.setRepeatingRequest(reqBuilder.build(), null, mainHandler)
-                                                                } catch (_: Exception) {}
-                                                            }
 
-                                                            override fun onConfigureFailed(session: CameraCaptureSession) {
-                                                                onError("Could not start camera preview.")
-                                                            }
-                                                        },
-                                                        mainHandler,
-                                                    )
-                                                } catch (e: Exception) {
-                                                    onError("Camera session error: ${e.message}")
-                                                }
-                                            }
+                                                    override fun onDisconnected(camera: CameraDevice) {
+                                                        try { camera.close() } catch (_: Exception) {}
+                                                        postError("Camera disconnected.")
+                                                    }
 
-                                            override fun onDisconnected(camera: CameraDevice) {
-                                                camera.close()
-                                            }
-
-                                            override fun onError(camera: CameraDevice, error: Int) {
-                                                camera.close()
-                                                onError("Camera hardware error ($error).")
-                                            }
-                                        },
-                                        mainHandler,
-                                    )
+                                                    override fun onError(camera: CameraDevice, error: Int) {
+                                                        try { camera.close() } catch (_: Exception) {}
+                                                        postError("Camera hardware error ($error).")
+                                                    }
+                                                },
+                                                bgHandler,
+                                            )
+                                        } catch (e: Exception) {
+                                            postError("Unable to open camera: ${e.message}")
+                                        }
+                                    }
                                 } catch (e: Exception) {
-                                    onError("Unable to open camera: ${e.message}")
+                                    postError("Camera worker unavailable: ${e.message}")
                                 }
                             }
 
                             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                releaseHardware()
+                                return true
+                            }
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                         }
                     }
@@ -438,23 +515,25 @@ private fun LiveCamera2Reticle(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
-                    val raw = textureRef.value?.bitmap
-                    if (raw != null) {
-                        val orient = sensorOrientRef.value
-                        val upright = if (orient == 90 || orient == 270) {
-                            val m = Matrix().apply { postRotate(orient.toFloat()) }
-                            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).also { raw.recycle() }
-                        } else raw
-                        onCaptured(upright)
+                    val raw = try { textureRef.value?.bitmap } catch (_: Exception) { null }
+                    if (raw != null && raw.width > 0 && raw.height > 0) {
+                        releaseHardware()
+                        onCaptured(raw)
                     } else {
-                        onError("Camera frame not ready yet; try again.")
+                        onError("Camera frame not ready yet; wait a second and try again.")
                     }
                 },
                 modifier = Modifier.weight(1f),
             ) {
                 Text("Capture Frame")
             }
-            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
+            OutlinedButton(
+                onClick = {
+                    releaseHardware()
+                    onCancel()
+                },
+                modifier = Modifier.weight(1f),
+            ) {
                 Text("Cancel")
             }
         }

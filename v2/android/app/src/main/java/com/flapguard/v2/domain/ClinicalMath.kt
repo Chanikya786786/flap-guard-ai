@@ -2,6 +2,7 @@ package com.flapguard.v2.domain
 
 import com.flapguard.v2.data.remote.dto.AssessmentDto
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -66,14 +67,29 @@ data class TimeScaledProjection(
     val thresholdY: Float,
 )
 
+data class AssessmentValidation(
+    val valid: Boolean,
+    val error: String? = null,
+    val flapTemp: Double? = null,
+    val controlTemp: Double? = null,
+    val spo2: Double? = null,
+    val doppler: Double? = null,
+    val modalityCount: Int = 0,
+)
+
 object ClinicalMath {
 
     fun parseIsoMillis(iso: String?): Long? {
-        if (iso.isNullOrBlank()) return null
+        val trimmed = iso?.trim()
+        if (trimmed.isNullOrEmpty()) return null
         return try {
-            Instant.parse(iso).toEpochMilli()
+            OffsetDateTime.parse(trimmed).toInstant().toEpochMilli()
         } catch (_: Exception) {
-            null
+            try {
+                Instant.parse(trimmed).toEpochMilli()
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
@@ -190,6 +206,72 @@ object ClinicalMath {
             issues.add("Doppler outside instrument bounds (0-60 cm/s)")
         }
         return if (issues.isEmpty()) null else issues.joinToString(" \u00b7 ")
+    }
+
+    fun validateAssessmentInputs(
+        flapTempRaw: String,
+        controlTempRaw: String,
+        spo2Raw: String,
+        dopplerRaw: String,
+        hasPassedVision: Boolean,
+    ): AssessmentValidation {
+        fun parseOptional(raw: String, label: String): Pair<Double?, String?> {
+            val t = raw.trim()
+            if (t.isEmpty()) return null to null
+            val v = t.toDoubleOrNull()
+            return if (v == null || !v.isFinite()) null to "$label must be a valid number" else v to null
+        }
+
+        val (f, fErr) = parseOptional(flapTempRaw, "Flap Temp")
+        if (fErr != null) return AssessmentValidation(false, fErr)
+        val (c, cErr) = parseOptional(controlTempRaw, "Control Skin")
+        if (cErr != null) return AssessmentValidation(false, cErr)
+        val (s, sErr) = parseOptional(spo2Raw, "Tissue SpO2")
+        if (sErr != null) return AssessmentValidation(false, sErr)
+        val (d, dErr) = parseOptional(dopplerRaw, "Doppler Flow")
+        if (dErr != null) return AssessmentValidation(false, dErr)
+
+        if ((f != null) != (c != null)) {
+            return AssessmentValidation(false, "Enter both Flap Temp and Control Skin to compute \u0394T.")
+        }
+
+        var count = 0
+        if (f != null && c != null) count++
+        if (s != null) count++
+        if (d != null) count++
+        if (hasPassedVision) count++
+
+        if (count < 2) {
+            return AssessmentValidation(
+                valid = false,
+                error = "Enter at least 2 modalities (\u0394T pair, SpO2, Doppler, or passed Vision check).",
+                flapTemp = f,
+                controlTemp = c,
+                spo2 = s,
+                doppler = d,
+                modalityCount = count,
+            )
+        }
+        return AssessmentValidation(true, null, f, c, s, d, count)
+    }
+
+    fun validateEnrollInputs(
+        mrn: String,
+        fullName: String,
+        ageRaw: String,
+        hoursRaw: String,
+        flapType: String,
+        site: String,
+    ): String? {
+        if (mrn.trim().length < 2) return "MRN must be at least 2 characters"
+        if (fullName.trim().length < 2) return "Patient name must be at least 2 characters"
+        val age = ageRaw.trim().toIntOrNull()
+        if (age == null || age !in 1..120) return "Age must be between 1 and 120"
+        val hrs = hoursRaw.trim().toDoubleOrNull()
+        if (hrs == null || !hrs.isFinite() || hrs < 0.0 || hrs > 720.0) return "Post-Op hours must be 0\u2013720"
+        if (flapType.trim().length < 2) return "Specify flap type"
+        if (site.trim().length < 2) return "Specify reconstruction site"
+        return null
     }
 
     fun formatClinicianName(raw: String): String {

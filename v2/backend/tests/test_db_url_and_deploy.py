@@ -18,3 +18,28 @@ def test_db_url_normalization_for_render_postgres_and_sqlite():
 
     assert normalize_sync_database_url("postgres://u:p@host/db?sslmode=require").startswith("postgresql+psycopg2://")
     assert normalize_sync_database_url("sqlite+aiosqlite:///./flapguard_v2.db") == "sqlite:///./flapguard_v2.db"
+
+
+def test_offline_recorded_at_validation_and_bounds():
+    from datetime import datetime, timedelta, timezone
+    import pytest
+    from fastapi import HTTPException
+    from app.routers.assessments import _resolve_recorded_at
+    from app.schemas import CreateAssessmentRequest
+
+    past = (datetime.now(timezone.utc) - timedelta(hours=3)).replace(microsecond=0)
+    req = CreateAssessmentRequest(tissue_spo2_pct=94.0, doppler_flow_cms=19.0, recorded_at=past)
+    resolved = _resolve_recorded_at(req.recorded_at)
+    assert resolved == past
+    assert resolved.tzinfo == timezone.utc
+
+    defaulted = _resolve_recorded_at(None)
+    assert defaulted.tzinfo == timezone.utc
+
+    with pytest.raises(HTTPException) as exc_future:
+        _resolve_recorded_at(datetime.now(timezone.utc) + timedelta(hours=1))
+    assert exc_future.value.status_code == 422
+
+    with pytest.raises(HTTPException) as exc_old:
+        _resolve_recorded_at(datetime.now(timezone.utc) - timedelta(days=20))
+    assert exc_old.value.status_code == 422

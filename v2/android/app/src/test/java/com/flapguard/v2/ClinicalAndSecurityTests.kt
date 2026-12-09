@@ -171,4 +171,27 @@ class ClinicalAndSecurityTests {
         assertTrue(aJson.contains("\"visual_delta_a\":6.2"))
         assertTrue(aJson.contains("\"visual_delta_l\":-4.1"))
     }
+
+    @Test
+    fun isoOffsetParsing_andClinicalFormValidators_enforced() {
+        val msOffset = ClinicalMath.parseIsoMillis("2026-12-09T09:15:00+00:00")
+        val msZulu = ClinicalMath.parseIsoMillis("2026-12-09T09:15:00Z")
+        assertNotNull("Must parse +00:00 ISO timestamps from FastAPI", msOffset)
+        assertEquals(msZulu, msOffset)
+
+        val badNum = ClinicalMath.validateAssessmentInputs("36..5", "36.5", "95", "20", false)
+        assertFalse(badNum.valid)
+        val tooFew = ClinicalMath.validateAssessmentInputs("", "", "95", "", false)
+        assertFalse(tooFew.valid)
+        val withVision = ClinicalMath.validateAssessmentInputs("", "", "95", "", true)
+        assertTrue(withVision.valid)
+        val okPair = ClinicalMath.validateAssessmentInputs("35.8", "36.5", "94", "", false)
+        assertTrue(okPair.valid)
+
+        assertNotNull(ClinicalMath.validateEnrollInputs("M1", "Patient A", "999", "0", "ALT", "Cheek"))
+        assertNull(ClinicalMath.validateEnrollInputs("M1", "Patient A", "52", "4.5", "ALT", "Cheek"))
+
+        val reqJson = Gson().toJson(CreateAssessmentRequest(tissueSpo2Pct = 94.0, dopplerFlowCms = 18.0, recordedAt = "2026-12-09T09:15:00Z"))
+        assertTrue(reqJson.contains("\"recorded_at\":\"2026-12-09T09:15:00Z\""))
+    }
 }

@@ -95,6 +95,7 @@ data class CreateAssessmentRequest(
     @SerializedName("arterial_doppler") val arterialDoppler: String? = null,
     @SerializedName("visual_delta_a") val visualDeltaA: Double? = null,
     @SerializedName("visual_delta_l") val visualDeltaL: Double? = null,
+    @SerializedName("recorded_at") val recordedAt: String? = null,
 )
 
 data class AssessmentDto(

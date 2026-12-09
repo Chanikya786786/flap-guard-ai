@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,6 +10,18 @@ from app.clinical import CALIBRATION_BASIS, evaluate_assessment
 from app.deps import AuthContext, get_current_context, get_session
 from app.models import ClinicalAlert, FlapAssessment, Patient, utcnow
 from app.schemas import AssessmentResponse, CreateAssessmentRequest, VoidAssessmentRequest
+
+def _resolve_recorded_at(raw_dt: datetime | None) -> datetime:
+    now = datetime.now(timezone.utc)
+    if raw_dt is None:
+        return now
+    dt = raw_dt.replace(tzinfo=timezone.utc) if raw_dt.tzinfo is None else raw_dt.astimezone(timezone.utc)
+    if dt > now + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="recorded_at cannot be in the future.")
+    if dt < now - timedelta(days=14):
+        raise HTTPException(status_code=422, detail="recorded_at is older than 14-day offline sync window.")
+    return dt
+
 
 router = APIRouter(prefix="/api/v2", tags=["Assessments & Soft-Void"])
 
@@ -68,10 +81,10 @@ async def record_assessment(
     )
     now = body.recorded_at or utcnow()
     row = FlapAssessment(
+        recorded_at=_resolve_recorded_at(body.recorded_at),
         ward_id=ctx.ward.id,
         patient_id=patient.id,
         recorded_by_id=ctx.user.id,
-        recorded_at=now,
         flap_temp_c=body.flap_temp_c,
         control_temp_c=body.control_temp_c,
         temp_delta_c=ev.temp_delta_c,

@@ -103,6 +103,7 @@ class PatientResponse(StrictModel):
 
 
 class CreateAssessmentRequest(StrictModel):
+    recorded_at: datetime | None = None
     flap_temp_c: Optional[float] = Field(default=None, ge=-10.0, le=60.0)
     control_temp_c: Optional[float] = Field(default=None, ge=-10.0, le=60.0)
     tissue_spo2_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)

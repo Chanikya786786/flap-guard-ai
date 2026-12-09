@@ -32,7 +32,7 @@ class EncryptedClinicalStore(context: Context, vault: SessionVault) {
         val factory = SupportOpenHelperFactory(passphrase)
         val config = SupportSQLiteOpenHelper.Configuration.builder(context.applicationContext)
             .name("flapguard_v2_encrypted.db")
-            .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+            .callback(object : SupportSQLiteOpenHelper.Callback(2) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     db.execSQL(
                         "CREATE TABLE cached_patients (" +
@@ -54,10 +54,21 @@ class EncryptedClinicalStore(context: Context, vault: SessionVault) {
                             "retry_count INTEGER NOT NULL DEFAULT 0, " +
                             "created_at_ms INTEGER NOT NULL)"
                     )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS cached_kv (" +
+                            "k TEXT PRIMARY KEY NOT NULL, " +
+                            "payload_json TEXT NOT NULL, " +
+                            "updated_at_ms INTEGER NOT NULL)"
+                    )
                 }
 
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
-                    // Forward schema migrations live here
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS cached_kv (" +
+                            "k TEXT PRIMARY KEY NOT NULL, " +
+                            "payload_json TEXT NOT NULL, " +
+                            "updated_at_ms INTEGER NOT NULL)"
+                    )
                 }
             })
             .build()
@@ -185,6 +196,24 @@ class EncryptedClinicalStore(context: Context, vault: SessionVault) {
     }
 
     @Synchronized
+    fun putCachedJson(key: String, payloadJson: String) {
+        val cv = ContentValues().apply {
+            put("k", key)
+            put("payload_json", payloadJson)
+            put("updated_at_ms", System.currentTimeMillis())
+        }
+        helper.writableDatabase.insert("cached_kv", SQLiteDatabase.CONFLICT_REPLACE, cv)
+    }
+
+    @Synchronized
+    fun getCachedJson(key: String): String? {
+        helper.readableDatabase.query("SELECT payload_json FROM cached_kv WHERE k = ?", arrayOf(key)).use { cur ->
+            if (cur.moveToFirst()) return cur.getString(0)
+        }
+        return null
+    }
+
+    @Synchronized
     fun clearAllClinicalData() {
         val db = helper.writableDatabase
         db.beginTransaction()
@@ -192,6 +221,7 @@ class EncryptedClinicalStore(context: Context, vault: SessionVault) {
             db.delete("cached_patients", null, null)
             db.delete("cached_series", null, null)
             db.delete("pending_outbox", null, null)
+            db.delete("cached_kv", null, null)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

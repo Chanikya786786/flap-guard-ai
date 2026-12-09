@@ -686,16 +686,28 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                     onClearResult = { vm.clearVision() },
                 )
 
+                val passedVision = state.visionResult?.takeIf { it.qualityPassed }
+                val validation = ClinicalMath.validateAssessmentInputs(
+                    flapTempRaw = flapTemp,
+                    controlTempRaw = controlTemp,
+                    spo2Raw = spo2,
+                    dopplerRaw = doppler,
+                    hasPassedVision = passedVision != null,
+                )
+                val anyTyped = flapTemp.isNotBlank() || controlTemp.isNotBlank() || spo2.isNotBlank() || doppler.isNotBlank() || passedVision != null
+                if (anyTyped && !validation.valid && validation.error != null) {
+                    Text(validation.error, color = ClinicalRed, fontSize = 12.sp)
+                }
+
                 Button(
                     onClick = {
-                        val passedVision = state.visionResult?.takeIf { it.qualityPassed }
                         vm.submitAssessment(
                             patient.id,
                             CreateAssessmentRequest(
-                                flapTempC = flapTemp.toDoubleOrNull(),
-                                controlTempC = controlTemp.toDoubleOrNull(),
-                                tissueSpo2Pct = spo2.toDoubleOrNull(),
-                                dopplerFlowCms = doppler.toDoubleOrNull(),
+                                flapTempC = validation.flapTemp,
+                                controlTempC = validation.controlTemp,
+                                tissueSpo2Pct = validation.spo2,
+                                dopplerFlowCms = validation.doppler,
                                 capillaryRefill = capRefill,
                                 flapTurgor = flapTurgor,
                                 pinprickBleeding = pinprick,
@@ -709,7 +721,7 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                             vm.clearVision()
                         }
                     },
-                    enabled = !state.busy,
+                    enabled = !state.busy && validation.valid,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
@@ -800,6 +812,7 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
 @Composable
 private fun GovernanceTab(state: UiState, vm: MainViewModel) {
     val user = state.user ?: return
+    var showInSessionServerDialog by remember { mutableStateOf(false) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -913,6 +926,13 @@ private fun GovernanceTab(state: UiState, vm: MainViewModel) {
                         }
                         Switch(checked = state.screenPrivacyEnabled, onCheckedChange = { vm.toggleScreenPrivacy(it) })
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("API Server Endpoint", fontWeight = FontWeight.Medium)
+                            Text(state.serverUrl, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { showInSessionServerDialog = true }) { Text("Switch") }
+                    }
                     HorizontalDivider()
                     OutlinedButton(onClick = { vm.logout() }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
@@ -922,6 +942,28 @@ private fun GovernanceTab(state: UiState, vm: MainViewModel) {
                 }
             }
         }
+    }
+
+    if (showInSessionServerDialog) {
+        var urlInput by remember { mutableStateOf(state.serverUrl) }
+        AlertDialog(
+            onDismissRequest = { showInSessionServerDialog = false },
+            title = { Text("Switch v2 Backend Server") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Use http://127.0.0.1:8000 (USB adb reverse) or your HTTPS cloud URL.", fontSize = 12.5.sp)
+                    OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.setServerUrl(urlInput)
+                    showInSessionServerDialog = false
+                    vm.syncAll()
+                }) { Text("Save & Sync") }
+            },
+            dismissButton = { TextButton(onClick = { showInSessionServerDialog = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -957,18 +999,18 @@ private fun EnrollPatientDialog(onDismiss: () -> Unit, onEnroll: (CreatePatientR
         },
         confirmButton = {
             val resolvedFlap = if (selectedFlap == "Other / Custom") customFlap.trim() else selectedFlap
-            val valid = mrn.trim().length >= 2 && name.trim().length >= 2 && resolvedFlap.length >= 2 && site.trim().length >= 2
+            val enrollErr = ClinicalMath.validateEnrollInputs(mrn, name, age, hours, resolvedFlap, site)
             TextButton(
-                enabled = valid,
+                enabled = enrollErr == null,
                 onClick = {
                     onEnroll(
                         CreatePatientRequest(
                             mrn = mrn.trim(),
                             fullName = name.trim(),
-                            age = age.toIntOrNull() ?: 50,
+                            age = age.trim().toInt(),
                             flapType = resolvedFlap,
                             reconstructionSite = site.trim(),
-                            hoursPostOp = hours.toDoubleOrNull() ?: 0.0,
+                            hoursPostOp = hours.trim().toDouble(),
                         )
                     )
                 },

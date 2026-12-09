@@ -45,6 +45,7 @@ class FlapGuardApp : Application() {
 
     fun rebuildApi() {
         apiService = ApiClientFactory.build(vault) {
+            try { encryptedStore.clearAllClinicalData() } catch (_: Exception) {}
             appLock.onSignedOut()
             sessionInvalidatedCallback?.invoke()
         }

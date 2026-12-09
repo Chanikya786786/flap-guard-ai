@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.google.gson.Gson
 import retrofit2.HttpException
+import java.time.Instant
 import java.io.IOException
 
 enum class MainTab { WARD, ASSESS, ALERTS, GOVERNANCE }
@@ -51,6 +53,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as FlapGuardApp
     private val vault = app.vault
     private val store = app.encryptedStore
+    private val gson = Gson()
 
     private val _state = MutableStateFlow(
         UiState(
@@ -79,12 +82,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             if (vault.hasSavedSession() && savedUser != null) {
                 app.appLock.lockNowIfEnabled(vault.isAppLockEnabled(), true)
+                val firstId = cachedPatients.firstOrNull()?.id
+                val cachedSeries = firstId?.let { withContext(Dispatchers.IO) { store.loadSeries(it) } }.orEmpty()
+                val cachedOpen = withContext(Dispatchers.IO) { loadCachedList("alerts_open", Array<AlertDto>::class.java) }
+                val cachedAck = withContext(Dispatchers.IO) { loadCachedList("alerts_ack", Array<AlertDto>::class.java) }
+                val cachedHandoffs = withContext(Dispatchers.IO) { loadCachedList("handoffs", Array<HandoffDto>::class.java) }
+                val cachedModel = withContext(Dispatchers.IO) { loadCachedObj("model_status", ModelStatusDto::class.java) }
+                val cachedAudit = withContext(Dispatchers.IO) { loadCachedObj("audit_verify", AuditVerifyDto::class.java) }
                 _state.update {
                     it.copy(
                         initialized = true,
                         user = savedUser,
                         patients = cachedPatients,
-                        selectedPatientId = cachedPatients.firstOrNull()?.id,
+                        selectedPatientId = firstId,
+                        selectedSeries = cachedSeries,
+                        openAlerts = cachedOpen,
+                        ackAlerts = cachedAck,
+                        handoffs = cachedHandoffs,
+                        modelStatus = cachedModel,
+                        auditVerify = cachedAudit,
                         pendingOutboxCount = outbox,
                     )
                 }
@@ -216,6 +232,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(busy = true, error = null) }
             try {
                 val api = app.currentApi()
+                val drained = withContext(Dispatchers.IO) { flushPendingOutboxNow(api) }
                 val patients = withContext(Dispatchers.IO) {
                     api.listPatients().also { store.savePatients(it) }
                 }
@@ -227,12 +244,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } else emptyList()
 
-                val openAl = withContext(Dispatchers.IO) { api.listAlerts("open") }
-                val ackAl = withContext(Dispatchers.IO) { api.listAlerts("acknowledged") }
-                val handoffs = withContext(Dispatchers.IO) { api.listHandoffs() }
-                val mStat = withContext(Dispatchers.IO) { api.getModelStatus() }
+                val openAl = withContext(Dispatchers.IO) { api.listAlerts("open").also { store.putCachedJson("alerts_open", gson.toJson(it)) } }
+                val ackAl = withContext(Dispatchers.IO) { api.listAlerts("acknowledged").also { store.putCachedJson("alerts_ack", gson.toJson(it)) } }
+                val handoffs = withContext(Dispatchers.IO) { api.listHandoffs().also { store.putCachedJson("handoffs", gson.toJson(it)) } }
+                val mStat = withContext(Dispatchers.IO) { api.getModelStatus().also { store.putCachedJson("model_status", gson.toJson(it)) } }
                 val audit = if (u.role == "Admin" || u.role == "Surgeon") {
-                    withContext(Dispatchers.IO) { api.verifyAudit() }
+                    withContext(Dispatchers.IO) { api.verifyAudit().also { store.putCachedJson("audit_verify", gson.toJson(it)) } }
                 } else null
                 val outbox = withContext(Dispatchers.IO) { store.pendingOutboxCount() }
 
@@ -248,21 +265,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         modelStatus = mStat,
                         auditVerify = audit,
                         pendingOutboxCount = outbox,
+                        notice = if (drained > 0) "Synced $drained offline reading(s) to ward server." else it.notice,
                     )
                 }
             } catch (e: Exception) {
                 val cachedPatients = withContext(Dispatchers.IO) { store.loadPatients() }
                 val selId = _state.value.selectedPatientId ?: cachedPatients.firstOrNull()?.id
                 val cachedSeries = selId?.let { withContext(Dispatchers.IO) { store.loadSeries(it) } }.orEmpty()
+                val cachedOpen = withContext(Dispatchers.IO) { loadCachedList("alerts_open", Array<AlertDto>::class.java) }
+                val cachedAck = withContext(Dispatchers.IO) { loadCachedList("alerts_ack", Array<AlertDto>::class.java) }
+                val cachedHandoffs = withContext(Dispatchers.IO) { loadCachedList("handoffs", Array<HandoffDto>::class.java) }
+                val cachedModel = withContext(Dispatchers.IO) { loadCachedObj("model_status", ModelStatusDto::class.java) }
+                val cachedAudit = withContext(Dispatchers.IO) { loadCachedObj("audit_verify", AuditVerifyDto::class.java) }
                 val outbox = withContext(Dispatchers.IO) { store.pendingOutboxCount() }
+                val offline = e is IOException
                 _state.update {
                     it.copy(
                         busy = false,
                         patients = cachedPatients,
                         selectedPatientId = selId,
                         selectedSeries = cachedSeries,
+                        openAlerts = cachedOpen,
+                        ackAlerts = cachedAck,
+                        handoffs = cachedHandoffs,
+                        modelStatus = cachedModel,
+                        auditVerify = cachedAudit,
                         pendingOutboxCount = outbox,
-                        error = humanError(e),
+                        notice = if (offline) "Offline mode: showing encrypted local ward cache." else it.notice,
+                        error = if (offline) null else humanError(e),
                     )
                 }
             }
@@ -311,10 +341,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun submitAssessment(patientId: String, req: CreateAssessmentRequest, onDone: () -> Unit) {
+        val stampedReq = if (req.recordedAt == null) req.copy(recordedAt = Instant.now().toString()) else req
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null, notice = null) }
             try {
-                val res = withContext(Dispatchers.IO) { app.currentApi().recordAssessment(patientId, req) }
+                val res = withContext(Dispatchers.IO) { app.currentApi().recordAssessment(patientId, stampedReq) }
                 val msg = if (res.isArtifact) {
                     "Probe artifact flagged (${res.artifactReason}). Risk alarm suppressed."
                 } else {
@@ -325,7 +356,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onDone()
                 syncAll()
             } catch (_: IOException) {
-                withContext(Dispatchers.IO) { store.enqueueAssessment(patientId, req) }
+                withContext(Dispatchers.IO) { store.enqueueAssessment(patientId, stampedReq) }
                 AssessmentSyncWorker.enqueue(app)
                 val cnt = withContext(Dispatchers.IO) { store.pendingOutboxCount() }
                 _state.update {
@@ -438,6 +469,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearVision() {
         _state.update { it.copy(visionResult = null, visionError = null) }
+    }
+
+    private suspend fun flushPendingOutboxNow(api: com.flapguard.v2.data.remote.FlapGuardApiService): Int {
+        val pending = store.listPendingOutbox()
+        if (pending.isEmpty()) return 0
+        var sent = 0
+        for (item in pending) {
+            try {
+                api.recordAssessment(item.patientId, item.payload)
+                store.deleteOutboxItem(item.id)
+                sent++
+            } catch (http: HttpException) {
+                if (http.code() in 400..499 && http.code() != 401 && http.code() != 429) {
+                    store.deleteOutboxItem(item.id)
+                } else {
+                    store.incrementRetry(item.id)
+                    break
+                }
+            } catch (_: Exception) {
+                store.incrementRetry(item.id)
+                break
+            }
+        }
+        return sent
+    }
+
+    private fun <T> loadCachedList(key: String, clazz: Class<Array<T>>): List<T> {
+        val raw = store.getCachedJson(key) ?: return emptyList()
+        return try {
+            gson.fromJson(raw, clazz)?.toList().orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun <T> loadCachedObj(key: String, clazz: Class<T>): T? {
+        val raw = store.getCachedJson(key) ?: return null
+        return try {
+            gson.fromJson(raw, clazz)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun humanError(e: Exception): String {
