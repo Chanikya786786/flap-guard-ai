@@ -1,8 +1,10 @@
-from app.db_url import normalize_async_database_url
 from collections.abc import AsyncGenerator
+
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+
+from app.db_url import normalize_async_database_url
 
 
 class Base(DeclarativeBase):
@@ -10,8 +12,19 @@ class Base(DeclarativeBase):
 
 
 def build_engine(database_url: str) -> AsyncEngine:
-    engine = create_async_engine(*(_eng_args := normalize_async_database_url(database_url))[:1], connect_args=_eng_args[1], echo=False, future=True)
-    if database_url.startswith("sqlite"):
+    async_url, connect_args = normalize_async_database_url(database_url)
+    is_sqlite = async_url.startswith("sqlite")
+    kwargs: dict = {
+        "connect_args": connect_args,
+        "echo": False,
+        "future": True,
+    }
+    if not is_sqlite:
+        kwargs["pool_pre_ping"] = True
+        kwargs["pool_recycle"] = 300
+
+    engine = create_async_engine(async_url, **kwargs)
+    if is_sqlite:
         @event.listens_for(engine.sync_engine, "connect")
         def _enable_sqlite_fk(dbapi_conn, _conn_record):
             cursor = dbapi_conn.cursor()

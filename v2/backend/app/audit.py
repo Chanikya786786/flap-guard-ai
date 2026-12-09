@@ -3,7 +3,7 @@ import hashlib
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,21 @@ def _lock_for_ward(ward_id: str) -> asyncio.Lock:
         lock = asyncio.Lock()
         _WARD_LOCKS[ward_id] = lock
     return lock
+
+
+
+def _pg_ward_lock_key(ward_id: str) -> int:
+    digest = hashlib.sha256(f"fg_audit:{ward_id}".encode("utf-8")).digest()[:8]
+    return int.from_bytes(digest, byteorder="big", signed=True)
+
+
+async def _acquire_db_ward_lock(session: AsyncSession, ward_id: str) -> None:
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:k)"),
+            {"k": _pg_ward_lock_key(ward_id)},
+        )
 
 
 def compute_event_hash(
@@ -61,6 +76,7 @@ async def append_audit_event(
 ) -> AuditEvent:
     safe_detail = detail[:360]
     async with _lock_for_ward(ward_id):
+        await _acquire_db_ward_lock(session, ward_id)
         for attempt in range(5):
             result = await session.execute(
                 select(AuditEvent)

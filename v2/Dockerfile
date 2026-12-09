@@ -25,4 +25,4 @@ USER appuser
 EXPOSE 8000
 
 # Single worker preserves in-process hash-chained audit lock; scale horizontally with Postgres advisory locks
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips='*'" ]

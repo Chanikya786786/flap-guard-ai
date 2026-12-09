@@ -43,3 +43,41 @@ def test_offline_recorded_at_validation_and_bounds():
     with pytest.raises(HTTPException) as exc_old:
         _resolve_recorded_at(datetime.now(timezone.utc) - timedelta(days=20))
     assert exc_old.value.status_code == 422
+
+
+def test_render_blueprint_yaml_alembic_and_pg_advisory_lock():
+    from pathlib import Path
+    from app.audit import _pg_ward_lock_key
+
+    repo_root = Path(__file__).resolve().parents[3]
+    root_yaml = (repo_root / "render.yaml").read_text(encoding="utf-8")
+    v2_yaml = (repo_root / "v2" / "render.yaml").read_text(encoding="utf-8")
+    assert root_yaml == v2_yaml
+
+    # Catch the exact column-0 indentation bug that breaks Render Blueprints
+    lines = root_yaml.splitlines()
+    assert "  - name: flapguard-v2-db" in lines
+    assert "  - type: web" in lines
+    assert "      - key: FG_DATABASE_URL" in lines
+    assert not any(ln.startswith("- ") for ln in lines), "Top-level sequence items invalid under databases/services"
+
+    try:
+        import yaml  # type: ignore
+        parsed = yaml.safe_load(root_yaml)
+        assert parsed["databases"][0]["name"] == "flapguard-v2-db"
+        assert parsed["services"][0]["dockerfilePath"] == "./v2/Dockerfile"
+        assert len(parsed["services"][0]["envVars"]) == 3
+    except ImportError:
+        pass
+
+    alembic_env = (repo_root / "v2" / "backend" / "alembic" / "env.py").read_text(encoding="utf-8")
+    assert "normalize_async_database_url" in alembic_env
+    assert "create_async_engine" in alembic_env
+
+    dockerfile = (repo_root / "v2" / "Dockerfile").read_text(encoding="utf-8")
+    assert "--proxy-headers" in dockerfile
+
+    k1 = _pg_ward_lock_key("ward-1")
+    k2 = _pg_ward_lock_key("ward-2")
+    assert k1 != k2
+    assert -(2**63) <= k1 < 2**63

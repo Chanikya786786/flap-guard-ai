@@ -19,6 +19,12 @@ interface Props {
 type AuthMode = "login" | "invite" | "bootstrap";
 type HealthState = "checking" | "online" | "offline";
 
+function isLocalHost(): boolean {
+  if (typeof window === "undefined") return true;
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1" || h === "::1";
+}
+
 function friendlyAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message : "Authentication failed.";
   const lower = raw.toLowerCase();
@@ -30,7 +36,9 @@ function friendlyAuthError(err: unknown): string {
     lower.includes("http 503") ||
     lower.includes("http 504")
   ) {
-    return "Backend server is unreachable on port 8000. Run .\\start_v2.ps1 (or start Uvicorn) and click Recheck.";
+    return isLocalHost()
+      ? "Local backend is unreachable on port 8000. Run .\\start_v2.ps1 (or start Uvicorn) and click Recheck."
+      : "Cloud server is waking up or temporarily unreachable. Wait 15–30 seconds and click Recheck.";
   }
   return raw;
 }
@@ -149,10 +157,10 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
                 )}
                 <span>
                   {health === "online"
-                    ? "Backend API Online (Port 8000)"
+                    ? (isLocalHost() ? "Local API Online (Port 8000)" : "Cloud API Online (HTTPS)")
                     : health === "offline"
-                    ? "Backend Offline — Start Port 8000"
-                    : "Checking Backend API..."}
+                    ? (isLocalHost() ? "Backend Offline — Start Port 8000" : "Cloud Server Waking / Offline")
+                    : "Checking API Health..."}
                 </span>
               </span>
               {health !== "checking" && (
@@ -397,7 +405,7 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
                 {busy
                   ? "Authenticating..."
                   : health === "offline"
-                  ? "Backend Offline (Port 8000)"
+                  ? (isLocalHost() ? "Backend Offline (Port 8000)" : "Server Offline — Click Recheck")
                   : mode === "login"
                   ? "Sign In"
                   : mode === "invite"
