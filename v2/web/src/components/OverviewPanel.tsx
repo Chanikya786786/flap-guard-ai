@@ -114,7 +114,7 @@ export const OverviewPanel: React.FC<Props> = ({
           <div className="kpi-icon blue"><Activity size={18} /></div>
           <div>
             <div className="kpi-value tabular">{activePatients.length}</div>
-            <div className="kpi-label">Active Monitored Flaps</div>
+            <div className="kpi-label">Active Patients</div>
           </div>
         </div>
 
@@ -134,7 +134,7 @@ export const OverviewPanel: React.FC<Props> = ({
           </div>
           <div>
             <div className="kpi-value tabular">{attentionCount}</div>
-            <div className="kpi-label">Due / Baseline Needed</div>
+            <div className="kpi-label">Needs Check</div>
           </div>
         </div>
 
@@ -147,7 +147,7 @@ export const OverviewPanel: React.FC<Props> = ({
             <div className="kpi-label">
               {auditQuery.data
                 ? `${auditQuery.data.checked_events} Verified Activity Records`
-                : "Tenant-Isolated Ward"}
+                : "Private Ward Active"}
             </div>
           </div>
         </div>
@@ -157,7 +157,7 @@ export const OverviewPanel: React.FC<Props> = ({
         <div className="panel-head-row">
           <div>
             <h2 className="panel-title">Active Free-Flap Patients</h2>
-            <p className="muted-sm">Live clinical status computed from each patient&rsquo;s latest valid reading and check interval.</p>
+            <p className="muted-sm">Current status based on each patient&rsquo;s latest check.</p>
           </div>
           {activePatients.length > 0 && (
             <div className="search-box">
@@ -198,7 +198,7 @@ export const OverviewPanel: React.FC<Props> = ({
                   <th>Patient</th>
                   <th>Flap &amp; Site</th>
                   <th>Post-Op</th>
-                  <th>Last Valid Check</th>
+                  <th>Last Check</th>
                   <th>Status</th>
                   <th />
                 </tr>

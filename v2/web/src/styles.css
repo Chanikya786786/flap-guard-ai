@@ -1453,3 +1453,45 @@ body {
     break-inside: avoid;
   }
 }
+
+/* Clean single-card login layout */
+.auth-card-single {
+  width: 100%;
+  max-width: 460px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 20px;
+  padding: 28px 30px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-single-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-single-title {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.auth-offline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.auth-single-foot {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  color: var(--muted, #64748b);
+  text-align: center;
+  line-height: 1.4;
+}

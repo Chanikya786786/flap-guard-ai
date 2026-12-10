@@ -92,9 +92,9 @@ export const TimeScaledTrendChart: React.FC<Props> = ({ assessments }) => {
     <div className="panel chart-panel">
       <div className="panel-head-row">
         <div>
-          <h3 className="panel-title">Perfusion Trajectory</h3>
+          <h3 className="panel-title">Patient Vitals &amp; Risk Trend</h3>
           <p className="muted-sm">
-            True elapsed-time X-axis &middot; Artifacts &amp; voided rows excluded from curve
+            Plotted by real elapsed time &middot; Sensor errors and voided entries are excluded
           </p>
         </div>
         <div className="chart-head-right">
@@ -147,7 +147,7 @@ export const TimeScaledTrendChart: React.FC<Props> = ({ assessments }) => {
         </div>
       ) : (
         <div className="empty-chart-box">
-          No valid physiological readings yet for {spec.label}.
+          No valid readings yet for {spec.label}.
         </div>
       )}
 

@@ -43,7 +43,7 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
       setLatestInvite(inv);
       setCopied(false);
       setError(null);
-      setNotice(`Single-use 24h ${inv.role} invite minted.`);
+      setNotice(`${inv.role} invite code created (valid 24 hours).`);
       void qc.invalidateQueries({ queryKey: ["ward-invites"] });
       void qc.invalidateQueries({ queryKey: ["audit-verify"] });
       void qc.invalidateQueries({ queryKey: ["audit-events"] });
@@ -55,7 +55,7 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
     mutationFn: (id: string) => api.revokeInvite(id),
     onSuccess: () => {
       setError(null);
-      setNotice("Unused invite token revoked.");
+      setNotice("Invite code revoked.");
       void qc.invalidateQueries({ queryKey: ["ward-invites"] });
       void qc.invalidateQueries({ queryKey: ["audit-verify"] });
       void qc.invalidateQueries({ queryKey: ["audit-events"] });
@@ -105,7 +105,7 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
         <div>
           <h1 className="page-title">Team &amp; Access</h1>
           <p className="muted-sm">
-            Clinicians assigned to {user.ward_name}. Open self-registration is disabled; onboarding requires single-use Admin invites.
+            Clinicians in {user.ward_name}. New staff can only join using an Admin invite code.
           </p>
         </div>
       </div>
@@ -205,9 +205,9 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
             <div>
               <div className="title-inline">
                 <UserCog size={18} />
-                <h2 className="panel-title">Single-Use Ward Invites</h2>
+                <h2 className="panel-title">Invite Clinicians</h2>
               </div>
-              <p className="muted-sm">Generate or revoke 24-hour single-use onboarding tokens.</p>
+              <p className="muted-sm">Create a one-time 24-hour invite code for a new team member.</p>
             </div>
             <div className="row-actions">
               <select
@@ -227,7 +227,7 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
                 disabled={inviteMut.isPending}
                 onClick={() => inviteMut.mutate()}
               >
-                <KeyRound size={15} /> {inviteMut.isPending ? "Generating..." : "Generate Invite Token"}
+                <KeyRound size={15} /> {inviteMut.isPending ? "Creating..." : "Create Invite Code"}
               </button>
             </div>
           </div>
@@ -235,14 +235,14 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
           {latestInvite && (
             <div className="banner banner-success stack-xs">
               <div className="panel-head-row">
-                <strong>Single-Use {latestInvite.role} Invite Token (copy now — shown once)</strong>
+                <strong>New {latestInvite.role} Invite Code (copy now — shown once)</strong>
                 <button
                   type="button"
                   className="btn-secondary-sm"
                   onClick={() => void copyToken(latestInvite.invite_token)}
                 >
                   {copied ? <Check size={13} /> : <Copy size={13} />}
-                  {copied ? "Copied" : "Copy Token"}
+                  {copied ? "Copied" : "Copy Code"}
                 </button>
               </div>
               <code className="token-code">{latestInvite.invite_token}</code>

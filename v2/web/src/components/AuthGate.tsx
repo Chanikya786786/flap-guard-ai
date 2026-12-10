@@ -1,14 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  Lock,
-  RefreshCw,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, X } from "lucide-react";
 import { api, setSessionTokens } from "../api/client";
 import type { TokenPairResponse } from "../api/types";
 
@@ -38,7 +29,7 @@ function friendlyAuthError(err: unknown): string {
   ) {
     return isLocalHost()
       ? "Local server is not running on port 8000. Run .\\START_DEMO.ps1 and click Recheck."
-      : "Cloud server is waking up or temporarily unreachable. Wait 15–30 seconds and click Recheck.";
+      : "Cloud server is waking up. Wait 15–30 seconds and click Recheck.";
   }
   return raw;
 }
@@ -70,11 +61,7 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
         return;
       }
       const data = (await res.json()) as { status?: string };
-      if (data.status === "ok") {
-        setHealth("online");
-      } else {
-        setHealth("offline");
-      }
+      setHealth(data.status === "ok" ? "online" : "offline");
     } catch {
       setHealth("offline");
     }
@@ -119,7 +106,7 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
       onAuthenticated(pair);
     } catch (err) {
       const msg = friendlyAuthError(err);
-      if (msg.includes("unreachable")) {
+      if (msg.includes("not running") || msg.includes("waking up")) {
         setHealth("offline");
       }
       setError(msg);
@@ -130,290 +117,238 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
 
   return (
     <div className="auth-shell">
-      <div className="auth-split">
-        <aside className="auth-hero">
-          <div className="auth-hero-top">
-            <div className="auth-brand-row">
-              <img src="/logo.svg" alt="FlapGuard Logo" className="brand-mark-lg" />
-              <div>
-                <div className="auth-brand-title">
-                  <h1>FlapGuard</h1>
-                  <span className="auth-ver-pill">Clinical</span>
-                </div>
-                <p className="auth-hero-sub">Microvascular Free-Flap Monitoring</p>
-              </div>
-            </div>
+      <section className="auth-card-single" aria-label="FlapGuard Sign In">
+        <div className="auth-single-head">
+          <img src="/logo.svg" alt="FlapGuard" className="brand-mark-lg" />
+          <div>
+            <h1 className="auth-single-title">FlapGuard</h1>
+            <p className="muted-xs">Free-Flap Clinical Monitor</p>
+          </div>
+        </div>
 
-            <div className={`health-pill health-${health}`} role="status">
-              <span className="health-pill-left">
-                {health === "online" ? (
-                  <CheckCircle2 size={14} />
-                ) : health === "offline" ? (
-                  <AlertTriangle size={14} />
-                ) : (
-                  <RefreshCw size={14} className="spin" />
-                )}
-                <span>
-                  {health === "online"
-                    ? (isLocalHost() ? "Laptop Server Online (USB Demo Ready)" : "Cloud Server Online")
-                    : health === "offline"
-                    ? (isLocalHost() ? "Laptop Server Offline — Run START_DEMO.ps1" : "Cloud Server Waking Up")
-                    : "Connecting to server..."}
-                </span>
+        {health === "offline" && (
+          <div className="banner banner-danger auth-offline-row" role="alert">
+            <span className="title-inline">
+              <AlertTriangle size={15} />
+              <span>
+                {isLocalHost()
+                  ? "Local server offline — run .\\START_DEMO.ps1"
+                  : "Cloud server waking up — try again in a few seconds"}
               </span>
-              {health !== "checking" && (
-                <button
-                  type="button"
-                  className="health-retry-btn"
-                  onClick={() => void checkHealth()}
-                >
-                  Recheck
-                </button>
-              )}
-            </div>
-
-            <div className="auth-feature-list">
-              <div className="auth-feature-item">
-                <ShieldCheck size={16} />
-                <div>
-                  <strong>Private Hospital Wards</strong>
-                  <span>Invite-only clinician access with encrypted sessions</span>
-                </div>
-              </div>
-              <div className="auth-feature-item">
-                <Lock size={16} />
-                <div>
-                  <strong>Honest AI &amp; Protected Records</strong>
-                  <span>90% confidence range, photo quality check &amp; tamper-proof log</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <p className="auth-hero-disclaimer">
-            Research Prototype &middot; Not CDSCO/FDA/CE Cleared &middot; Confirm all findings clinically at bedside.
-          </p>
-        </aside>
-
-        <section className="auth-pane">
-          <div className="auth-pane-head">
-            <h2>
-              {mode === "login"
-                ? "Clinician Sign In"
-                : mode === "invite"
-                ? "Join Existing Ward"
-                : "Create New Ward"}
-            </h2>
-            <p className="muted-xs">
-              {mode === "login"
-                ? "Sign in with your ward-registered clinician account."
-                : mode === "invite"
-                ? "Use a single-use 24h invite token minted by your Ward Admin."
-                : "Set up a new hospital ward and Admin account."}
-            </p>
-          </div>
-
-          <div className="segmented-track" role="tablist" aria-label="Authentication Mode">
+            </span>
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === "login"}
-              className={`seg-btn ${mode === "login" ? "active" : ""}`}
-              onClick={() => switchMode("login")}
+              className="btn-secondary-sm"
+              onClick={() => void checkHealth()}
             >
-              Sign In
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "invite"}
-              className={`seg-btn ${mode === "invite" ? "active" : ""}`}
-              onClick={() => switchMode("invite")}
-            >
-              Join Ward
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "bootstrap"}
-              className={`seg-btn ${mode === "bootstrap" ? "active" : ""}`}
-              onClick={() => switchMode("bootstrap")}
-            >
-              New Ward
+              Recheck
             </button>
           </div>
+        )}
 
-          {/* Isolated keyed form per mode prevents Chrome Password Manager from misclassifying Sign In as Signup */}
-          <form
-            key={mode}
-            id={`fg-auth-${mode}`}
-            name={`fg-auth-${mode}`}
-            onSubmit={handleSubmit}
-            className="auth-form-body"
+        <div className="segmented-track" role="tablist" aria-label="Authentication Mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "login"}
+            className={`seg-btn ${mode === "login" ? "active" : ""}`}
+            onClick={() => switchMode("login")}
           >
-            <div className="auth-fields-stack">
-              {mode === "bootstrap" && (
-                <>
-                  <div className="auth-grid-2">
-                    <label className="field">
-                      <span>Hospital Ward Name</span>
-                      <input
-                        required
-                        minLength={2}
-                        value={wardName}
-                        onChange={(e) => setWardName(e.target.value)}
-                        placeholder="OMFS Microsurgery ICU"
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Specialty</span>
-                      <input
-                        required
-                        minLength={2}
-                        value={specialty}
-                        onChange={(e) => setSpecialty(e.target.value)}
-                        placeholder="Microvascular Reconstruction"
-                      />
-                    </label>
-                  </div>
-                  <label className="sandbox-toggle">
-                    <input
-                      type="checkbox"
-                      checked={isSandbox}
-                      onChange={(e) => setIsSandbox(e.target.checked)}
-                    />
-                    <span>
-                      <strong>Demo / Practice Ward</strong> — lets you load sample patients for training and viva demos
-                    </span>
-                  </label>
-                </>
-              )}
+            Sign In
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "invite"}
+            className={`seg-btn ${mode === "invite" ? "active" : ""}`}
+            onClick={() => switchMode("invite")}
+          >
+            Join Ward
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "bootstrap"}
+            className={`seg-btn ${mode === "bootstrap" ? "active" : ""}`}
+            onClick={() => switchMode("bootstrap")}
+          >
+            New Ward
+          </button>
+        </div>
 
-              {mode === "invite" && (
+        <form
+          key={mode}
+          id={`fg-auth-${mode}`}
+          name={`fg-auth-${mode}`}
+          onSubmit={handleSubmit}
+          className="auth-form-body"
+        >
+          <div className="auth-fields-stack">
+            {mode === "bootstrap" && (
+              <>
+                <div className="auth-grid-2">
+                  <label className="field">
+                    <span>Hospital Ward Name</span>
+                    <input
+                      required
+                      minLength={2}
+                      value={wardName}
+                      onChange={(e) => setWardName(e.target.value)}
+                      placeholder="OMFS Microsurgery ICU"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Specialty</span>
+                    <input
+                      required
+                      minLength={2}
+                      value={specialty}
+                      onChange={(e) => setSpecialty(e.target.value)}
+                      placeholder="Microvascular Reconstruction"
+                    />
+                  </label>
+                </div>
+                <label className="sandbox-toggle">
+                  <input
+                    type="checkbox"
+                    checked={isSandbox}
+                    onChange={(e) => setIsSandbox(e.target.checked)}
+                  />
+                  <span>
+                    <strong>Demo / Practice Ward</strong> — lets you load sample patients
+                  </span>
+                </label>
+              </>
+            )}
+
+            {mode === "invite" && (
+              <label className="field">
+                <span>Ward Invite Code</span>
+                <input
+                  required
+                  minLength={16}
+                  autoComplete="off"
+                  value={inviteToken}
+                  onChange={(e) => setInviteToken(e.target.value)}
+                  placeholder="Paste invite code from Ward Admin"
+                />
+              </label>
+            )}
+
+            {mode === "login" ? (
+              <label className="field">
+                <span>Hospital Email</span>
+                <input
+                  key="login-email"
+                  id="fg-login-email"
+                  name="username"
+                  type="email"
+                  required
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="clinician@hospital.org"
+                />
+              </label>
+            ) : (
+              <div className="auth-grid-2">
                 <label className="field">
-                  <span>Single-Use Admin Invite Token</span>
+                  <span>Clinician Full Name</span>
                   <input
                     required
-                    minLength={16}
-                    autoComplete="off"
-                    value={inviteToken}
-                    onChange={(e) => setInviteToken(e.target.value)}
-                    placeholder="Paste 24h ward invite token from Admin"
+                    minLength={2}
+                    autoComplete="name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Dr. Meera Nair"
                   />
                 </label>
-              )}
-
-              {mode === "login" ? (
                 <label className="field">
                   <span>Hospital Email</span>
                   <input
-                    key="login-email"
-                    id="fg-login-email"
-                    name="username"
+                    key={`${mode}-email`}
+                    id={`fg-${mode}-email`}
+                    name="email"
                     type="email"
                     required
-                    autoComplete="username"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="clinician@hospital.org"
                   />
                 </label>
-              ) : (
-                <div className="auth-grid-2">
-                  <label className="field">
-                    <span>Clinician Full Name</span>
-                    <input
-                      required
-                      minLength={2}
-                      autoComplete="name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Dr. Meera Nair"
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Hospital Email</span>
-                    <input
-                      key={`${mode}-email`}
-                      id={`fg-${mode}-email`}
-                      name="email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="clinician@hospital.org"
-                    />
-                  </label>
-                </div>
-              )}
+              </div>
+            )}
 
-              <label className="field">
-                <span>Password {mode !== "login" ? "(12+ characters)" : ""}</span>
-                <div className="pwd-wrap">
-                  <input
-                    key={`${mode}-pwd`}
-                    id={`fg-${mode}-pwd`}
-                    name={mode === "login" ? "current-password" : "new-password"}
-                    type={showPassword ? "text" : "password"}
-                    required
-                    minLength={mode === "login" ? undefined : 12}
-                    autoComplete={mode === "login" ? "current-password" : "new-password"}
-                    spellCheck={false}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === "login" ? "Enter your password" : "Minimum 12 characters"}
-                  />
-                  {password.length > 0 && (
-                    <button
-                      type="button"
-                      className="pwd-icon-btn"
-                      aria-label="Clear password"
-                      title="Clear password"
-                      onClick={() => setPassword("")}
-                    >
-                      <X size={15} />
-                    </button>
-                  )}
+            <label className="field">
+              <span>Password {mode !== "login" ? "(12+ characters)" : ""}</span>
+              <div className="pwd-wrap">
+                <input
+                  key={`${mode}-pwd`}
+                  id={`fg-${mode}-pwd`}
+                  name={mode === "login" ? "current-password" : "new-password"}
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={mode === "login" ? undefined : 12}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  spellCheck={false}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === "login" ? "Enter your password" : "Minimum 12 characters"}
+                />
+                {password.length > 0 && (
                   <button
                     type="button"
                     className="pwd-icon-btn"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    title={showPassword ? "Hide password" : "Show password"}
-                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label="Clear password"
+                    title="Clear password"
+                    onClick={() => setPassword("")}
                   >
-                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    <X size={15} />
                   </button>
-                </div>
-              </label>
+                )}
+                <button
+                  type="button"
+                  className="pwd-icon-btn"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  title={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((s) => !s)}
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </label>
 
-              {error && (
-                <div className="banner banner-danger" role="alert">
-                  {error}
-                </div>
-              )}
-            </div>
+            {error && (
+              <div className="banner banner-danger" role="alert">
+                {error}
+              </div>
+            )}
+          </div>
 
-            <div className="auth-submit-foot">
-              <button
-                type="submit"
-                className="btn-primary full-width"
-                disabled={busy || health === "offline"}
-              >
-                {busy
-                  ? "Authenticating..."
-                  : health === "offline"
-                  ? (isLocalHost() ? "Server Offline — Run START_DEMO.ps1" : "Server Offline — Click Recheck")
-                  : mode === "login"
-                  ? "Sign In"
-                  : mode === "invite"
-                  ? "Join Ward with Invite"
-                  : "Create Ward"}
-              </button>
-            </div>
-          </form>
-        </section>
-      </div>
+          <div className="auth-submit-foot">
+            <button
+              type="submit"
+              className="btn-primary full-width"
+              disabled={busy || health === "offline"}
+            >
+              {busy
+                ? "Please wait..."
+                : health === "offline"
+                ? (isLocalHost() ? "Server Offline — Run START_DEMO.ps1" : "Server Offline — Click Recheck")
+                : mode === "login"
+                ? "Sign In"
+                : mode === "invite"
+                ? "Join Ward"
+                : "Create Ward"}
+            </button>
+          </div>
+        </form>
+
+        <p className="auth-single-foot">
+          Research prototype &middot; Not cleared for clinical diagnosis &middot; Confirm all findings at bedside.
+        </p>
+      </section>
     </div>
   );
 };

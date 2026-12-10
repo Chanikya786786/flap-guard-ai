@@ -41,13 +41,13 @@ export const AlertAckModal: React.FC<ModalProps> = ({
         </div>
         <p className="muted-sm">{alert.summary}</p>
         <label className="field">
-          <span>Mandatory Bedside Action Code</span>
+          <span>Bedside Action Taken</span>
           <select
             aria-label="Mandatory Bedside Action Code"
             value={actionCode}
             onChange={(e) => setActionCode(e.target.value as ActionCode | "")}
           >
-            <option value="">Select documented clinical action...</option>
+            <option value="">Choose action taken at bedside...</option>
             {(Object.keys(ACTION_CODE_LABELS) as ActionCode[]).map((code) => (
               <option key={code} value={code}>
                 {ACTION_CODE_LABELS[code]}
@@ -113,7 +113,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [] }) => {
         <div>
           <h1 className="page-title">Clinical Alerts</h1>
           <p className="muted-sm">
-            Deduplicated by patient &amp; etiology; every dismissal requires a structured bedside action code.
+            Repeated alerts for the same patient are grouped automatically. Pick the bedside action taken to resolve an alert.
           </p>
         </div>
         <div className="segmented-track compact nowrap-track">
@@ -152,7 +152,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [] }) => {
                       <strong>{pat ? `${pat.full_name} (${pat.mrn})` : a.etiology}</strong>
                       <span className={`pill pill-${a.severity}`}>{a.severity}</span>
                       {a.occurrence_count > 1 && (
-                        <span className="count-pill tabular">x{a.occurrence_count} deduplicated</span>
+                        <span className="count-pill tabular">×{a.occurrence_count} repeated</span>
                       )}
                     </div>
                     <span className="muted-xs tabular">
@@ -167,7 +167,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [] }) => {
                         className="btn-secondary"
                         onClick={() => setAckTarget(a)}
                       >
-                        Document Action &amp; Acknowledge
+                        Resolve Alert
                       </button>
                     </div>
                   ) : (

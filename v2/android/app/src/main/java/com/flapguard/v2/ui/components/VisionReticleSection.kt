@@ -201,9 +201,9 @@ fun VisionReticleSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Guided Flap Color Check (Optional)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text("Flap Photo Check (Optional)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Text(
-                        "High-res still capture with bedside torch. Center flap tissue inside the 35% reticle.",
+                        "Take a clear photo with phone flashlight or upload one. Center the flap inside the box.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -251,7 +251,7 @@ fun VisionReticleSection(
                     ) {
                         Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Guided Camera", fontSize = 12.sp)
+                        Text("Open Camera", fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = {
@@ -302,7 +302,7 @@ fun VisionReticleSection(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (controlB64 != null) "Replace Control Skin" else "+ Adjacent Control Skin",
+                                if (controlB64 != null) "Replace Normal Skin" else "+ Normal Skin Photo",
                                 fontSize = 11.5.sp,
                             )
                         }
@@ -312,7 +312,7 @@ fun VisionReticleSection(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (visionBusy) "Checking Quality..." else "Run CIE-LAB Gate",
+                                if (visionBusy) "Checking Photo..." else "Check Photo & Color",
                                 fontSize = 12.sp,
                             )
                         }
@@ -332,8 +332,8 @@ fun VisionReticleSection(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            if (res.qualityPassed) "Quality Gate Passed (Linked to Assessment)"
-                            else "Quality Gate Rejected \u2014 Retake Required",
+                            if (res.qualityPassed) "Photo Quality Passed (Attached)"
+                            else "Photo Rejected \u2014 Please Retake",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
                             color = if (res.qualityPassed) ClinicalGreen else ClinicalAmber,
@@ -350,7 +350,7 @@ fun VisionReticleSection(
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                "CIE-LAB \u0394a ${res.deltaA?.let { "%.1f".format(it) } ?: "-"} \u00b7 \u0394L ${res.deltaL?.let { "%.1f".format(it) } ?: "-"}",
+                                "Color Shift (LAB) \u0394a ${res.deltaA?.let { "%.1f".format(it) } ?: "-"} \u00b7 \u0394L ${res.deltaL?.let { "%.1f".format(it) } ?: "-"}",
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -692,7 +692,7 @@ private fun LiveCamera2Reticle(
             }
 
             Text(
-                if (torchEnabled) "Torch ON \u00b7 Center Flap ROI (35%)" else "Center Flap ROI (35%)",
+                if (torchEnabled) "Light ON \u00b7 Center Flap Here" else "Center Flap Here",
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -710,7 +710,7 @@ private fun LiveCamera2Reticle(
                 enabled = !capturing,
                 modifier = Modifier.weight(1f),
             ) {
-                Text(if (capturing) "Capturing..." else "Capture High-Res")
+                Text(if (capturing) "Taking Photo..." else "Take Photo")
             }
             OutlinedButton(
                 onClick = {

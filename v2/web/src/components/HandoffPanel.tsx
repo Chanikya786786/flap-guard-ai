@@ -51,7 +51,7 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
     mutationFn: () => api.createHandoff(),
     onSuccess: () => {
       setErr(null);
-      setNotice("New shift handoff snapshot locked and awaiting incoming clinician sign-off.");
+      setNotice("Shift handoff created. Waiting for incoming clinician to sign off.");
       void qc.invalidateQueries({ queryKey: ["handoffs"] });
       void qc.invalidateQueries({ queryKey: ["audit-verify"] });
     },
@@ -84,9 +84,9 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
     <div className="page-stack">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Shift Handoffs (SBAR)</h1>
+          <h1 className="page-title">Shift Handoffs</h1>
           <p className="muted-sm">
-            Locked shift transfer snapshots requiring dual-clinician sign-off (self-sign-off blocked).
+            Create a shift summary for the incoming clinician to review and sign off.
           </p>
         </div>
         <div className="row-actions no-print">
@@ -99,7 +99,7 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
             disabled={createMut.isPending}
           onClick={() => createMut.mutate()}
         >
-            <ClipboardList size={15} /> {createMut.isPending ? "Locking..." : "Create Shift Snapshot"}
+            <ClipboardList size={15} /> {createMut.isPending ? "Saving..." : "Create Handoff"}
           </button>
         </div>
       </div>
@@ -137,7 +137,7 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
                       onClick={() => void handleCopy(h)}
                     >
                       {copiedId === h.id ? <Check size={13} /> : <Copy size={13} />}
-                      {copiedId === h.id ? "Copied" : "Copy SBAR"}
+                      {copiedId === h.id ? "Copied" : "Copy Summary"}
                     </button>
                     {!signed && (
                       <button

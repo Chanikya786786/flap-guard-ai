@@ -133,7 +133,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
         throw new Error("Enter both Flap Temp and Control Skin Temp to compute Delta-T.");
       }
       if (numericModalityCount < 2) {
-        throw new Error("Enter at least 2 numeric modalities (Temp pair, Tissue SpO2, or Doppler Flow).");
+        throw new Error("Enter at least 2 measurements (Temperature pair, Tissue SpO2, or Doppler Flow).");
       }
       return api.recordAssessment(patient.id, {
         flap_temp_c: hasTempPair ? parsedFlap : null,
@@ -226,7 +226,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
       }),
     onSuccess: () => {
       setOutNotes("");
-      setOutNotice("Verified ground-truth outcome recorded.");
+      setOutNotice("Confirmed outcome saved.");
       void qc.invalidateQueries({ queryKey: ["outcomes", patient.id] });
       void qc.invalidateQueries({ queryKey: ["model-status"] });
     },
@@ -382,7 +382,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
           <div className="panel-head-row">
             <strong>
               {lastSubmitted.is_artifact
-                ? `Probe Artifact Flagged: ${lastSubmitted.artifact_reason}`
+                ? `Sensor Issue Flagged: ${lastSubmitted.artifact_reason}`
                 : `Check Recorded: ${lastSubmitted.classification} (${Math.round((lastSubmitted.risk_score ?? 0) * 100)}% risk)`}
             </strong>
             <button type="button" className="btn-ghost-sm" onClick={() => setLastSubmitted(null)}>
@@ -440,7 +440,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
             <div>
               <h3 className="panel-title">New Bedside Assessment</h3>
               <p className="muted-sm">
-                Provide at least 2 numeric modalities. Probe detachment artifacts are gated automatically.
+                Enter at least 2 measurements below. Detached sensor readings are flagged automatically.
               </p>
             </div>
             {liveDeltaT !== null && (
@@ -497,7 +497,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
             <div className="banner banner-warn">
               <div className="banner-title-row">
                 <AlertTriangle size={16} />
-                <strong>Probe Check Advisory:</strong> {artifactPreview}
+                <strong>Sensor Check:</strong> {artifactPreview}
               </div>
             </div>
           )}
@@ -617,7 +617,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
                       <td className="tabular muted-xs">{formatShortTimestamp(a.recorded_at)}</td>
                       <td>
                         <span className={`pill pill-${a.entered_in_error ? "neutral" : a.is_artifact ? "warning" : a.risk_band}`}>
-                          {a.entered_in_error ? "Voided" : a.is_artifact ? "Probe Artifact" : a.classification}
+                          {a.entered_in_error ? "Voided" : a.is_artifact ? "Sensor Issue" : a.classification}
                         </span>
                         {a.void_reason && <div className="muted-xs">Reason: {a.void_reason}</div>}
                         {a.artifact_reason && <div className="muted-xs">{a.artifact_reason}</div>}
@@ -662,7 +662,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
               }}
             >
               <div>
-                <h3 className="panel-title">Record Verified Clinical Outcome</h3>
+                <h3 className="panel-title">Log Confirmed Outcome</h3>
                 <p className="muted-sm">
                   Record confirmed bedside or surgical outcomes to track clinical accuracy.
                 </p>
@@ -798,7 +798,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Void Assessment">
           <div className="modal-card">
             <div className="panel-head-row">
-              <h3>Mark Reading Entered in Error</h3>
+              <h3>Void Incorrect Entry</h3>
               <button type="button" className="icon-btn" onClick={() => setVoidTarget(null)}>
                 <X size={16} />
               </button>
