@@ -84,7 +84,7 @@ export const OverviewPanel: React.FC<Props> = ({
           <div className="title-inline">
             <h1 className="page-title">Ward Overview</h1>
             <span className={`env-pill ${user.is_sandbox ? "sandbox" : "clinical"}`}>
-              {user.is_sandbox ? "SANDBOX" : "CLINICAL"}
+              {user.is_sandbox ? "DEMO WARD" : "CLINICAL"}
             </span>
           </div>
           <p className="muted-sm">
@@ -100,7 +100,7 @@ export const OverviewPanel: React.FC<Props> = ({
               disabled={seeding}
               onClick={onSeedSandbox}
             >
-              <FlaskConical size={15} /> {seeding ? "Seeding..." : "Seed Sandbox Cases"}
+              <FlaskConical size={15} /> {seeding ? "Loading..." : "Load Sample Patients"}
             </button>
           )}
           <button type="button" className="btn-primary" onClick={onOpenEnroll}>
@@ -146,7 +146,7 @@ export const OverviewPanel: React.FC<Props> = ({
             </div>
             <div className="kpi-label">
               {auditQuery.data
-                ? `${auditQuery.data.checked_events} SHA-256 Audit Events`
+                ? `${auditQuery.data.checked_events} Verified Activity Records`
                 : "Tenant-Isolated Ward"}
             </div>
           </div>
@@ -181,7 +181,7 @@ export const OverviewPanel: React.FC<Props> = ({
               </button>
               {showSeedBtn && (
                 <button type="button" className="btn-secondary" disabled={seeding} onClick={onSeedSandbox}>
-                  <FlaskConical size={15} /> Seed Sandbox Cases
+                  <FlaskConical size={15} /> Load Sample Patients
                 </button>
               )}
             </div>

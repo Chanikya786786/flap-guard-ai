@@ -26,3 +26,5 @@ v2/android/.idea/
 v2/android/local.properties
 v2/android/build/
 v2/android/app/build/
+# Local synced Web build for START_DEMO.ps1
+v2/backend/static_web/

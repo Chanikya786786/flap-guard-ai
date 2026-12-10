@@ -415,7 +415,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
               </strong>
             </div>
             <div className="vital-tile">
-              <span className="vital-label">Conformal Risk</span>
+              <span className="vital-label">AI Risk Score</span>
               <strong className="vital-val tabular">
                 {latestValid?.risk_score != null ? `${Math.round(latestValid.risk_score * 100)}%` : "—"}
               </strong>
@@ -557,7 +557,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
               className="btn-secondary"
               onClick={() => setShowPhoto((v) => !v)}
             >
-              <Camera size={15} /> {showPhoto ? "Hide Guided Photo Check" : "Attach Guided Flap Color Photo (Optional)"}
+              <Camera size={15} /> {showPhoto ? "Hide Photo Check" : "Add Flap Photo (Camera / USB HD Camera)"}
             </button>
             {showPhoto && (
               <div style={{ marginTop: 12 }}>
@@ -585,7 +585,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
           <div className="panel-head-row">
             <div>
               <h3 className="panel-title">Assessment History ({assessments.length})</h3>
-              <p className="muted-sm">Chronological audit trail of bedside readings. Voided rows stay traceable.</p>
+              <p className="muted-sm">Complete timeline of bedside checks. Corrected entries stay recorded.</p>
             </div>
             {assessments.length > 0 && (
               <button type="button" className="btn-secondary-sm no-print" onClick={exportHistoryCsv}>
@@ -607,7 +607,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
                     <th>Time</th>
                     <th>Classification</th>
                     <th>Vitals</th>
-                    <th>Conformal Set &amp; Risk</th>
+                    <th>AI Risk &amp; Range</th>
                     <th className="no-print" />
                   </tr>
                 </thead>
@@ -664,7 +664,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
               <div>
                 <h3 className="panel-title">Record Verified Clinical Outcome</h3>
                 <p className="muted-sm">
-                  Ground-truth diagnoses (OR exploration, bedside exam, or viable discharge) power future calibration audits.
+                  Record confirmed bedside or surgical outcomes to track clinical accuracy.
                 </p>
               </div>
               <div className="grid-2">
@@ -804,7 +804,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
               </button>
             </div>
             <p className="muted-sm">
-              Voided entries are excluded from trajectory curves but preserved in the tamper-evident audit log.
+              Voided entries are removed from charts but kept in the activity log.
             </p>
             <label className="field">
               <span>Reason (min 5 characters)</span>

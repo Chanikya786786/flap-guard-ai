@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Camera, CheckCircle2, Upload, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, Camera, CheckCircle2, RefreshCw, Upload, X } from "lucide-react";
 import { api } from "../api/client";
 import type { VisionAnalyzeResponse } from "../api/types";
 
@@ -23,6 +23,10 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
   const [controlDataUrl, setControlDataUrl] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>("");
+  const [activeCameraLabel, setActiveCameraLabel] = useState<string>("");
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VisionAnalyzeResponse | null>(null);
@@ -30,19 +34,39 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const stopCamera = () => {
+  const loadCameras = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoInputs = devices.filter((d) => d.kind === "videoinput");
+      setCameras(videoInputs);
+    } catch {
+      // Ignore enumeration errors before permission is granted
+    }
+  }, []);
+
+  const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setVideoReady(false);
     setCameraActive(false);
-  };
+  }, []);
 
   useEffect(() => {
+    void loadCameras();
+    const md = navigator.mediaDevices;
+    const onDeviceChange = () => void loadCameras();
+    if (md?.addEventListener) {
+      md.addEventListener("devicechange", onDeviceChange);
+    }
     return () => {
+      if (md?.removeEventListener) {
+        md.removeEventListener("devicechange", onDeviceChange);
+      }
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, []);
+  }, [loadCameras]);
 
   useEffect(() => {
     if (!cameraActive || !streamRef.current || !videoRef.current) return;
@@ -56,11 +80,11 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
     videoEl.addEventListener("loadedmetadata", onReady);
     videoEl.addEventListener("canplay", onReady);
     void videoEl.play().catch(() => {
-      setError("Browser blocked video preview autoplay. Use Upload Flap Photo instead.");
+      setError("Browser blocked live preview. Use Upload Photo instead.");
     });
     const timer = window.setTimeout(() => {
       if (videoEl.videoWidth === 0) {
-        setError("Camera opened but no live video frames arrived (check camera shutter or switch to Upload Flap Photo).");
+        setError("Camera connected but no video frames arrived. Check lens cover/cable or switch camera source.");
       }
     }, 3500);
     return () => {
@@ -68,35 +92,67 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
       videoEl.removeEventListener("loadedmetadata", onReady);
       videoEl.removeEventListener("canplay", onReady);
     };
-  }, [cameraActive]);
+  }, [cameraActive, streamVersion]);
 
-  const startCamera = async () => {
+  const startCamera = async (deviceIdOverride?: string) => {
     setError(null);
     setVideoReady(false);
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError("Camera stream unavailable in this browser; upload a flap photograph instead.");
+      setError("Live camera is not available in this browser. Use Upload Photo instead.");
       return;
     }
+
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+
+    const targetId = deviceIdOverride !== undefined ? deviceIdOverride : selectedCameraId;
+
     try {
       let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
-        });
-      } catch {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      if (targetId) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: targetId }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: targetId } },
+          });
+        }
+      } else {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        }
       }
+
       streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      const activeId = track?.getSettings?.().deviceId ?? targetId;
+      if (activeId) setSelectedCameraId(activeId);
+      setActiveCameraLabel(track?.label || "Connected Camera");
       setCameraActive(true);
+      setStreamVersion((v) => v + 1);
+      await loadCameras();
     } catch {
-      setError("No webcam detected or camera permission denied. Use Upload Flap Photo below.");
+      setError("No camera detected or permission denied. Plug in a USB camera or use Upload Photo below.");
+    }
+  };
+
+  const handleCameraSelect = (nextId: string) => {
+    setSelectedCameraId(nextId);
+    if (cameraActive) {
+      void startCamera(nextId);
     }
   };
 
   const captureReticleFrame = () => {
     const v = videoRef.current;
     if (!v || v.videoWidth === 0) {
-      setError("Camera frame is not ready yet. Check your webcam or upload a photo instead.");
+      setError("Camera frame is not ready yet. Wait a moment or upload a photo instead.");
       return;
     }
     const canvas = document.createElement("canvas");
@@ -125,7 +181,7 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
       setResult(res);
       onVisionPassed(res.quality_passed ? res : null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Vision analysis failed.");
+      setError(err instanceof Error ? err.message : "Photo color check failed.");
       setResult(null);
       onVisionPassed(null);
     } finally {
@@ -155,9 +211,9 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
     <div className="vision-box">
       <div className="panel-head-row">
         <div>
-          <strong className="field-section-label">Guided Flap Color Check (Optional)</strong>
+          <strong className="field-section-label">Flap Color Photo Check (Optional)</strong>
           <p className="muted-sm">
-            Center flap tissue inside the 35% reticle. Pre-inference gate blocks blur, glare, and underexposure.
+            Works with your laptop camera, any plug-and-play USB clinical/intraoral HD camera, or a photo upload. Center the flap inside the box.
           </p>
         </div>
         {flapDataUrl && (
@@ -177,12 +233,40 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
         )}
       </div>
 
+      {/* Camera Source Picker (Built-in Webcam + External USB Clinical / HDMI-UVC HD Cameras) */}
+      <div className="row-actions" style={{ alignItems: "center", flexWrap: "wrap" }}>
+        <select
+          className="inline-select"
+          aria-label="Camera Source"
+          value={selectedCameraId}
+          onChange={(e) => handleCameraSelect(e.target.value)}
+        >
+          <option value="">Auto Camera (Default / USB HD)</option>
+          {cameras.map((cam, idx) => (
+            <option key={cam.deviceId || idx} value={cam.deviceId}>
+              {cam.label || `Camera ${idx + 1} (Allow camera to view name)`}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn-ghost-sm"
+          title="Rescan plugged-in USB clinical cameras"
+          onClick={() => void loadCameras()}
+        >
+          <RefreshCw size={13} /> Detect USB Cameras
+        </button>
+        {cameraActive && activeCameraLabel && (
+          <span className="muted-xs">Active: {activeCameraLabel}</span>
+        )}
+      </div>
+
       {cameraActive && (
         <div className="reticle-stage centered-stage">
           <video ref={videoRef} playsInline muted autoPlay className="reticle-media" />
           <div className="reticle-frame" aria-hidden="true">
             <span className="reticle-tag">
-              {videoReady ? "Center Flap ROI (35%)" : "Connecting camera..."}
+              {videoReady ? "Center Flap Here" : "Connecting camera..."}
             </span>
           </div>
           <div className="reticle-controls">
@@ -192,7 +276,7 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
               disabled={!videoReady}
               onClick={captureReticleFrame}
             >
-              Capture Frame
+              Capture Photo
             </button>
             <button type="button" className="btn-secondary" onClick={stopCamera}>
               Cancel
@@ -203,11 +287,11 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
 
       {!cameraActive && !flapDataUrl && (
         <div className="row-actions">
-          <button type="button" className="btn-secondary" onClick={startCamera}>
-            <Camera size={15} /> Open Guided Camera
+          <button type="button" className="btn-secondary" onClick={() => void startCamera()}>
+            <Camera size={15} /> Open Camera
           </button>
           <label className="btn-secondary file-btn">
-            <Upload size={15} /> Upload Flap Photo
+            <Upload size={15} /> Upload Photo
             <input type="file" accept="image/*" hidden onChange={(e) => handleFile(e, "flap")} />
           </label>
         </div>
@@ -218,13 +302,13 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
           <div className="reticle-stage compact">
             <img src={flapDataUrl} alt="Captured flap tissue preview" className="reticle-media" />
             <div className="reticle-frame" aria-hidden="true">
-              <span className="reticle-tag">ROI</span>
+              <span className="reticle-tag">Flap Area</span>
             </div>
           </div>
 
           <div className="vision-actions-col">
             <label className="btn-secondary file-btn">
-              <Upload size={14} /> {controlDataUrl ? "Replace Control Skin" : "Add Adjacent Control Skin"}
+              <Upload size={14} /> {controlDataUrl ? "Replace Normal Skin Photo" : "Add Normal Skin Photo (Optional)"}
               <input type="file" accept="image/*" hidden onChange={(e) => handleFile(e, "control")} />
             </label>
             <button
@@ -233,7 +317,7 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
               disabled={analyzing}
               onClick={() => void runQualityGate(flapDataUrl, controlDataUrl)}
             >
-              {analyzing ? "Running Quality Gate..." : "Run CIE-LAB Quality Gate"}
+              {analyzing ? "Checking Photo..." : "Check Photo Quality & Color"}
             </button>
           </div>
         </div>
@@ -247,8 +331,8 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
             {result.quality_passed ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
             <strong>
               {result.quality_passed
-                ? "Image Quality Gate Passed (Linked to Assessment)"
-                : "Image Quality Gate Rejected \u2014 Retake Required"}
+                ? "Photo Quality Passed (Attached to Check)"
+                : "Photo Rejected \u2014 Please Retake"}
             </strong>
           </div>
           {!result.quality_passed ? (
@@ -261,10 +345,10 @@ export const VisionReticleCapture: React.FC<Props> = ({ onVisionPassed }) => {
             <div className="vision-metrics tabular">
               <span>Sharpness {result.blur_score.toFixed(0)}</span>
               <span>Glare {result.glare_pct.toFixed(1)}%</span>
-              <span>Congestion {result.congestion_index?.toFixed(0) ?? "-"} / 100</span>
-              <span>Pallor {result.pallor_index?.toFixed(0) ?? "-"} / 100</span>
+              <span>Darkness/Congestion {result.congestion_index?.toFixed(0) ?? "-"} / 100</span>
+              <span>Paleness {result.pallor_index?.toFixed(0) ?? "-"} / 100</span>
               <span>
-                CIE-LAB &Delta;a {result.delta_a?.toFixed(1)} &middot; &Delta;L {result.delta_l?.toFixed(1)}
+                Color Shift (LAB) &Delta;a {result.delta_a?.toFixed(1)} &middot; &Delta;L {result.delta_l?.toFixed(1)}
               </span>
             </div>
           )}

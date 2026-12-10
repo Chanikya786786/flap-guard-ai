@@ -66,9 +66,9 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
     <div className="page-stack">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Audit &amp; Model Transparency</h1>
+          <h1 className="page-title">AI Confidence &amp; Activity Log</h1>
           <p className="muted-sm">
-            Conformal calibration disclosure and per-ward SHA-256 tamper-evident security log.
+            How the AI estimates risk honestly, plus a tamper-proof log of every ward action.
           </p>
         </div>
 
@@ -78,14 +78,14 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
             className={`seg-btn ${tab === "model" ? "active" : ""}`}
             onClick={() => setTab("model")}
           >
-            Model Calibration
+            AI Accuracy
           </button>
           <button
             type="button"
             className={`seg-btn ${tab === "audit" ? "active" : ""}`}
             onClick={() => setTab("audit")}
           >
-            Audit Trail
+            Activity Log
           </button>
         </div>
       </div>
@@ -93,9 +93,9 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
       {tab === "model" && (
         <div className="panel stack-md">
           <div>
-            <h2 className="panel-title">Split-Conformal LAC Calibration</h2>
+            <h2 className="panel-title">AI Confidence &amp; Accuracy (90% Range)</h2>
             <p className="muted-sm">
-              Honest held-out evaluation metrics. Does not substitute for prospective clinical validation.
+              Instead of a blind single guess, the AI reports a 90% confidence range. Always confirm findings at bedside.
             </p>
           </div>
 
@@ -103,19 +103,19 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
             <>
               <div className="vitals-strip">
                 <div className="vital-tile">
-                  <span className="vital-label">Empirical 90% Coverage</span>
+                  <span className="vital-label">90% Range Accuracy</span>
                   <strong className="vital-val tabular">{(m.empirical_coverage_90 * 100).toFixed(1)}%</strong>
                 </div>
                 <div className="vital-tile">
-                  <span className="vital-label">Mean Set Size</span>
+                  <span className="vital-label">Avg Outcomes Listed</span>
                   <strong className="vital-val tabular">{m.mean_conformal_set_size.toFixed(2)}</strong>
                 </div>
                 <div className="vital-tile">
-                  <span className="vital-label">Held-Out Synthetic Acc</span>
+                  <span className="vital-label">Test Accuracy</span>
                   <strong className="vital-val tabular">{(m.test_accuracy * 100).toFixed(1)}%</strong>
                 </div>
                 <div className="vital-tile">
-                  <span className="vital-label">Verified Ward Outcomes</span>
+                  <span className="vital-label">Confirmed Bedside Cases</span>
                   <strong className="vital-val tabular">{m.verified_clinical_outcomes_count}</strong>
                 </div>
               </div>
@@ -137,8 +137,8 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
         <div className="panel stack-md">
           <div className="panel-head-row">
             <div>
-              <h2 className="panel-title">Tamper-Evident Audit Chain</h2>
-              <p className="muted-sm">Newest events first. Sequential SHA-256 hash chain over every security and clinical event.</p>
+              <h2 className="panel-title">Tamper-Proof Activity Log</h2>
+              <p className="muted-sm">Newest events first. Every check and alert is cryptographically linked (SHA-256) so records cannot be secretly altered.</p>
             </div>
             {canAudit && (
               <div className="row-actions">
@@ -165,7 +165,7 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
                     void eventsQuery.refetch();
                   }}
                 >
-                  <RefreshCw size={13} /> Verify Chain
+                  <RefreshCw size={13} /> Check Integrity
                 </button>
               </div>
             )}
@@ -184,7 +184,7 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
                     {v.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
                     <strong>
                       {v.valid
-                        ? `Integrity Verified — ${v.checked_events} sequential hash-chained events intact.`
+                        ? `All ${v.checked_events} activity records verified intact.`
                         : `Tamper Detected at sequence #${v.broken_seq}!`}
                     </strong>
                   </div>

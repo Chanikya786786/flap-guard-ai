@@ -211,7 +211,7 @@ export const App: React.FC = () => {
             <div className="title-inline">
               <strong>FlapGuard</strong>
               <span className={`env-pill ${user.is_sandbox ? "sandbox" : "clinical"}`}>
-                {user.is_sandbox ? "SANDBOX" : "LIVE"}
+                {user.is_sandbox ? "DEMO" : "LIVE"}
               </span>
             </div>
             <span className="muted-xs truncate">{user.ward_name}</span>
@@ -257,7 +257,7 @@ export const App: React.FC = () => {
             <span>Shift Handoffs</span>
           </button>
 
-          <div className="nav-group-label" style={{ marginTop: 14 }}>Ward &amp; Compliance</div>
+          <div className="nav-group-label" style={{ marginTop: 14 }}>Ward &amp; System</div>
           <button
             type="button"
             className={`side-nav-btn ${section === "team" ? "active" : ""}`}
@@ -272,7 +272,7 @@ export const App: React.FC = () => {
             onClick={() => setSection("audit")}
           >
             <ShieldCheck size={16} />
-            <span>Audit &amp; Model</span>
+            <span>AI &amp; Activity Log</span>
           </button>
         </nav>
 
@@ -389,7 +389,7 @@ export const App: React.FC = () => {
                       disabled={seedMut.isPending}
                       onClick={() => seedMut.mutate()}
                     >
-                      <FlaskConical size={14} /> Seed Sandbox Cases
+                      <FlaskConical size={14} /> Load Sample Patients
                     </button>
                   )}
 

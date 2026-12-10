@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProfilePanel } from "../components/ProfilePanel";
 import { AuthGate } from "../components/AuthGate";
+import { VisionReticleCapture } from "../components/VisionReticleCapture";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Assessment, ClinicalAlert } from "../api/types";
@@ -334,5 +335,14 @@ describe("Milestone 9 clinical utilities", () => {
     });
     expect(overdue.key).toBe("overdue");
     expect(escapeCsvCell("=SUM(A1:A2)")).toBe("'=SUM(A1:A2)");
+  });
+});
+
+describe("VisionReticleCapture clinical USB camera selector", () => {
+  it("renders camera source selector and plain-English controls", () => {
+    render(<VisionReticleCapture onVisionPassed={vi.fn()} />);
+    expect(screen.getByLabelText("Camera Source")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open Camera/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Detect USB Cameras/i })).toBeInTheDocument();
   });
 });

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flapguard.v2.domain.ClinicalMath
+import com.flapguard.v2.security.SessionVault
 import com.flapguard.v2.ui.MainViewModel
 import com.flapguard.v2.ui.UiState
 import com.flapguard.v2.ui.theme.ClinicalAmber
@@ -125,9 +126,9 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("SBAR") })
+            FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Handoff") })
             FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Team (${state.members.size})") })
-            FilterChip(selected = subTab == 2, onClick = { subTab = 2 }, label = { Text("Audit & ML") })
+            FilterChip(selected = subTab == 2, onClick = { subTab = 2 }, label = { Text("AI & Log") })
         }
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -141,9 +142,9 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text("SBAR Shift Handoff", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                Text("Dual-clinician shift lock (self-sign-off blocked)", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Requires two different clinicians to lock and accept a shift", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Button(onClick = { vm.createHandoff() }) { Text("Lock SBAR", fontSize = 12.sp) }
+                            Button(onClick = { vm.createHandoff() }) { Text("Lock Handoff", fontSize = 12.sp) }
                         }
                     }
                 }
@@ -313,7 +314,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                     item {
                         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Conformal Model Status", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text("AI Confidence & Accuracy (90% Range)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text(
                                     "90% Coverage: ${"%.1f".format(ms.empiricalCoverage90 * 100)}% \u00b7 Avg Set: ${"%.2f".format(ms.meanConformalSetSize)} \u00b7 Acc: ${"%.1f".format(ms.testAccuracy * 100)}%",
                                     fontSize = 12.5.sp,
@@ -328,9 +329,9 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                     item {
                         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Hash-Chained Audit Log", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text("Tamper-Proof Activity Log", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text(
-                                    if (av.valid) "Verified Intact (${av.checkedEvents} SHA-256 chained events)"
+                                    if (av.valid) "All ${av.checkedEvents} activity records verified intact"
                                     else "TAMPER DETECTED at seq #${av.brokenSeq}",
                                     color = if (av.valid) ClinicalGreen else ClinicalRed,
                                     fontWeight = FontWeight.SemiBold,
@@ -479,25 +480,25 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Device Security (MASVS-L2)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Phone Security & Connection", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Biometric AppLock", fontWeight = FontWeight.Medium)
-                            Text("Process-wide lock on backgrounding", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Fingerprint / Face Lock", fontWeight = FontWeight.Medium)
+                            Text("Lock app when you switch away", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = state.appLockEnabled, onCheckedChange = { vm.toggleAppLock(it) })
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Screen Privacy (FLAG_SECURE)", fontWeight = FontWeight.Medium)
-                            Text("Blocks screenshots & app-switcher previews", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Block Screenshots", fontWeight = FontWeight.Medium)
+                            Text("Prevent screen captures of patient data", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = state.screenPrivacyEnabled, onCheckedChange = { vm.toggleScreenPrivacy(it) })
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("API Server Endpoint", fontWeight = FontWeight.Medium)
-                            Text(state.serverUrl, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Server Connection", fontWeight = FontWeight.Medium)
+                            Text(if (state.serverUrl.contains("127.0.0.1")) "Laptop USB (Demo) \u00b7 ${state.serverUrl}" else "Cloud (Internet) \u00b7 ${state.serverUrl}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { showServerDialog = true }) { Text("Switch") }
                     }
@@ -505,7 +506,7 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                     OutlinedButton(onClick = { vm.logout() }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Sign Out & Wipe Encrypted Local Cache", color = ClinicalRed)
+                        Text("Sign Out & Clear Phone Data", color = ClinicalRed)
                     }
                 }
             }
@@ -516,11 +517,15 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
         var urlInput by remember { mutableStateOf(state.serverUrl) }
         AlertDialog(
             onDismissRequest = { showServerDialog = false },
-            title = { Text("Switch Backend Server") },
+            title = { Text("Choose Server Mode") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Use http://127.0.0.1:8000 (USB adb reverse) or your HTTPS cloud URL.", fontSize = 12.5.sp)
-                    OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Tap Cloud for normal internet use, or Laptop USB for offline viva demos.", fontSize = 12.5.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { urlInput = SessionVault.DEFAULT_CLOUD_URL }, modifier = Modifier.weight(1f)) { Text("Cloud", fontSize = 12.sp) }
+                        OutlinedButton(onClick = { urlInput = SessionVault.DEFAULT_USB_URL }, modifier = Modifier.weight(1f)) { Text("Laptop USB", fontSize = 12.sp) }
+                    }
+                    OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {

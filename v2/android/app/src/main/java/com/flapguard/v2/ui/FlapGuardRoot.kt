@@ -180,7 +180,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
                     OutlinedTextField(value = wardName, onValueChange = { wardName = it }, label = { Text("Ward Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = isSandbox, onCheckedChange = { isSandbox = it })
-                        Text("Training Sandbox Ward (isolated from clinical wards)", fontSize = 12.5.sp)
+                        Text("Demo / Practice Ward (lets you load sample patients)", fontSize = 12.5.sp)
                     }
                 }
                 if (mode == 1) {
@@ -229,7 +229,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
         }
 
         TextButton(onClick = { showServerDialog = true }) {
-            Text("API: ${state.serverUrl}  \u00b7  Switch", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Server: ${if (state.serverUrl.contains("127.0.0.1")) "Laptop USB (Demo)" else "Cloud (Internet)"}  \u00b7  Switch", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             "Research Prototype \u00b7 Not CDSCO/FDA/CE Cleared\nMIT License \u00b7 Tap for Privacy & Clinical Notice",
@@ -246,7 +246,11 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
             title = { Text("Backend Server URL") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Use http://127.0.0.1:8000 (with adb reverse tcp:8000 tcp:8000) or your HTTPS server.", fontSize = 12.5.sp)
+                    Text("Tap Cloud for normal internet use, or Laptop USB for offline viva demos.", fontSize = 12.5.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { urlInput = com.flapguard.v2.security.SessionVault.DEFAULT_CLOUD_URL }, modifier = Modifier.weight(1f)) { Text("Cloud", fontSize = 12.sp) }
+                        OutlinedButton(onClick = { urlInput = com.flapguard.v2.security.SessionVault.DEFAULT_USB_URL }, modifier = Modifier.weight(1f)) { Text("Laptop USB", fontSize = 12.sp) }
+                    }
                     OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
@@ -296,7 +300,7 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                         )
                         Column {
                             Text(
-                                if (user.isSandbox) "${user.wardName} (SANDBOX)" else user.wardName,
+                                if (user.isSandbox) "${user.wardName} (DEMO)" else user.wardName,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 maxLines = 1,
@@ -449,7 +453,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 KpiMiniCard("Active", "${activePatients.size}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                KpiMiniCard("Due/Base", "$dueOrBaselineCount", if (dueOrBaselineCount > 0) ClinicalAmber else ClinicalGreen, Modifier.weight(1f))
+                KpiMiniCard("Needs Check", "$dueOrBaselineCount", if (dueOrBaselineCount > 0) ClinicalAmber else ClinicalGreen, Modifier.weight(1f))
                 KpiMiniCard("Alerts", "${state.openAlerts.size}", if (state.openAlerts.isNotEmpty()) ClinicalRed else ClinicalGreen, Modifier.weight(1f))
             }
         }
@@ -478,7 +482,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
         if (user.isSandbox && (user.role == "Admin" || user.role == "Surgeon") && state.patients.isEmpty()) {
             item {
                 OutlinedButton(onClick = { vm.seedSandbox() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Seed Synthetic Sandbox Cases")
+                    Text("Load Sample Patients (Demo)")
                 }
             }
         }
@@ -585,7 +589,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (!a.conformalSet.isNullOrEmpty() && !a.isArtifact && !a.enteredInError) {
-                                    Text("90% Set: ${a.conformalSet.joinToString(" / ")}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
+                                    Text("90% AI Range: ${a.conformalSet.joinToString(" / ")}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                                 if (a.enteredInError && !a.voidReason.isNullOrBlank()) {
                                     Text("Void reason: ${a.voidReason}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -653,7 +657,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
             title = { Text("Mark Entered in Error") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Excludes this reading from trends while keeping an immutable audit trail.", fontSize = 12.5.sp)
+                    Text("Removes this entry from charts while keeping it in the activity log.", fontSize = 12.5.sp)
                     OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Reason (min 5 chars)") }, modifier = Modifier.fillMaxWidth())
                 }
             },

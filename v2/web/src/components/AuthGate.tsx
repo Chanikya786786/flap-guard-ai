@@ -37,7 +37,7 @@ function friendlyAuthError(err: unknown): string {
     lower.includes("http 504")
   ) {
     return isLocalHost()
-      ? "Local backend is unreachable on port 8000. Run .\\start_v2.ps1 (or start Uvicorn) and click Recheck."
+      ? "Local server is not running on port 8000. Run .\\START_DEMO.ps1 and click Recheck."
       : "Cloud server is waking up or temporarily unreachable. Wait 15–30 seconds and click Recheck.";
   }
   return raw;
@@ -155,10 +155,10 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
                 )}
                 <span>
                   {health === "online"
-                    ? (isLocalHost() ? "Local API Online (Port 8000)" : "Cloud API Online (HTTPS)")
+                    ? (isLocalHost() ? "Laptop Server Online (USB Demo Ready)" : "Cloud Server Online")
                     : health === "offline"
-                    ? (isLocalHost() ? "Backend Offline — Start Port 8000" : "Cloud Server Waking / Offline")
-                    : "Checking API Health..."}
+                    ? (isLocalHost() ? "Laptop Server Offline — Run START_DEMO.ps1" : "Cloud Server Waking Up")
+                    : "Connecting to server..."}
                 </span>
               </span>
               {health !== "checking" && (
@@ -176,15 +176,15 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
               <div className="auth-feature-item">
                 <ShieldCheck size={16} />
                 <div>
-                  <strong>Ward Tenant Isolation</strong>
-                  <span>Invite-only onboarding, Argon2id &amp; rotating refresh tokens</span>
+                  <strong>Private Hospital Wards</strong>
+                  <span>Invite-only clinician access with encrypted sessions</span>
                 </div>
               </div>
               <div className="auth-feature-item">
                 <Lock size={16} />
                 <div>
-                  <strong>Tamper-Evident Audit &amp; Conformal ML</strong>
-                  <span>SHA-256 hash chain, 90% uncertainty bands &amp; IEC 61966 vision gate</span>
+                  <strong>Honest AI &amp; Protected Records</strong>
+                  <span>90% confidence range, photo quality check &amp; tamper-proof log</span>
                 </div>
               </div>
             </div>
@@ -202,14 +202,14 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
                 ? "Clinician Sign In"
                 : mode === "invite"
                 ? "Join Existing Ward"
-                : "Create Isolated Ward"}
+                : "Create New Ward"}
             </h2>
             <p className="muted-xs">
               {mode === "login"
                 ? "Sign in with your ward-registered clinician account."
                 : mode === "invite"
                 ? "Use a single-use 24h invite token minted by your Ward Admin."
-                : "Bootstrap a new tenant ward and initial Admin clinician."}
+                : "Set up a new hospital ward and Admin account."}
             </p>
           </div>
 
@@ -283,7 +283,7 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
                       onChange={(e) => setIsSandbox(e.target.checked)}
                     />
                     <span>
-                      <strong>Training Sandbox Ward</strong> — allows synthetic demo cases, isolated from clinical wards
+                      <strong>Demo / Practice Ward</strong> — lets you load sample patients for training and viva demos
                     </span>
                   </label>
                 </>
@@ -403,12 +403,12 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
                 {busy
                   ? "Authenticating..."
                   : health === "offline"
-                  ? (isLocalHost() ? "Backend Offline (Port 8000)" : "Server Offline — Click Recheck")
+                  ? (isLocalHost() ? "Server Offline — Run START_DEMO.ps1" : "Server Offline — Click Recheck")
                   : mode === "login"
                   ? "Sign In"
                   : mode === "invite"
                   ? "Join Ward with Invite"
-                  : "Bootstrap Isolated Ward"}
+                  : "Create Ward"}
               </button>
             </div>
           </form>

@@ -155,7 +155,7 @@ export const ProfilePanel: React.FC<Props> = ({
             <h2 className="panel-title">{formatClinicianName(user.full_name)}</h2>
             <span className="count-pill">{user.role}</span>
             <span className={`env-pill ${user.is_sandbox ? "sandbox" : "clinical"}`}>
-              {user.is_sandbox ? "SANDBOX" : "CLINICAL"}
+              {user.is_sandbox ? "DEMO WARD" : "CLINICAL"}
             </span>
           </div>
           <p className="muted-sm">{user.email} &middot; {user.ward_name}</p>
@@ -218,7 +218,7 @@ export const ProfilePanel: React.FC<Props> = ({
           </label>
 
           <label className="field">
-            <span>On-Call Phone (Optional, E.164)</span>
+            <span>On-Call Phone (Optional)</span>
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -367,7 +367,7 @@ export const ProfilePanel: React.FC<Props> = ({
           </div>
 
           {sessions.length === 0 ? (
-            <p className="muted-sm">No active refresh token families found.</p>
+            <p className="muted-sm">No active sessions found.</p>
           ) : (
             <div className="stack-xs">
               {sessions.map((s) => {
