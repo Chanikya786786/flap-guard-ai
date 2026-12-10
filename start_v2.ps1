@@ -1,4 +1,4 @@
-# FlapGuard v2.0 Single-Command Local Launcher (Web PWA + FastAPI API on http://127.0.0.1:8000)
+# FlapGuard Single-Command Local Launcher (Web PWA + FastAPI API on http://127.0.0.1:8000)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -14,7 +14,7 @@ Push-Location "$root\v2\backend"
 .\.venv\Scripts\python.exe -m alembic upgrade head
 Pop-Location
 
-Write-Host "=== 3. Starting single-origin FlapGuard v2 on http://127.0.0.1:8000 ==="
+Write-Host "=== 3. Starting single-origin FlapGuard on http://127.0.0.1:8000 ==="
 $pids = (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
 foreach ($p in $pids) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\v2\backend'; .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000"
@@ -30,5 +30,5 @@ if ($devices) {
     Write-Host "Android USB tunnel active: adb reverse tcp:8000 -> tcp:8000"
 }
 
-Write-Host "`nFlapGuard v2.0 is live at: http://127.0.0.1:8000"
+Write-Host "`nFlapGuard is live at: http://127.0.0.1:8000"
 Start-Process "http://127.0.0.1:8000"

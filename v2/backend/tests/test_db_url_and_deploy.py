@@ -56,7 +56,7 @@ def test_render_blueprint_yaml_alembic_and_pg_advisory_lock():
 
     # Catch the exact column-0 indentation bug that breaks Render Blueprints
     lines = root_yaml.splitlines()
-    assert "  - name: flapguard-v2-db" in lines
+    assert "  - name: flapguard-db" in lines
     assert "  - type: web" in lines
     assert "      - key: FG_DATABASE_URL" in lines
     assert not any(ln.startswith("- ") for ln in lines), "Top-level sequence items invalid under databases/services"
@@ -64,7 +64,7 @@ def test_render_blueprint_yaml_alembic_and_pg_advisory_lock():
     try:
         import yaml  # type: ignore
         parsed = yaml.safe_load(root_yaml)
-        assert parsed["databases"][0]["name"] == "flapguard-v2-db"
+        assert parsed["databases"][0]["name"] == "flapguard-db"
         assert parsed["services"][0]["dockerfilePath"] == "./v2/Dockerfile"
         assert len(parsed["services"][0]["envVars"]) == 3
     except ImportError:

@@ -516,7 +516,7 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
         var urlInput by remember { mutableStateOf(state.serverUrl) }
         AlertDialog(
             onDismissRequest = { showServerDialog = false },
-            title = { Text("Switch v2 Backend Server") },
+            title = { Text("Switch Backend Server") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Use http://127.0.0.1:8000 (USB adb reverse) or your HTTPS cloud URL.", fontSize = 12.5.sp)

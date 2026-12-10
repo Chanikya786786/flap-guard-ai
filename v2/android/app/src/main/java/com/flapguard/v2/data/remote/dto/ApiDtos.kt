@@ -9,13 +9,13 @@ data class BootstrapWardRequest(
     @SerializedName("admin_full_name") val adminFullName: String,
     @SerializedName("admin_email") val adminEmail: String,
     @SerializedName("admin_password") val adminPassword: String,
-    @SerializedName("device_label") val deviceLabel: String = "FlapGuard v2 Android",
+    @SerializedName("device_label") val deviceLabel: String = "FlapGuard Android",
 )
 
 data class LoginRequest(
     @SerializedName("email") val email: String,
     @SerializedName("password") val password: String,
-    @SerializedName("device_label") val deviceLabel: String = "FlapGuard v2 Android",
+    @SerializedName("device_label") val deviceLabel: String = "FlapGuard Android",
 )
 
 data class RegisterInviteRequest(
@@ -23,12 +23,12 @@ data class RegisterInviteRequest(
     @SerializedName("full_name") val fullName: String,
     @SerializedName("email") val email: String,
     @SerializedName("password") val password: String,
-    @SerializedName("device_label") val deviceLabel: String = "FlapGuard v2 Android",
+    @SerializedName("device_label") val deviceLabel: String = "FlapGuard Android",
 )
 
 data class RefreshRequest(
     @SerializedName("refresh_token") val refreshToken: String,
-    @SerializedName("device_label") val deviceLabel: String = "FlapGuard v2 Android",
+    @SerializedName("device_label") val deviceLabel: String = "FlapGuard Android",
 )
 
 data class CreateInviteRequest(
@@ -83,7 +83,7 @@ data class UpdateProfileRequest(
 data class ChangePasswordRequest(
     @SerializedName("current_password") val currentPassword: String,
     @SerializedName("new_password") val newPassword: String,
-    @SerializedName("device_label") val deviceLabel: String = "FlapGuard v2 Android",
+    @SerializedName("device_label") val deviceLabel: String = "FlapGuard Android",
 )
 
 data class SessionInfoDto(

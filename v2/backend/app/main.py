@@ -23,9 +23,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         await engine.dispose()
 
     app = FastAPI(
-        title="FlapGuard v2.0 Clinical API",
+        title="FlapGuard Clinical API",
         version=settings.app_version,
-        description="Clean-sheet async microvascular free-flap monitoring API (research prototype; not CDSCO/FDA/CE cleared).",
+        description="Async microvascular free-flap monitoring API (research prototype; not CDSCO/FDA/CE cleared).",
         lifespan=lifespan,
     )
     app.state.settings = settings

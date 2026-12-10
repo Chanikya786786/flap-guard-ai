@@ -464,7 +464,7 @@ export const App: React.FC = () => {
         </main>
 
         <footer className="app-footer no-print">
-          FlapGuard v2.0 &middot; Research Prototype (Not CDSCO/FDA/CE Cleared) &middot; MIT License &middot; Confirm all findings clinically at bedside.
+          FlapGuard &middot; Research Prototype (Not CDSCO/FDA/CE Cleared) &middot; MIT License &middot; Confirm all findings clinically at bedside.
         </footer>
       </div>
 

@@ -106,7 +106,7 @@ export async function refreshSessionSingleFlight(): Promise<TokenPairResponse | 
       const res = await fetch(`${API_BASE}/api/v2/auth/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: rt, device_label: "FlapGuard Web PWA" }),
+        body: JSON.stringify({ refresh_token: rt, device_label: "FlapGuard Web" }),
       });
       if (!res.ok) {
         clearSessionTokens();
@@ -169,7 +169,7 @@ export const api = {
   }) {
     return apiFetch<TokenPairResponse>(
       "/api/v2/auth/bootstrap-ward",
-      { method: "POST", body: JSON.stringify({ ...payload, device_label: "FlapGuard Web PWA" }) },
+      { method: "POST", body: JSON.stringify({ ...payload, device_label: "FlapGuard Web" }) },
       { auth: false }
     );
   },
@@ -177,7 +177,7 @@ export const api = {
   login(email: string, password: string) {
     return apiFetch<TokenPairResponse>(
       "/api/v2/auth/login",
-      { method: "POST", body: JSON.stringify({ email, password, device_label: "FlapGuard Web PWA" }) },
+      { method: "POST", body: JSON.stringify({ email, password, device_label: "FlapGuard Web" }) },
       { auth: false }
     );
   },
@@ -191,7 +191,7 @@ export const api = {
   }) {
     return apiFetch<TokenPairResponse>(
       "/api/v2/auth/register",
-      { method: "POST", body: JSON.stringify({ ...payload, device_label: "FlapGuard Web PWA" }) },
+      { method: "POST", body: JSON.stringify({ ...payload, device_label: "FlapGuard Web" }) },
       { auth: false }
     );
   },
@@ -204,7 +204,7 @@ export const api = {
       await fetch(`${API_BASE}/api/v2/auth/logout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: rt, device_label: "FlapGuard Web PWA" }),
+        body: JSON.stringify({ refresh_token: rt, device_label: "FlapGuard Web" }),
       });
     } catch {
       // ignore network error on local logout
@@ -228,7 +228,7 @@ export const api = {
       body: JSON.stringify({
         current_password,
         new_password,
-        device_label: "FlapGuard Web PWA",
+        device_label: "FlapGuard Web",
       }),
     });
   },

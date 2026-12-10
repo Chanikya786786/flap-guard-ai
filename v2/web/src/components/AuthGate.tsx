@@ -56,7 +56,6 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthState>("checking");
-  const [apiVersion, setApiVersion] = useState<string>("v2.0");
 
   const checkHealth = useCallback(async () => {
     if (typeof fetch !== "function") {
@@ -70,9 +69,8 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
         setHealth("offline");
         return;
       }
-      const data = (await res.json()) as { status?: string; version?: string };
+      const data = (await res.json()) as { status?: string };
       if (data.status === "ok") {
-        if (data.version) setApiVersion(`v${data.version}`);
         setHealth("online");
       } else {
         setHealth("offline");
@@ -140,7 +138,7 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
               <div>
                 <div className="auth-brand-title">
                   <h1>FlapGuard</h1>
-                  <span className="auth-ver-pill">{apiVersion}</span>
+                  <span className="auth-ver-pill">Clinical</span>
                 </div>
                 <p className="auth-hero-sub">Microvascular Free-Flap Monitoring</p>
               </div>

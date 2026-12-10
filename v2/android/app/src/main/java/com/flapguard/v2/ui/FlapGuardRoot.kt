@@ -130,7 +130,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
     ) {
         Image(painter = painterResource(R.drawable.ic_brand_v2), contentDescription = "FlapGuard", modifier = Modifier.size(56.dp))
         Text("FlapGuard", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("v2.0 Clean-Sheet Microvascular Monitoring", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Text("Microvascular Free-Flap Monitoring", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
 
         if (SessionVault.isLikelyRooted()) {
             Card(colors = CardDefaults.cardColors(containerColor = ClinicalAmber.copy(alpha = 0.14f))) {
@@ -243,7 +243,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
         var urlInput by remember { mutableStateOf(state.serverUrl) }
         AlertDialog(
             onDismissRequest = { showServerDialog = false },
-            title = { Text("v2 Backend Server URL") },
+            title = { Text("Backend Server URL") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Use http://127.0.0.1:8000 (with adb reverse tcp:8000 tcp:8000) or your HTTPS server.", fontSize = 12.5.sp)
@@ -266,7 +266,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
             title = { Text("FlapGuard Policies & MIT License") },
             text = {
                 Text(
-                    "Clinical Notice: FlapGuard v2.0 is a research decision-support prototype trained on a synthetic benchmark. " +
+                    "Clinical Notice: FlapGuard is a research decision-support prototype trained on a synthetic benchmark. " +
                         "It is NOT CDSCO/FDA/CE cleared. Always confirm findings clinically at bedside.\n\n" +
                         "Security: Local ward cache & offline outbox use AES-256 SQLCipher with Android Keystore keys; access tokens remain in RAM only.\n\n" +
                         "License: MIT License (c) 2026 Chanikya Mysur.",

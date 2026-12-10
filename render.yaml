@@ -1,12 +1,12 @@
 databases:
-  - name: flapguard-v2-db
+  - name: flapguard-db
     plan: free
-    databaseName: flapguard_v2
-    user: flapguard_v2_user
+    databaseName: flapguard
+    user: flapguard_user
 
 services:
   - type: web
-    name: flapguard-v2
+    name: flapguard
     runtime: docker
     dockerfilePath: ./v2/Dockerfile
     dockerContext: .
@@ -19,5 +19,5 @@ services:
         generateValue: true
       - key: FG_DATABASE_URL
         fromDatabase:
-          name: flapguard-v2-db
+          name: flapguard-db
           property: connectionString
