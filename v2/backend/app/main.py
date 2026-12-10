@@ -2,7 +2,8 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.clinical import CALIBRATION_BASIS
@@ -63,6 +64,23 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             "status": "ok",
             "calibration_basis": CALIBRATION_BASIS,
         }
+
+    @app.get("/api/v2/health/ready", tags=["System"])
+    async def health_ready():
+        try:
+            async with session_factory() as session:
+                await session.execute(text("SELECT 1"))
+            return {
+                "service": settings.app_name,
+                "status": "ready",
+                "database": "ok",
+                "dialect": engine.dialect.name,
+            }
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={"service": settings.app_name, "status": "degraded", "database": "unreachable"},
+            )
 
     app.include_router(auth.router)
     app.include_router(patients.router)

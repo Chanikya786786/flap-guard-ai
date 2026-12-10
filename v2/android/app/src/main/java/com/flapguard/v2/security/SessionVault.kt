@@ -54,7 +54,7 @@ class SessionVault(context: Context) : TokenStore {
     }
 
     fun getServerUrl(): String =
-        prefs.getString(KEY_SERVER_URL, DEFAULT_USB_URL)?.trim()?.trimEnd('/') ?: DEFAULT_USB_URL
+        prefs.getString(KEY_SERVER_URL, DEFAULT_CLOUD_URL)?.trim()?.trimEnd('/') ?: DEFAULT_CLOUD_URL
 
     fun setServerUrl(url: String) {
         val cleaned = url.trim().trimEnd('/')
@@ -81,6 +81,7 @@ class SessionVault(context: Context) : TokenStore {
         private const val KEY_APP_LOCK = "app_lock_enabled"
         private const val KEY_SCREEN_PRIVACY = "screen_privacy_enabled"
         private const val KEY_DARK_THEME = "dark_theme"
+        const val DEFAULT_CLOUD_URL = "https://flapguard.onrender.com"
         const val DEFAULT_USB_URL = "http://127.0.0.1:8000"
 
         fun isLikelyRooted(): Boolean {

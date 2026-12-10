@@ -1,5 +1,7 @@
 package com.flapguard.v2
 
+import com.flapguard.v2.security.SessionVault
+
 import com.flapguard.v2.data.remote.dto.PatientDto
 import com.flapguard.v2.data.remote.dto.UpdateProfileRequest
 
@@ -221,5 +223,11 @@ class ClinicalAndSecurityTests {
 
         val updJson = Gson().toJson(UpdateProfileRequest(fullName = "Mysur Chanikya", clearAvatar = true))
         assertTrue(updJson.contains("\"clear_avatar\":true"))
+    }
+
+    @Test
+    fun milestone12_defaultCloudUrl_isHttpsProduction() {
+        assertEquals("https://flapguard.onrender.com", SessionVault.DEFAULT_CLOUD_URL)
+        assertTrue(SessionVault.DEFAULT_CLOUD_URL.startsWith("https://"))
     }
 }

@@ -22,6 +22,8 @@ def build_engine(database_url: str) -> AsyncEngine:
     if not is_sqlite:
         kwargs["pool_pre_ping"] = True
         kwargs["pool_recycle"] = 300
+        kwargs["pool_size"] = 5
+        kwargs["max_overflow"] = 5
 
     engine = create_async_engine(async_url, **kwargs)
     if is_sqlite:
