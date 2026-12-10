@@ -345,9 +345,6 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
           </div>
         </form>
 
-        <p className="auth-single-foot">
-          Research prototype &middot; Not cleared for clinical diagnosis &middot; Confirm all findings at bedside.
-        </p>
       </section>
     </div>
   );

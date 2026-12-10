@@ -316,11 +316,11 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("AI Confidence & Accuracy (90% Range)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text(
-                                    "90% Coverage: ${"%.1f".format(ms.empiricalCoverage90 * 100)}% \u00b7 Avg Set: ${"%.2f".format(ms.meanConformalSetSize)} \u00b7 Acc: ${"%.1f".format(ms.testAccuracy * 100)}%",
+                                    "90% Range Accuracy: ${"%.1f".format(ms.empiricalCoverage90 * 100)}% \u00b7 Test Accuracy: ${"%.1f".format(ms.testAccuracy * 100)}%",
                                     fontSize = 12.5.sp,
                                 )
-                                Text("Verified Outcomes: ${ms.verifiedClinicalOutcomesCount} \u00b7 ${ms.modelVersion}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(ms.regulatoryNotice, fontSize = 11.5.sp, color = ClinicalAmber)
+                                Text("Confirmed Bedside Cases: ${ms.verifiedClinicalOutcomesCount}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Research decision-support tool. Always confirm alerts at bedside.", fontSize = 11.5.sp, color = ClinicalAmber)
                             }
                         }
                     }

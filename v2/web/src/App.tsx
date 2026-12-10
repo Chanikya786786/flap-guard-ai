@@ -54,6 +54,11 @@ const FLAP_PRESETS = [
 
 export const App: React.FC = () => {
   const qc = useQueryClient();
+  const isLocalServer =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "::1");
   const [bootstrapping, setBootstrapping] = useState(true);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [section, setSection] = useState<NavSection>("overview");
@@ -214,7 +219,9 @@ export const App: React.FC = () => {
                 {user.is_sandbox ? "DEMO" : "LIVE"}
               </span>
             </div>
-            <span className="muted-xs truncate">{user.ward_name}</span>
+            <span className="muted-xs truncate">
+              {user.ward_name} &middot; {isLocalServer ? "Local USB" : "Cloud"}
+            </span>
           </div>
         </div>
 

@@ -120,13 +120,8 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
                 </div>
               </div>
 
-              <div className="muted-xs tabular">
-                <strong>Version:</strong> {m.model_version} &middot; <strong>Brier Score:</strong> {m.test_brier_compromise.toFixed(4)}
-                <div style={{ marginTop: 4 }}>{m.dataset_basis}</div>
-              </div>
-
               <div className="banner banner-warn">
-                <AlertTriangle size={16} /> {m.regulatory_notice}
+                <AlertTriangle size={16} /> Research decision-support tool trained on synthetic benchmark data. Always confirm alerts at bedside.
               </div>
             </>
           )}
