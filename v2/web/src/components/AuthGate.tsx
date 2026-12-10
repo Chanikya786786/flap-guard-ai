@@ -29,7 +29,7 @@ function friendlyAuthError(err: unknown): string {
   ) {
     return isLocalHost()
       ? "Local server is not running on port 8000. Run .\\START_DEMO.ps1 and click Recheck."
-      : "Cloud server is waking up. Wait 15–30 seconds and click Recheck.";
+      : "Cloud server is waking up. Wait 15-30 seconds and click Recheck.";
   }
   return raw;
 }
@@ -132,8 +132,8 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
               <AlertTriangle size={15} />
               <span>
                 {isLocalHost()
-                  ? "Local server offline — run .\\START_DEMO.ps1"
-                  : "Cloud server waking up — try again in a few seconds"}
+                  ? "Local server offline - run .\\START_DEMO.ps1"
+                  : "Cloud server waking up - try again in a few seconds"}
               </span>
             </span>
             <button
@@ -215,7 +215,7 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
                     onChange={(e) => setIsSandbox(e.target.checked)}
                   />
                   <span>
-                    <strong>Demo / Practice Ward</strong> — lets you load sample patients
+                    <strong>Demo / Practice Ward</strong> &mdash; lets you load sample patients
                   </span>
                 </label>
               </>
@@ -335,7 +335,7 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
               {busy
                 ? "Please wait..."
                 : health === "offline"
-                ? (isLocalHost() ? "Server Offline — Run START_DEMO.ps1" : "Server Offline — Click Recheck")
+                ? (isLocalHost() ? "Server Offline - Run START_DEMO.ps1" : "Server Offline - Click Recheck")
                 : mode === "login"
                 ? "Sign In"
                 : mode === "invite"
