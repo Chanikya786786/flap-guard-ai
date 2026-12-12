@@ -93,6 +93,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [] }) => {
   const alertsQuery = useQuery({
     queryKey: ["alerts", filter],
     queryFn: () => api.listAlerts(filter),
+    refetchInterval: 3000,
   });
 
   const ackMut = useMutation({

@@ -1,3 +1,4 @@
+import type { Assessment as _FhirAssessment, Patient as _FhirPatient } from "../api/types";
 import type { Assessment, Patient } from "../api/types";
 
 export type ChartMetric = "spo2" | "deltaT" | "doppler" | "risk";
@@ -378,4 +379,141 @@ export function resizeAvatarToDataUrl(file: File, maxDim = 256): Promise<string>
     };
     reader.readAsDataURL(file);
   });
+}
+
+export function buildFhirR4PatientBundle(
+  patient: _FhirPatient,
+  assessments: _FhirAssessment[]
+): Record<string, unknown> {
+  const patientRef = `Patient/${patient.id}`;
+  const entries: Record<string, unknown>[] = [
+    {
+      fullUrl: `urn:uuid:${patient.id}`,
+      resource: {
+        resourceType: "Patient",
+        id: patient.id,
+        active: !patient.is_discharged,
+        identifier: [
+          {
+            system: "urn:flapguard:mrn",
+            value: patient.mrn,
+          },
+        ],
+        name: [{ text: patient.full_name }],
+      },
+    },
+  ];
+
+  for (const a of assessments) {
+    const components: Record<string, unknown>[] = [];
+    if (a.flap_temp_c != null) {
+      components.push({
+        code: { text: "Flap Surface Temperature" },
+        valueQuantity: { value: a.flap_temp_c, unit: "Cel", system: "http://unitsofmeasure.org", code: "Cel" },
+      });
+    }
+    if (a.control_temp_c != null) {
+      components.push({
+        code: { text: "Control Skin Temperature" },
+        valueQuantity: { value: a.control_temp_c, unit: "Cel", system: "http://unitsofmeasure.org", code: "Cel" },
+      });
+    }
+    if (a.temp_delta_c != null) {
+      components.push({
+        code: { text: "Temperature Delta-T (Control - Flap)" },
+        valueQuantity: { value: a.temp_delta_c, unit: "Cel", system: "http://unitsofmeasure.org", code: "Cel" },
+      });
+    }
+    if (a.tissue_spo2_pct != null) {
+      components.push({
+        code: { text: "Tissue Oxygen Saturation (NIRS SpO2)" },
+        valueQuantity: { value: a.tissue_spo2_pct, unit: "%", system: "http://unitsofmeasure.org", code: "%" },
+      });
+    }
+    if (a.doppler_flow_cms != null) {
+      components.push({
+        code: { text: "Doppler Flow Velocity" },
+        valueQuantity: { value: a.doppler_flow_cms, unit: "cm/s", system: "http://unitsofmeasure.org", code: "cm/s" },
+      });
+    }
+    if (a.risk_score != null) {
+      components.push({
+        code: { text: "FlapGuard AI Compromise Risk Score" },
+        valueQuantity: {
+          value: Number((a.risk_score * 100).toFixed(1)),
+          unit: "%",
+          system: "http://unitsofmeasure.org",
+          code: "%",
+        },
+      });
+    }
+
+    const notes: { text: string }[] = [];
+    if (a.conformal_set.length > 0 && !a.is_artifact && !a.entered_in_error) {
+      notes.push({ text: `90% Conformal Prediction Set: [${a.conformal_set.join(", ")}]` });
+    }
+    if (a.is_artifact && a.artifact_reason) {
+      notes.push({ text: `Sensor Issue Flagged: ${a.artifact_reason}` });
+    }
+    if (a.entered_in_error && a.void_reason) {
+      notes.push({ text: `Voided: ${a.void_reason}` });
+    }
+
+    entries.push({
+      fullUrl: `urn:uuid:${a.id}`,
+      resource: {
+        resourceType: "Observation",
+        id: a.id,
+        status: a.entered_in_error ? "entered-in-error" : "final",
+        category: [
+          {
+            coding: [
+              {
+                system: "http://terminology.hl7.org/CodeSystem/observation-category",
+                code: "vital-signs",
+                display: "Vital Signs",
+              },
+            ],
+          },
+        ],
+        code: {
+          coding: [
+            {
+              system: "urn:flapguard:clinical",
+              code: "free-flap-monitoring-panel",
+              display: "Free-Flap Perfusion Monitoring Panel",
+            },
+          ],
+          text: `${patient.flap_type} - ${patient.reconstruction_site}`,
+        },
+        subject: { reference: patientRef },
+        effectiveDateTime: a.recorded_at,
+        interpretation: [{ text: `${a.classification} (${a.risk_band})` }],
+        component: components,
+        ...(notes.length > 0 ? { note: notes } : {}),
+      },
+    });
+  }
+
+  return {
+    resourceType: "Bundle",
+    type: "collection",
+    timestamp: new Date().toISOString(),
+    meta: {
+      profile: ["http://hl7.org/fhir/StructureDefinition/Bundle"],
+    },
+    entry: entries,
+  };
+}
+
+export function downloadJson(filename: string, payload: unknown): void {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/fhir+json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

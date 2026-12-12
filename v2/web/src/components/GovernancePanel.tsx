@@ -23,12 +23,14 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
     queryKey: ["audit-verify"],
     queryFn: () => api.verifyAudit(),
     enabled: canAudit,
+    refetchInterval: 5000,
   });
 
   const eventsQuery = useQuery({
     queryKey: ["audit-events"],
     queryFn: () => api.listAuditEvents(),
     enabled: canAudit,
+    refetchInterval: 5000,
   });
 
   const m = modelQuery.data;

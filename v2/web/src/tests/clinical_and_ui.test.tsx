@@ -6,6 +6,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Assessment, ClinicalAlert } from "../api/types";
 import {
+  buildFhirR4PatientBundle,
   buildTimeScaledProjection,
   computeLiveDeltaT,
   formatClinicianName,
@@ -344,5 +345,37 @@ describe("VisionReticleCapture clinical USB camera selector", () => {
     expect(screen.getByLabelText("Camera Source")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Open Camera/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Detect USB Cameras/i })).toBeInTheDocument();
+  });
+});
+
+describe("HL7 FHIR R4 Bundle export", () => {
+  it("exports Patient and Observation resources with entered-in-error mapping", () => {
+    const bundle = buildFhirR4PatientBundle(
+      {
+        id: "p1",
+        ward_id: "w1",
+        mrn: "MRN-101",
+        full_name: "Test Patient",
+        age: 54,
+        flap_type: "Radial Forearm Free Flap",
+        reconstruction_site: "Left Buccal Mucosa",
+        surgery_completed_at: "2026-12-10T00:00:00Z",
+        check_interval_hours: 1,
+        is_discharged: false,
+        latest_assessment_at: "2026-12-10T02:00:00Z",
+        open_alert_count: 0,
+      },
+      [
+        makeAssessment({ id: "a1", tissue_spo2_pct: 95.0, entered_in_error: false }),
+        makeAssessment({ id: "a2", entered_in_error: true, void_reason: "Typo entry" }),
+      ]
+    ) as { resourceType: string; type: string; entry: Array<{ resource: Record<string, unknown> }> };
+
+    expect(bundle.resourceType).toBe("Bundle");
+    expect(bundle.type).toBe("collection");
+    expect(bundle.entry).toHaveLength(3);
+    expect(bundle.entry[0].resource.resourceType).toBe("Patient");
+    expect(bundle.entry[1].resource.status).toBe("final");
+    expect(bundle.entry[2].resource.status).toBe("entered-in-error");
   });
 });

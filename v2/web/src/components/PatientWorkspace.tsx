@@ -29,9 +29,11 @@ import type {
   VisionAnalyzeResponse,
 } from "../api/types";
 import {
+  buildFhirR4PatientBundle,
   computeLiveDeltaT,
   derivePatientStatus,
   downloadCsv,
+  downloadJson,
   formatHoursPostOp,
   formatShortTimestamp,
   previewProbeArtifactWarning,
@@ -86,11 +88,13 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
   const seriesQuery = useQuery({
     queryKey: ["series", patient.id],
     queryFn: () => api.getPatientSeries(patient.id, true),
+    refetchInterval: 3000,
   });
 
   const outcomesQuery = useQuery({
     queryKey: ["outcomes", patient.id],
     queryFn: () => api.listOutcomes(patient.id),
+    refetchInterval: 5000,
   });
 
   const assessments = seriesQuery.data ?? [];
@@ -264,6 +268,11 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
         a.void_reason ?? "",
       ])
     );
+  };
+
+  const exportFhirR4 = () => {
+    const bundle = buildFhirR4PatientBundle(patient, assessments);
+    downloadJson(`flapguard_${patient.mrn.toLowerCase()}_fhir_r4.json`, bundle);
   };
 
   const canRecordOutcome = user.role === "Admin" || user.role === "Surgeon";
@@ -588,9 +597,14 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
               <p className="muted-sm">Complete timeline of bedside checks. Corrected entries stay recorded.</p>
             </div>
             {assessments.length > 0 && (
-              <button type="button" className="btn-secondary-sm no-print" onClick={exportHistoryCsv}>
-                <Download size={13} /> Export CSV
-              </button>
+              <div className="row-actions no-print">
+                <button type="button" className="btn-secondary-sm" onClick={exportHistoryCsv}>
+                  <Download size={13} /> Export CSV
+                </button>
+                <button type="button" className="btn-secondary-sm" onClick={exportFhirR4}>
+                  <Download size={13} /> Export FHIR R4
+                </button>
+              </div>
             )}
           </div>
 

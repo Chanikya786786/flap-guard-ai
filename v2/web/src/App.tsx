@@ -105,12 +105,14 @@ export const App: React.FC = () => {
     queryKey: ["patients"],
     queryFn: () => api.listPatients(true),
     enabled: Boolean(user) && !bootstrapping,
+    refetchInterval: 3000,
   });
 
   const openAlertsQuery = useQuery({
     queryKey: ["alerts", "open"],
     queryFn: () => api.listAlerts("open"),
     enabled: Boolean(user) && !bootstrapping,
+    refetchInterval: 3000,
   });
 
   const enrollMut = useMutation({
@@ -220,7 +222,7 @@ export const App: React.FC = () => {
               </span>
             </div>
             <span className="muted-xs truncate">
-              {user.ward_name} &middot; {isLocalServer ? "Local USB" : "Cloud"}
+              {user.ward_name} &middot; {isLocalServer ? "Local USB" : "Cloud"} &middot; Live
             </span>
           </div>
         </div>

@@ -45,6 +45,7 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
   const handoffsQuery = useQuery({
     queryKey: ["handoffs"],
     queryFn: () => api.listHandoffs(),
+    refetchInterval: 5000,
   });
 
   const createMut = useMutation({
