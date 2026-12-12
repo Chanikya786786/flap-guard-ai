@@ -1495,3 +1495,50 @@ body {
   text-align: center;
   line-height: 1.4;
 }
+
+/* Locked zero-jump login card (v2.1.1) */
+.auth-shell {
+  align-items: flex-start !important;
+  padding-top: clamp(48px, 10vh, 112px) !important;
+  padding-bottom: 48px !important;
+}
+
+.auth-card-single {
+  width: 100%;
+  max-width: 520px !important;
+  min-height: 510px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-card-single .auth-form-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 18px;
+}
+
+.auth-card-single .auth-fields-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-card-single .auth-submit-foot {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+@media (max-width: 560px) {
+  .auth-shell {
+    padding-top: 24px !important;
+  }
+  .auth-card-single {
+    min-height: auto;
+    padding: 22px 20px;
+  }
+  .auth-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+}
