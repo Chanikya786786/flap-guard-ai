@@ -276,10 +276,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncAll() {
+    private var syncInFlight = false
+
+    fun syncAll(silent: Boolean = false) {
         val u = _state.value.user ?: return
+        if (silent && (syncInFlight || _state.value.busy)) return
+        syncInFlight = true
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, error = null) }
+            if (!silent) {
+                _state.update { it.copy(busy = true, error = null) }
+            }
             try {
                 val api = app.currentApi()
                 val drained = withContext(Dispatchers.IO) { flushPendingOutboxNow(api) }
@@ -320,7 +326,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 _state.update {
                     it.copy(
-                        busy = false,
+                        busy = if (silent) it.busy else false,
                         user = freshUser,
                         patients = patients,
                         selectedPatientId = selId,
@@ -338,6 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
+                if (silent) return@launch
                 val cachedPatients = withContext(Dispatchers.IO) { store.loadPatients() }
                 val selId = _state.value.selectedPatientId ?: cachedPatients.firstOrNull { !it.isDischarged }?.id ?: cachedPatients.firstOrNull()?.id
                 val cachedSeries = selId?.let { withContext(Dispatchers.IO) { store.loadSeries(it) } }.orEmpty()
@@ -370,6 +377,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         error = if (offline) null else humanError(e),
                     )
                 }
+            } finally {
+                syncInFlight = false
             }
         }
     }

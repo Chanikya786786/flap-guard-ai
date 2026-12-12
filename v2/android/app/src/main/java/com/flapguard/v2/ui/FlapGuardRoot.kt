@@ -23,6 +23,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flapguard.v2.R
@@ -119,6 +124,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
     var isSandbox by remember { mutableStateOf(false) }
     var showServerDialog by remember { mutableStateOf(false) }
     var showPoliciesDialog by remember { mutableStateOf(false) }
+    var showPassword by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -130,7 +136,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
     ) {
         Image(painter = painterResource(R.drawable.ic_brand_v2), contentDescription = "FlapGuard", modifier = Modifier.size(56.dp))
         Text("FlapGuard", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Microvascular Free-Flap Monitoring", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Text("Free-Flap Clinical Monitor", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
 
         if (SessionVault.isLikelyRooted()) {
             Card(colors = CardDefaults.cardColors(containerColor = ClinicalAmber.copy(alpha = 0.14f))) {
@@ -184,7 +190,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
                     }
                 }
                 if (mode == 1) {
-                    OutlinedTextField(value = inviteToken, onValueChange = { inviteToken = it }, label = { Text("Single-Use Admin Invite Token") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = inviteToken, onValueChange = { inviteToken = it }, label = { Text("Ward Invite Code") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 }
                 if (mode != 0) {
                     OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -194,7 +200,15 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(if (mode == 0) "Password" else "Password (12+ chars)") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (showPassword) "Hide password" else "Show password",
+                            )
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
@@ -219,8 +233,8 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
                         if (state.busy) "Authenticating..."
                         else when (mode) {
                             0 -> "Sign In"
-                            1 -> "Join Ward with Invite"
-                            else -> "Bootstrap Isolated Ward"
+                            1 -> "Join Ward"
+                            else -> "Create Ward"
                         },
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -243,7 +257,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
         var urlInput by remember { mutableStateOf(state.serverUrl) }
         AlertDialog(
             onDismissRequest = { showServerDialog = false },
-            title = { Text("Backend Server URL") },
+            title = { Text("Server Connection") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Tap Cloud for normal internet use, or Laptop USB for offline viva demos.", fontSize = 12.5.sp)
@@ -286,6 +300,15 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
 private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
     val user = state.user ?: return
     var showEnrollDialog by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(user.id, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(4000L)
+                vm.syncAll(silent = true)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -306,7 +329,8 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                                 maxLines = 1,
                             )
                             Text(
-                                "${ClinicalMath.formatClinicianName(user.fullName)} \u00b7 ${user.role}" +
+                                "${ClinicalMath.formatClinicianName(user.fullName)} \u00b7 ${user.role} \u00b7 " +
+                                    (if (state.serverUrl.contains("127.0.0.1")) "USB Live" else "Cloud Live") +
                                     if (state.pendingOutboxCount > 0) " \u00b7 ${state.pendingOutboxCount} queued" else "",
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -561,7 +585,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
                 if (user.role == "Admin" || user.role == "Surgeon") {
                     item {
                         OutlinedButton(onClick = { showOutcomeDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Record Verified Outcome for ${patient.fullName}")
+                            Text("Log Confirmed Outcome")
                         }
                     }
                 }
@@ -578,7 +602,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                val title = if (a.enteredInError) "Entered in Error" else a.classification
+                                val title = if (a.enteredInError) "Voided" else if (a.isArtifact) "Sensor Issue" else a.classification
                                 val riskStr = if (!a.isArtifact && !a.enteredInError && a.riskScore != null) {
                                     " \u00b7 ${(a.riskScore * 100).roundToInt()}% (${((a.riskIntervalLow ?: 0.0) * 100).roundToInt()}-${((a.riskIntervalHigh ?: 0.0) * 100).roundToInt()}%)"
                                 } else ""
@@ -654,7 +678,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { voidTarget = null },
-            title = { Text("Mark Entered in Error") },
+            title = { Text("Void Incorrect Entry") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Removes this entry from charts while keeping it in the activity log.", fontSize = 12.5.sp)
@@ -770,7 +794,7 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
 
         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Bedside Vitals (Min 2 modalities)", fontWeight = FontWeight.Bold)
+                Text("Bedside Vitals (Enter at least 2)", fontWeight = FontWeight.Bold)
                 OutlinedTextField(
                     value = flapTemp, onValueChange = { flapTemp = it },
                     label = { Text("Flap Temp (\u00b0C)") },
@@ -797,7 +821,7 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                 )
 
                 if (probeWarning != null) {
-                    Text("Probe Check: $probeWarning", color = ClinicalAmber, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Sensor Check: $probeWarning", color = ClinicalAmber, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Text("Capillary Refill (Optional)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -933,9 +957,11 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
                             }
                             Text(a.summary, fontSize = 13.sp)
                             if (a.status == "open") {
-                                OutlinedButton(onClick = { ackTarget = a }) { Text("Document Action & Acknowledge") }
+                                OutlinedButton(onClick = { ackTarget = a }) { Text("Resolve Alert") }
                             } else {
-                                Text("Action: ${a.actionCode ?: "Recorded"} ${a.actionNote.orEmpty()}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val actionLabel = ACTION_CODES.firstOrNull { it.first == a.actionCode }?.second ?: a.actionCode ?: "Recorded"
+                                val noteSuffix = a.actionNote?.takeIf { it.isNotBlank() }?.let { " - $it" }.orEmpty()
+                                Text("Action: $actionLabel$noteSuffix", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -949,7 +975,7 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
         var note by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { ackTarget = null },
-            title = { Text("Mandatory Bedside Action Code") },
+            title = { Text("Bedside Action Taken") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ACTION_CODES.forEach { (code, label) ->

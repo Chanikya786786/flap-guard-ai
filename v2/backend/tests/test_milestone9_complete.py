@@ -103,7 +103,8 @@ async def test_avatar_ward_settings_invite_revoke_patient_lifecycle_and_dedup(ap
     # 6. Patient live status enrichment + Edit + Discharge / Re-admit archive
     pats = (await client.get("/api/v2/patients", headers=hdr)).json()
     assert len(pats) == 2
-    assert pats[0]["latest_assessment_at"] is None
+    assert pats[0]["latest_assessment_at"] is not None
+    assert pats[0]["latest_classification"] is not None
     pid = pats[0]["id"]
 
     p_edit = await client.patch(
@@ -123,5 +124,20 @@ async def test_avatar_ward_settings_invite_revoke_patient_lifecycle_and_dedup(ap
     h2 = await client.post("/api/v2/handoffs", headers=hdr)
     assert h2.status_code == 409
 
-    # 8. Hash chain still intact
+    # 8. Newly enrolled patient with zero checks starts with latest_assessment_at = None
+    fresh_p = await client.post(
+        "/api/v2/patients",
+        headers=hdr,
+        json={
+            "mrn": "MRN-NEW-01",
+            "full_name": "Fresh Baseline Case",
+            "age": 50,
+            "flap_type": "Radial Forearm Free Flap",
+            "reconstruction_site": "Tongue",
+        },
+    )
+    assert fresh_p.status_code == 201
+    assert fresh_p.json()["latest_assessment_at"] is None
+
+    # 9. Hash chain still intact
     assert (await client.get("/api/v2/audit/verify", headers=hdr)).json()["valid"] is True

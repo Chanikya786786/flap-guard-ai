@@ -78,9 +78,9 @@ fun TimeScaledTrendCanvas(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Perfusion Trajectory", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Patient Vitals & Risk Trend", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
-                        "True elapsed-time X-axis \u00b7 Drag to inspect",
+                        "Plotted by real elapsed time \u00b7 Drag to inspect",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                     )
@@ -136,7 +136,7 @@ fun TimeScaledTrendCanvas(
                             )
                             if (metric == ChartMetric.RISK && activePoint.lowValue != null && activePoint.highValue != null) {
                                 Text(
-                                    "90% CI ${activePoint.lowValue.roundToInt()}-${activePoint.highValue.roundToInt()}%",
+                                    "90% range ${activePoint.lowValue.roundToInt()}-${activePoint.highValue.roundToInt()}%",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp,
                                 )
@@ -270,7 +270,7 @@ fun TimeScaledTrendCanvas(
                 }
             } else {
                 Text(
-                    "No valid physiological readings yet for ${metric.label}.",
+                    "No valid readings yet for ${metric.label}.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                 )

@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   Lock,
-  LogOut,
   Moon,
   ShieldCheck,
   Sun,
@@ -66,6 +65,7 @@ export const ProfilePanel: React.FC<Props> = ({
   const sessionsQuery = useQuery({
     queryKey: ["my-sessions"],
     queryFn: () => api.listSessions(),
+    refetchInterval: 5000,
   });
 
   const profileMut = useMutation({
@@ -160,9 +160,6 @@ export const ProfilePanel: React.FC<Props> = ({
             Manage your clinician photo, profile details, password security, active devices, and display mode.
           </p>
         </div>
-        <button type="button" className="btn-secondary" onClick={onSignOut}>
-          <LogOut size={15} /> Sign Out
-        </button>
       </div>
 
       {/* Identity + Profile Photo Card */}

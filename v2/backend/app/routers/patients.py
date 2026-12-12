@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import append_audit_event
-from app.clinical import CALIBRATION_BASIS
+from app.clinical import CALIBRATION_BASIS, evaluate_assessment
 from app.deps import AuthContext, get_current_context, get_session, require_roles
 from app.models import ClinicalAlert, FlapAssessment, Patient, ensure_utc, utcnow
 from app.schemas import (
@@ -271,25 +271,123 @@ async def seed_sandbox_patients(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Synthetic demo seeding is strictly prohibited on clinical production wards.",
         )
+    now = utcnow()
     samples = [
-        ("SBX-101", "Synthetic Case A", 54, "Radial Forearm Free Flap", "Left Buccal Mucosa", 18.0),
-        ("SBX-102", "Synthetic Case B", 47, "Fibula Osteocutaneous Flap", "Right Mandible", 24.0),
+        (
+            "SBX-101",
+            "Synthetic Case A",
+            54,
+            "Radial Forearm Free Flap",
+            "Left Buccal Mucosa",
+            18.0,
+            [
+                (6.0, 36.1, 36.5, 96.0, 21.5, "1-3s", "Soft", "Bright Red", "Tri"),
+                (4.0, 36.2, 36.5, 95.8, 21.0, "1-3s", "Soft", None, "Tri"),
+                (2.0, 36.1, 36.6, 95.2, 20.4, "1-3s", "Soft", None, "Tri"),
+                (0.25, 36.2, 36.6, 96.1, 21.2, "1-3s", "Soft", None, "Tri"),
+            ],
+        ),
+        (
+            "SBX-102",
+            "Synthetic Case B",
+            47,
+            "Fibula Osteocutaneous Flap",
+            "Right Mandible",
+            24.0,
+            [
+                (8.0, 36.0, 36.5, 95.0, 20.2, "1-3s", "Soft", "Bright Red", "Tri"),
+                (6.0, 35.5, 36.5, 91.2, 16.4, "1-3s", "Soft", None, "Bi"),
+                (4.0, 24.5, 36.4, 22.0, 18.0, None, None, None, None),
+                (2.0, 34.9, 36.5, 85.4, 12.6, "<1s Brisk", "Tense", None, "Bi"),
+                (0.3, 34.3, 36.6, 78.5, 9.2, "<1s Brisk", "Tense", "Dark Rapid", "Ven Only"),
+            ],
+        ),
     ]
     created = 0
-    for mrn, name, age, flap, site, hrs in samples:
+    for mrn, name, age, flap, site, hrs, history in samples:
         dup = await session.execute(select(Patient).where(Patient.ward_id == ctx.ward.id, Patient.mrn == mrn))
         if dup.scalar_one_or_none() is None:
-            session.add(
-                Patient(
-                    ward_id=ctx.ward.id,
-                    mrn=mrn,
-                    full_name=name,
-                    age=age,
-                    flap_type=flap,
-                    reconstruction_site=site,
-                    surgery_completed_at=utcnow() - timedelta(hours=hrs),
-                )
+            patient = Patient(
+                ward_id=ctx.ward.id,
+                mrn=mrn,
+                full_name=name,
+                age=age,
+                flap_type=flap,
+                reconstruction_site=site,
+                surgery_completed_at=now - timedelta(hours=hrs),
             )
+            session.add(patient)
+            await session.flush()
+            for ago_h, f_t, c_t, spo2, dop, cap, turgor, pin, art_d in history:
+                ts = now - timedelta(hours=ago_h)
+                ev = evaluate_assessment(
+                    flap_temp_c=f_t,
+                    control_temp_c=c_t,
+                    tissue_spo2_pct=spo2,
+                    doppler_flow_cms=dop,
+                    capillary_refill=cap,
+                    flap_turgor=turgor,
+                    pinprick_bleeding=pin,
+                    arterial_doppler=art_d,
+                )
+                row = FlapAssessment(
+                    recorded_at=ts,
+                    ward_id=ctx.ward.id,
+                    patient_id=patient.id,
+                    recorded_by_id=ctx.user.id,
+                    flap_temp_c=f_t,
+                    control_temp_c=c_t,
+                    temp_delta_c=ev.temp_delta_c,
+                    tissue_spo2_pct=spo2,
+                    doppler_flow_cms=dop,
+                    capillary_refill=cap,
+                    flap_turgor=turgor,
+                    pinprick_bleeding=pin,
+                    arterial_doppler=art_d,
+                    is_artifact=ev.is_artifact,
+                    artifact_reason=ev.artifact_reason,
+                    classification=ev.classification,
+                    risk_band=ev.risk_band,
+                    risk_score=ev.risk_score,
+                    risk_interval_low=ev.risk_interval_low,
+                    risk_interval_high=ev.risk_interval_high,
+                    reliability=ev.reliability,
+                    drivers_json=json.dumps(ev.drivers),
+                    conformal_set_json=json.dumps(ev.conformal_set),
+                )
+                session.add(row)
+                await session.flush()
+                if ev.should_alert and ev.alert_severity and ev.alert_summary:
+                    open_res = await session.execute(
+                        select(ClinicalAlert).where(
+                            ClinicalAlert.ward_id == ctx.ward.id,
+                            ClinicalAlert.patient_id == patient.id,
+                            ClinicalAlert.etiology == ev.classification,
+                            ClinicalAlert.status == "open",
+                        )
+                    )
+                    existing_alert = open_res.scalar_one_or_none()
+                    if existing_alert is not None:
+                        existing_alert.occurrence_count += 1
+                        existing_alert.latest_assessment_id = row.id
+                        existing_alert.last_triggered_at = ts
+                        existing_alert.severity = ev.alert_severity
+                        existing_alert.summary = ev.alert_summary
+                    else:
+                        session.add(
+                            ClinicalAlert(
+                                ward_id=ctx.ward.id,
+                                patient_id=patient.id,
+                                latest_assessment_id=row.id,
+                                severity=ev.alert_severity,
+                                etiology=ev.classification,
+                                summary=ev.alert_summary,
+                                status="open",
+                                occurrence_count=1,
+                                first_triggered_at=ts,
+                                last_triggered_at=ts,
+                            )
+                        )
             created += 1
 
     # Only append to the immutable SHA-256 audit chain when new patients were actually inserted
@@ -301,7 +399,7 @@ async def seed_sandbox_patients(
             action="SANDBOX_SEEDED",
             resource_type="hospital_ward",
             resource_id=ctx.ward.id,
-            detail=f"Seeded {created} synthetic sandbox patients",
+            detail=f"Loaded {created} demo patients with sample vital histories",
         )
         await session.commit()
     return {"seeded": created, "sandbox": True}

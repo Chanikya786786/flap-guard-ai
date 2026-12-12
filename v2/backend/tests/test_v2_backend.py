@@ -92,9 +92,16 @@ async def test_multi_tenant_isolation_invite_gate_and_sandbox_separation(app_cli
     assert rb.status_code == 201
     hdr_b = {"Authorization": f"Bearer {rb.json()['access_token']}"}
 
-    # Sandbox ward CAN seed demo cases
+    # Sandbox ward CAN seed rich demo cases with trajectories, artifact & open alert
     seed_ok = await client.post("/api/v2/patients/sandbox-seed", headers=hdr_b)
     assert seed_ok.status_code == 201 and seed_ok.json()["seeded"] == 2
+    sbx_patients = (await client.get("/api/v2/patients", headers=hdr_b)).json()
+    case_b = next(p for p in sbx_patients if p["mrn"] == "SBX-102")
+    case_b_series = (await client.get(f"/api/v2/patients/{case_b['id']}/series?include_artifacts=true", headers=hdr_b)).json()
+    assert len(case_b_series) == 5
+    assert any(a["is_artifact"] for a in case_b_series)
+    sbx_alerts = (await client.get("/api/v2/alerts?status=open", headers=hdr_b)).json()
+    assert len(sbx_alerts) >= 1
 
     # Cross-tenant isolation: Ward B cannot read Ward A's patient
     leak = await client.get(f"/api/v2/patients/{patient_a_id}", headers=hdr_b)
