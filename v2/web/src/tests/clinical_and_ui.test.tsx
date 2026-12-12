@@ -241,7 +241,7 @@ describe("AuthGate isolated forms & password toggle", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show password" }));
       expect(pwdInput.type).toBe("text");
 
-      fireEvent.click(screen.getByRole("tab", { name: "New Ward" }));
+      fireEvent.click(screen.getByRole("button", { name: /Create New Ward/i }));
       const newPwd = screen.getByPlaceholderText("Minimum 12 characters") as HTMLInputElement;
       expect(newPwd.getAttribute("autocomplete")).toBe("new-password");
       expect(newPwd.getAttribute("minlength")).toBe("12");

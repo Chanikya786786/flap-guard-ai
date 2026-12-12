@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Eye, EyeOff, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Eye, EyeOff, X } from "lucide-react";
 import { api, setSessionTokens } from "../api/client";
 import type { TokenPairResponse } from "../api/types";
 
@@ -115,16 +115,32 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
     }
   };
 
+  const heading =
+    mode === "login"
+      ? "Sign in to your ward"
+      : mode === "invite"
+      ? "Join an existing ward"
+      : "Create a new ward";
+
+  const subheading =
+    mode === "login"
+      ? "Free-Flap Clinical Monitor"
+      : mode === "invite"
+      ? "Paste the 24-hour invite code from your Ward Admin"
+      : "Set up an isolated clinical or demo ward";
+
   return (
     <div className="auth-shell">
-      <section className="auth-card-single" aria-label="FlapGuard Sign In">
+      <section className="auth-card-single" aria-label="FlapGuard Authentication">
         <div className="auth-single-head">
           <img src="/logo.svg" alt="FlapGuard" className="brand-mark-lg" />
           <div>
             <h1 className="auth-single-title">FlapGuard</h1>
-            <p className="muted-xs">Free-Flap Clinical Monitor</p>
+            <p className="muted-xs">{subheading}</p>
           </div>
         </div>
+
+        <h2 className="auth-mode-heading">{heading}</h2>
 
         {health === "offline" && (
           <div className="banner banner-danger auth-offline-row" role="alert">
@@ -145,36 +161,6 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
             </button>
           </div>
         )}
-
-        <div className="segmented-track" role="tablist" aria-label="Authentication Mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "login"}
-            className={`seg-btn ${mode === "login" ? "active" : ""}`}
-            onClick={() => switchMode("login")}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "invite"}
-            className={`seg-btn ${mode === "invite" ? "active" : ""}`}
-            onClick={() => switchMode("invite")}
-          >
-            Join Ward
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "bootstrap"}
-            className={`seg-btn ${mode === "bootstrap" ? "active" : ""}`}
-            onClick={() => switchMode("bootstrap")}
-          >
-            New Ward
-          </button>
-        </div>
 
         <form
           key={mode}
@@ -345,6 +331,35 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
           </div>
         </form>
 
+        <div className="auth-nav-footer">
+          {mode === "login" ? (
+            <>
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => switchMode("invite")}
+              >
+                Join with Invite Code
+              </button>
+              <span className="auth-nav-dot" aria-hidden="true">&middot;</span>
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => switchMode("bootstrap")}
+              >
+                Create New Ward
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="auth-link-btn auth-back-link"
+              onClick={() => switchMode("login")}
+            >
+              <ArrowLeft size={14} /> Back to Sign In
+            </button>
+          )}
+        </div>
       </section>
     </div>
   );

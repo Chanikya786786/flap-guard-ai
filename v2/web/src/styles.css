@@ -1496,27 +1496,37 @@ body {
   line-height: 1.4;
 }
 
-/* Locked zero-jump login card (v2.1.1) */
+/* Dedicated top-anchored auth views (v2.1.2) */
 .auth-shell {
-  align-items: flex-start !important;
-  padding-top: clamp(48px, 10vh, 112px) !important;
-  padding-bottom: 48px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  min-height: 100vh;
+  padding: clamp(56px, 11vh, 116px) 16px 48px !important;
 }
 
 .auth-card-single {
   width: 100%;
-  max-width: 520px !important;
-  min-height: 510px;
+  max-width: 500px !important;
+  min-height: 0 !important;
+  padding: 28px 30px 24px !important;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
+}
+
+.auth-mode-heading {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text, #111827);
 }
 
 .auth-card-single .auth-form-body {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  gap: 18px;
+  gap: 16px;
 }
 
 .auth-card-single .auth-fields-stack {
@@ -1526,17 +1536,55 @@ body {
 }
 
 .auth-card-single .auth-submit-foot {
-  margin-top: auto;
-  padding-top: 8px;
+  margin-top: 2px;
+  padding-top: 0;
+}
+
+.auth-nav-footer {
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border, #e5e7eb);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.auth-link-btn {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #005fcc;
+  cursor: pointer;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.auth-link-btn:hover {
+  text-decoration: underline;
+}
+
+[data-theme="dark"] .auth-link-btn {
+  color: #60a5fa;
+}
+
+.auth-nav-dot {
+  color: var(--muted, #5f6b7a);
+  user-select: none;
 }
 
 @media (max-width: 560px) {
   .auth-shell {
-    padding-top: 24px !important;
+    padding-top: 28px !important;
   }
   .auth-card-single {
-    min-height: auto;
-    padding: 22px 20px;
+    padding: 22px 20px !important;
   }
   .auth-grid-2 {
     grid-template-columns: 1fr !important;
