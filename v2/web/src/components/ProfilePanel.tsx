@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   Eye,
@@ -12,8 +13,9 @@ import {
   Sun,
   Trash2,
   User,
+  X,
 } from "lucide-react";
-import { api, getStoredSessionFamilyId, setSessionTokens } from "../api/client";
+import { api, clearSessionTokens, getStoredSessionFamilyId, setSessionTokens } from "../api/client";
 import type { UserProfile } from "../api/types";
 import {
   formatClinicianName,
@@ -54,6 +56,12 @@ export const ProfilePanel: React.FC<Props> = ({
   const [showPw, setShowPw] = useState(false);
   const [pwNotice, setPwNotice] = useState<string | null>(null);
   const [pwErr, setPwErr] = useState<string | null>(null);
+
+  // Delete Account modal state
+  const [showDelete, setShowDelete] = useState(false);
+  const [delPw, setDelPw] = useState("");
+  const [delConfirm, setDelConfirm] = useState("");
+  const [delErr, setDelErr] = useState<string | null>(null);
 
   const sessionsQuery = useQuery({
     queryKey: ["my-sessions"],
@@ -129,6 +137,16 @@ export const ProfilePanel: React.FC<Props> = ({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["my-sessions"] });
     },
+  });
+
+  const deleteAccountMut = useMutation({
+    mutationFn: () => api.deleteAccount(delPw),
+    onSuccess: () => {
+      clearSessionTokens();
+      setShowDelete(false);
+      onSignOut();
+    },
+    onError: (e) => setDelErr(e instanceof Error ? e.message : "Could not delete account."),
   });
 
   const sessions = sessionsQuery.data ?? [];
@@ -400,6 +418,105 @@ export const ProfilePanel: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {/* Clinically Safe Account Deletion (PII Erasure) */}
+      <div className="panel stack-sm">
+        <div className="panel-head-row">
+          <div>
+            <div className="title-inline">
+              <AlertTriangle size={17} />
+              <h3 className="panel-title">Delete Account</h3>
+            </div>
+            <p className="muted-sm">
+              Permanently erase your name, email, phone, photo, and login access. Past bedside entries remain in the ward&rsquo;s tamper-proof medical log.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setDelPw("");
+              setDelConfirm("");
+              setDelErr(null);
+              setShowDelete(true);
+            }}
+          >
+            <Trash2 size={14} /> Delete Account
+          </button>
+        </div>
+      </div>
+
+      {showDelete && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete Account"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowDelete(false);
+          }}
+        >
+          <div className="modal-card">
+            <div className="panel-head-row">
+              <h3>Permanently Delete Account</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setShowDelete(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="muted-sm">
+              This permanently erases your personal profile (name, email, phone, photo) and signs out every device. Recorded clinical assessments stay intact for medical audit continuity.
+            </p>
+            <form
+              className="stack-sm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setDelErr(null);
+                deleteAccountMut.mutate();
+              }}
+            >
+              <label className="field">
+                <span>Current Password</span>
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={delPw}
+                  onChange={(e) => setDelPw(e.target.value)}
+                  placeholder="Confirm your password"
+                />
+              </label>
+              <label className="field">
+                <span>Type DELETE to confirm</span>
+                <input
+                  required
+                  autoComplete="off"
+                  value={delConfirm}
+                  onChange={(e) => setDelConfirm(e.target.value)}
+                  placeholder="DELETE"
+                />
+              </label>
+              {delErr && <div className="banner banner-danger">{delErr}</div>}
+              <div className="row-actions">
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={delPw.length < 8 || delConfirm.trim() !== "DELETE" || deleteAccountMut.isPending}
+                >
+                  {deleteAccountMut.isPending ? "Deleting..." : "Permanently Delete Account"}
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => setShowDelete(false)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -203,6 +203,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                 }
                 items(state.members, key = { it.id }) { m ->
                     val isSelf = m.id == user.id
+                    val isDeleted = m.email.endsWith("@deleted.example.com")
                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -220,7 +221,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                                     color = if (m.isActive) ClinicalGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
                                 ) {
                                     Text(
-                                        "${m.role} \u00b7 ${if (m.isActive) "Active" else "Disabled"}",
+                                        "${m.role} \u00b7 ${if (m.isActive) "Active" else if (isDeleted) "Deleted" else "Disabled"}",
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         fontSize = 11.sp,
                                         color = if (m.isActive) ClinicalGreen else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -228,7 +229,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                                     )
                                 }
                             }
-                            if (user.role == "Admin" && !isSelf) {
+                            if (user.role == "Admin" && !isSelf && !isDeleted) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     listOf("Surgeon", "Nurse", "Resident").forEach { r ->
                                         FilterChip(
@@ -351,6 +352,7 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
     val user = state.user ?: return
     val ctx = LocalContext.current
     var showServerDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     var fullName by remember(user.fullName) { mutableStateOf(ClinicalMath.formatClinicianName(user.fullName)) }
     var phone by remember(user.phoneNumber) { mutableStateOf(user.phoneNumber.orEmpty()) }
@@ -508,6 +510,11 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                         Spacer(Modifier.width(6.dp))
                         Text("Sign Out & Clear Phone Data", color = ClinicalRed)
                     }
+                    OutlinedButton(onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.DeleteForever, contentDescription = null, tint = ClinicalRed)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Delete Account", color = ClinicalRed)
+                    }
                 }
             }
         }
@@ -536,6 +543,49 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                 }) { Text("Save & Sync") }
             },
             dismissButton = { TextButton(onClick = { showServerDialog = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showDeleteDialog) {
+        var delPw by remember { mutableStateOf("") }
+        var delConfirm by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Permanently Delete Account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Erases your name, email, phone, photo, and login access on all devices. Past clinical checks remain preserved in the ward medical log.",
+                        fontSize = 12.5.sp,
+                    )
+                    OutlinedTextField(
+                        value = delPw,
+                        onValueChange = { delPw = it },
+                        label = { Text("Current Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = delConfirm,
+                        onValueChange = { delConfirm = it },
+                        label = { Text("Type DELETE to confirm") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = delPw.length >= 8 && delConfirm.trim() == "DELETE" && !state.busy,
+                    onClick = {
+                        vm.deleteAccount(delPw) {
+                            showDeleteDialog = false
+                        }
+                    },
+                ) { Text("Delete Forever", color = ClinicalRed) }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } },
         )
     }
 }

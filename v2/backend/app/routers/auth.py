@@ -18,6 +18,8 @@ from app.schemas import (
     RegisterWithInviteRequest,
     TokenPairResponse,
     ChangePasswordRequest,
+    DeleteAccountRequest,
+    DeleteAccountResponse,
     InviteSummaryResponse,
     SessionInfoResponse,
     UpdateMemberRequest,
@@ -549,6 +551,11 @@ async def update_ward_member(
     target = res.scalar_one_or_none()
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ward clinician not found.")
+    if target.email.endswith("@deleted.example.com"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Deleted clinician accounts cannot be reactivated or modified.",
+        )
 
     if target.id == ctx.user.id and body.is_active is False:
         raise HTTPException(
@@ -727,3 +734,68 @@ async def update_ward_settings(
         specialty=ctx.ward.specialty,
         is_sandbox=ctx.ward.is_sandbox,
     )
+
+
+@router.post("/delete-account", response_model=DeleteAccountResponse)
+async def delete_my_account(
+    request: Request,
+    body: DeleteAccountRequest,
+    ctx: AuthContext = Depends(get_current_context),
+    session: AsyncSession = Depends(get_session),
+) -> DeleteAccountResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    request.app.state.auth_limiter.check_or_raise(f"delete-account:{client_ip}:{ctx.user.id}")
+    if not verify_password(ctx.user.password_hash, body.current_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect.",
+        )
+
+    if ctx.user.role == "Admin":
+        other_admins_res = await session.execute(
+            select(func.count(User.id)).where(
+                User.ward_id == ctx.ward.id,
+                User.role == "Admin",
+                User.is_active.is_(True),
+                User.id != ctx.user.id,
+            )
+        )
+        other_active_res = await session.execute(
+            select(func.count(User.id)).where(
+                User.ward_id == ctx.ward.id,
+                User.is_active.is_(True),
+                User.id != ctx.user.id,
+            )
+        )
+        if (other_admins_res.scalar_one() or 0) == 0 and (other_active_res.scalar_one() or 0) > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Promote another active clinician to Admin before deleting your account.",
+            )
+
+    now = utcnow()
+    ctx.user.full_name = "Deleted Clinician"
+    ctx.user.email = f"deleted-{ctx.user.id}@deleted.example.com"
+    ctx.user.phone_number = None
+    ctx.user.avatar_data_url = None
+    ctx.user.password_hash = hash_password(generate_opaque_token(32))
+    ctx.user.is_active = False
+
+    rev_res = await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == ctx.user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    revoked_count = rev_res.rowcount or 0
+
+    await append_audit_event(
+        session,
+        ward_id=ctx.ward.id,
+        actor_user_id=ctx.user.id,
+        action="ACCOUNT_DELETED",
+        resource_type="user",
+        resource_id=ctx.user.id,
+        detail="Clinician erased personal account data and revoked all sessions; clinical history preserved.",
+    )
+    await session.commit()
+    return DeleteAccountResponse(deleted=True, revoked_sessions=revoked_count, audit_preserved=True)

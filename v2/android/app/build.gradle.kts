@@ -13,8 +13,8 @@ android {
         applicationId = "com.flapguard.v2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 204
-        versionName = "2.0.3"
+        versionCode = 205
+        versionName = "2.0.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

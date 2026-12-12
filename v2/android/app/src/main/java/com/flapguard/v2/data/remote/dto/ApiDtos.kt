@@ -86,6 +86,16 @@ data class ChangePasswordRequest(
     @SerializedName("device_label") val deviceLabel: String = "FlapGuard Android",
 )
 
+data class DeleteAccountRequest(
+    @SerializedName("current_password") val currentPassword: String,
+)
+
+data class DeleteAccountResponseDto(
+    @SerializedName("deleted") val deleted: Boolean = true,
+    @SerializedName("revoked_sessions") val revokedSessions: Int = 0,
+    @SerializedName("audit_preserved") val auditPreserved: Boolean = true,
+)
+
 data class SessionInfoDto(
     @SerializedName("family_id") val familyId: String,
     @SerializedName("device_label") val deviceLabel: String,

@@ -132,3 +132,108 @@ async def test_profile_update_password_change_sessions_and_team_governance(app_c
     verify = await client.get("/api/v2/audit/verify", headers=fresh_hdr)
     assert verify.status_code == 200
     assert verify.json()["valid"] is True
+
+
+@pytest.mark.asyncio
+async def test_compliant_account_deletion_pii_erasure_and_last_admin_guard(app_client):
+    _app, client, _db_path = app_client
+    boot = await client.post(
+        "/api/v2/auth/bootstrap-ward",
+        json={
+            "ward_name": "Erasure Audit Ward",
+            "specialty": "OMFS",
+            "is_sandbox": True,
+            "admin_full_name": "Dr. Sole Admin",
+            "admin_email": "sole.admin@ward.org",
+            "admin_password": "AdminPassword#2026!",
+        },
+    )
+    assert boot.status_code == 201
+    admin_tok = boot.json()
+    admin_hdr = {"Authorization": f"Bearer {admin_tok['access_token']}"}
+
+    # Invite and register a Nurse
+    inv = await client.post("/api/v2/auth/invites", headers=admin_hdr, json={"role": "Nurse"})
+    assert inv.status_code == 201
+    reg = await client.post(
+        "/api/v2/auth/register",
+        json={
+            "invite_token": inv.json()["invite_token"],
+            "full_name": "Nurse Erase Me",
+            "email": "nurse.erase@ward.org",
+            "password": "NursePassword#2026!",
+            "phone_number": "+919876543211",
+        },
+    )
+    assert reg.status_code == 201
+    nurse_tok = reg.json()
+    nurse_id = nurse_tok["user"]["id"]
+    nurse_hdr = {"Authorization": f"Bearer {nurse_tok['access_token']}"}
+
+    # 1. Wrong password rejected
+    bad = await client.post(
+        "/api/v2/auth/delete-account",
+        headers=admin_hdr,
+        json={"current_password": "WrongPassword#2026!"},
+    )
+    assert bad.status_code == 401
+
+    # 2. Last active Admin blocked while Nurse is still active
+    blocked = await client.post(
+        "/api/v2/auth/delete-account",
+        headers=admin_hdr,
+        json={"current_password": "AdminPassword#2026!"},
+    )
+    assert blocked.status_code == 409
+
+    # 3. Nurse deletes own account -> PII erased, sessions revoked, audit intact
+    del_nurse = await client.post(
+        "/api/v2/auth/delete-account",
+        headers=nurse_hdr,
+        json={"current_password": "NursePassword#2026!"},
+    )
+    assert del_nurse.status_code == 200
+    assert del_nurse.json()["deleted"] is True
+    assert del_nurse.json()["revoked_sessions"] >= 1
+
+    # Old Nurse credentials and refresh token no longer work
+    assert (
+        await client.post(
+            "/api/v2/auth/login",
+            json={"email": "nurse.erase@ward.org", "password": "NursePassword#2026!"},
+        )
+    ).status_code == 401
+    assert (
+        await client.post("/api/v2/auth/refresh", json={"refresh_token": nurse_tok["refresh_token"]})
+    ).status_code == 401
+
+    # Roster shows anonymized placeholder and blocks reactivation
+    roster = await client.get("/api/v2/auth/members", headers=admin_hdr)
+    assert roster.status_code == 200
+    erased_row = next(m for m in roster.json() if m["id"] == nurse_id)
+    assert erased_row["full_name"] == "Deleted Clinician"
+    assert erased_row["email"] == f"deleted-{nurse_id}@deleted.example.com"
+    assert erased_row["phone_number"] is None
+    assert erased_row["is_active"] is False
+
+    resurrect = await client.patch(
+        f"/api/v2/auth/members/{nurse_id}",
+        headers=admin_hdr,
+        json={"is_active": True},
+    )
+    assert resurrect.status_code == 409
+
+    # Audit chain remains cryptographically valid
+    verify = await client.get("/api/v2/audit/verify", headers=admin_hdr)
+    assert verify.status_code == 200
+    assert verify.json()["valid"] is True
+
+    # 4. Now that Admin is the sole active user in the ward, Admin deletion succeeds
+    del_admin = await client.post(
+        "/api/v2/auth/delete-account",
+        headers=admin_hdr,
+        json={"current_password": "AdminPassword#2026!"},
+    )
+    assert del_admin.status_code == 200
+    assert del_admin.json()["deleted"] is True
+

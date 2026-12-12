@@ -28,6 +28,9 @@ interface FlapGuardApiService {
     @POST("/api/v2/auth/change-password")
     suspend fun changePassword(@Body body: ChangePasswordRequest): TokenPairDto
 
+    @POST("/api/v2/auth/delete-account")
+    suspend fun deleteAccount(@Body body: DeleteAccountRequest): DeleteAccountResponseDto
+
     @GET("/api/v2/auth/sessions")
     suspend fun listSessions(): List<SessionInfoDto>
 

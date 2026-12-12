@@ -136,6 +136,7 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
             <tbody>
               {members.map((m) => {
                 const isSelf = m.id === user.id;
+                const isDeleted = m.email.endsWith("@deleted.example.com");
                 return (
                   <tr key={m.id}>
                     <td>
@@ -150,7 +151,7 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
                       </div>
                     </td>
                     <td>
-                      {isAdmin && !isSelf ? (
+                      {isAdmin && !isSelf && !isDeleted ? (
                         <select
                           className="inline-select"
                           aria-label={`Role for ${m.full_name}`}
@@ -170,13 +171,13 @@ export const TeamPanel: React.FC<Props> = ({ user, onWardUpdated }) => {
                     </td>
                     <td>
                       <span className={`pill ${m.is_active ? "pill-normal" : "pill-neutral"}`}>
-                        {m.is_active ? "Active" : "Disabled"}
+                        {m.is_active ? "Active" : isDeleted ? "Deleted" : "Disabled"}
                       </span>
                     </td>
                     <td className="muted-xs tabular">{formatShortTimestamp(m.created_at)}</td>
                     {isAdmin && (
                       <td className="text-right">
-                        {!isSelf && (
+                        {!isSelf && !isDeleted && (
                           <button
                             type="button"
                             className="btn-secondary-sm"

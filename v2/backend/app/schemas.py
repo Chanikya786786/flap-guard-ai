@@ -286,6 +286,16 @@ class ChangePasswordRequest(StrictModel):
     device_label: str = Field(default="Clinician Device", max_length=80)
 
 
+class DeleteAccountRequest(StrictModel):
+    current_password: str = Field(min_length=8, max_length=128)
+
+
+class DeleteAccountResponse(StrictModel):
+    deleted: bool = True
+    revoked_sessions: int = 0
+    audit_preserved: bool = True
+
+
 class SessionInfoResponse(StrictModel):
     family_id: str
     device_label: str
@@ -296,7 +306,7 @@ class SessionInfoResponse(StrictModel):
 class WardMemberResponse(StrictModel):
     id: str
     full_name: str
-    email: EmailStr
+    email: str
     role: RoleLiteral
     phone_number: Optional[str] = None
     avatar_data_url: Optional[str] = None

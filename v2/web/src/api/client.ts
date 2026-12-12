@@ -233,6 +233,16 @@ export const api = {
     });
   },
 
+  deleteAccount(current_password: string) {
+    return apiFetch<{ deleted: boolean; revoked_sessions: number; audit_preserved: boolean }>(
+      "/api/v2/auth/delete-account",
+      {
+        method: "POST",
+        body: JSON.stringify({ current_password }),
+      }
+    );
+  },
+
   listSessions() {
     return apiFetch<SessionInfo[]>("/api/v2/auth/sessions");
   },

@@ -379,3 +379,56 @@ describe("HL7 FHIR R4 Bundle export", () => {
     expect(bundle.entry[2].resource.status).toBe("entered-in-error");
   });
 });
+
+describe("ProfilePanel Delete Account modal guard", () => {
+  it("requires password and DELETE confirmation before calling deleteAccount", async () => {
+    vi.spyOn(api, "listSessions").mockResolvedValue([]);
+    const delSpy = vi
+      .spyOn(api, "deleteAccount")
+      .mockResolvedValue({ deleted: true, revoked_sessions: 1, audit_preserved: true });
+    const onSignOut = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <ProfilePanel
+          user={{
+            id: "u1",
+            ward_id: "w1",
+            ward_name: "OMFS ICU",
+            is_sandbox: true,
+            full_name: "Dr. Test",
+            email: "admin@ward.org",
+            role: "Admin",
+            phone_number: null,
+          }}
+          theme="light"
+          onThemeChange={vi.fn()}
+          onProfileUpdated={vi.fn()}
+          onSignOut={onSignOut}
+        />
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Delete Account$/i }));
+    const confirmBtn = screen.getByRole("button", { name: /Permanently Delete Account/i });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByPlaceholderText("Confirm your password"), {
+      target: { value: "StrongPass#2026" },
+    });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByPlaceholderText("DELETE"), {
+      target: { value: "DELETE" },
+    });
+    expect(confirmBtn).not.toBeDisabled();
+
+    fireEvent.click(confirmBtn);
+    await vi.waitFor(() => {
+      expect(delSpy).toHaveBeenCalledWith("StrongPass#2026");
+      expect(onSignOut).toHaveBeenCalled();
+    });
+  });
+});
+

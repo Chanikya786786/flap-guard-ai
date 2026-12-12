@@ -249,6 +249,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteAccount(currentPassword: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            try {
+                withContext(Dispatchers.IO) {
+                    app.currentApi().deleteAccount(DeleteAccountRequest(currentPassword))
+                    vault.clearTokens()
+                    store.clearAllClinicalData()
+                }
+                app.appLock.onSignedOut()
+                onDone()
+                _state.update {
+                    UiState(
+                        initialized = true,
+                        serverUrl = vault.getServerUrl(),
+                        darkTheme = vault.isDarkTheme(),
+                        appLockEnabled = vault.isAppLockEnabled(),
+                        screenPrivacyEnabled = vault.isScreenPrivacyEnabled(),
+                        notice = "Your account and personal data have been permanently erased.",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = humanError(e)) }
+            }
+        }
+    }
+
     fun syncAll() {
         val u = _state.value.user ?: return
         viewModelScope.launch {
