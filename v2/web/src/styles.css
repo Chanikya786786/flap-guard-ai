@@ -1496,40 +1496,36 @@ body {
   line-height: 1.4;
 }
 
-/* Dedicated top-anchored auth views (v2.1.2) */
+/* Stationary Sign-In card + onboarding modal (v2.1.3) */
 .auth-shell {
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
-  justify-content: flex-start !important;
+  justify-content: center !important;
   min-height: 100vh;
-  padding: clamp(56px, 11vh, 116px) 16px 48px !important;
+  padding: 24px 16px !important;
 }
 
 .auth-card-single {
   width: 100%;
-  max-width: 500px !important;
-  min-height: 0 !important;
-  padding: 28px 30px 24px !important;
+  max-width: 440px !important;
+  margin: 0 !important;
+  padding: 30px 30px 24px !important;
   display: flex;
   flex-direction: column;
+  gap: 18px;
+}
+
+.auth-card-single .auth-form-body,
+.auth-modal-card .auth-form-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
   gap: 16px;
 }
 
-.auth-mode-heading {
-  margin: 2px 0 0;
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--text, #111827);
-}
-
-.auth-card-single .auth-form-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.auth-card-single .auth-fields-stack {
+.auth-card-single .auth-fields-stack,
+.auth-modal-card .auth-fields-stack {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1541,7 +1537,7 @@ body {
 }
 
 .auth-nav-footer {
-  margin-top: 4px;
+  margin-top: 2px;
   padding-top: 14px;
   border-top: 1px solid var(--border, #e5e7eb);
   display: flex;
@@ -1579,12 +1575,28 @@ body {
   user-select: none;
 }
 
+.auth-modal-card {
+  width: 100%;
+  max-width: 540px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.auth-modal-title {
+  margin: 0 0 2px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text, #111827);
+}
+
+.auth-modal-actions {
+  margin-top: 4px;
+}
+
 @media (max-width: 560px) {
-  .auth-shell {
-    padding-top: 28px !important;
-  }
   .auth-card-single {
-    padding: 22px 20px !important;
+    padding: 24px 20px 20px !important;
   }
   .auth-grid-2 {
     grid-template-columns: 1fr !important;

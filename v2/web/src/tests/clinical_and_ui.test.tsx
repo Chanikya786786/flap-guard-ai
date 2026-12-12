@@ -242,9 +242,13 @@ describe("AuthGate isolated forms & password toggle", () => {
       expect(pwdInput.type).toBe("text");
 
       fireEvent.click(screen.getByRole("button", { name: /Create New Ward/i }));
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByPlaceholderText("Enter your password")).toBeInTheDocument();
       const newPwd = screen.getByPlaceholderText("Minimum 12 characters") as HTMLInputElement;
       expect(newPwd.getAttribute("autocomplete")).toBe("new-password");
       expect(newPwd.getAttribute("minlength")).toBe("12");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     } finally {
       fetchSpy.mockRestore();
     }
