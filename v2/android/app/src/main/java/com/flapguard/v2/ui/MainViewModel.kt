@@ -450,7 +450,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = withContext(Dispatchers.IO) { app.currentApi().recordAssessment(patientId, stampedReq) }
                 val msg = if (res.isArtifact) {
-                    "Probe artifact flagged (${res.artifactReason}). Risk alarm suppressed."
+                    "Sensor issue flagged: ${res.artifactReason}. Risk alarm suppressed."
                 } else {
                     val pct = ((res.riskScore ?: 0.0) * 100).toInt()
                     "${res.classification} (risk $pct%, set: ${res.conformalSet.orEmpty().joinToString(", ")})"

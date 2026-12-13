@@ -407,17 +407,19 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                 }
             }
             state.notice?.let {
+                val isWarn = it.startsWith("Sensor issue", ignoreCase = true) || it.startsWith("Probe artifact", ignoreCase = true)
+                val tone = if (isWarn) clinicalAmber() else clinicalGreen()
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = clinicalGreen().copy(alpha = 0.14f)),
+                    colors = CardDefaults.cardColors(containerColor = tone.copy(alpha = 0.14f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(it, color = clinicalGreen(), fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        Text(it, color = tone, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                         IconButton(onClick = { vm.clearBanner() }, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = clinicalGreen(), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = tone, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1080,11 +1082,11 @@ private fun EnrollPatientDialog(onDismiss: () -> Unit, onEnroll: (CreatePatientR
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = mrn, onValueChange = { mrn = it }, label = { Text("MRN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Patient Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Age", fontSize = 12.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = hours, onValueChange = { hours = it }, label = { Text("Post-Op h", fontSize = 12.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = interval, onValueChange = { interval = it }, label = { Text("Check (h)", fontSize = 12.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Age (yrs)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = hours, onValueChange = { hours = it }, label = { Text("Post-Op hrs") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), singleLine = true)
                 }
+                OutlinedTextField(value = interval, onValueChange = { interval = it }, label = { Text("Check Interval (hours)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
                 FLAP_PRESETS.forEach { preset ->
                     FilterChip(selected = selectedFlap == preset, onClick = { selectedFlap = preset }, label = { Text(preset, fontSize = 12.sp) })
                 }

@@ -225,13 +225,13 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (m.isActive) ClinicalGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                                    color = if (m.isActive) clinicalGreen().copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
                                 ) {
                                     Text(
                                         "${m.role} \u00b7 ${if (m.isActive) "Active" else if (isDeleted) "Deleted" else "Disabled"}",
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         fontSize = 11.sp,
-                                        color = if (m.isActive) ClinicalGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (m.isActive) clinicalGreen() else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
@@ -247,7 +247,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                                     }
                                     Spacer(Modifier.weight(1f))
                                     TextButton(onClick = { vm.updateMember(m.id, isActive = !m.isActive) }) {
-                                        Text(if (m.isActive) "Disable" else "Enable", color = if (m.isActive) ClinicalRed else ClinicalGreen, fontSize = 12.sp)
+                                        Text(if (m.isActive) "Disable" else "Enable", color = if (m.isActive) clinicalRed() else clinicalGreen(), fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -341,7 +341,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                                 Text(
                                     if (av.valid) "All ${av.checkedEvents} activity records verified intact"
                                     else "TAMPER DETECTED at seq #${av.brokenSeq}",
-                                    color = if (av.valid) ClinicalGreen else ClinicalRed,
+                                    color = if (av.valid) clinicalGreen() else clinicalRed(),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
                                 )
