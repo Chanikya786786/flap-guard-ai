@@ -61,6 +61,7 @@ export const ProfilePanel: React.FC<Props> = ({
   const [delPw, setDelPw] = useState("");
   const [delConfirm, setDelConfirm] = useState("");
   const [delErr, setDelErr] = useState<string | null>(null);
+  const [showDelPw, setShowDelPw] = useState(false);
 
   const sessionsQuery = useQuery({
     queryKey: ["my-sessions"],
@@ -170,7 +171,7 @@ export const ProfilePanel: React.FC<Props> = ({
             <h2 className="panel-title">{formatClinicianName(user.full_name)}</h2>
             <span className="count-pill">{user.role}</span>
             <span className={`env-pill ${user.is_sandbox ? "sandbox" : "clinical"}`}>
-              {user.is_sandbox ? "DEMO WARD" : "CLINICAL"}
+              {user.is_sandbox ? "DEMO" : "CLINICAL"}
             </span>
           </div>
           <p className="muted-sm">{user.email} &middot; {user.ward_name}</p>
@@ -430,11 +431,12 @@ export const ProfilePanel: React.FC<Props> = ({
           </div>
           <button
             type="button"
-            className="btn-secondary"
+            className="btn-danger-outline"
             onClick={() => {
               setDelPw("");
               setDelConfirm("");
               setDelErr(null);
+              setShowDelPw(false);
               setShowDelete(true);
             }}
           >
@@ -478,14 +480,24 @@ export const ProfilePanel: React.FC<Props> = ({
             >
               <label className="field">
                 <span>Current Password</span>
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={delPw}
-                  onChange={(e) => setDelPw(e.target.value)}
-                  placeholder="Confirm your password"
-                />
+                <div className="pwd-wrap">
+                  <input
+                    type={showDelPw ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    value={delPw}
+                    onChange={(e) => setDelPw(e.target.value)}
+                    placeholder="Confirm your password"
+                  />
+                  <button
+                    type="button"
+                    className="pwd-icon-btn"
+                    aria-label={showDelPw ? "Hide password" : "Show password"}
+                    onClick={() => setShowDelPw((s) => !s)}
+                  >
+                    {showDelPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </label>
               <label className="field">
                 <span>Type DELETE to confirm</span>
@@ -501,7 +513,7 @@ export const ProfilePanel: React.FC<Props> = ({
               <div className="row-actions">
                 <button
                   type="submit"
-                  className="btn-primary"
+                  className="btn-danger"
                   disabled={delPw.length < 8 || delConfirm.trim() !== "DELETE" || deleteAccountMut.isPending}
                 >
                   {deleteAccountMut.isPending ? "Deleting..." : "Permanently Delete Account"}

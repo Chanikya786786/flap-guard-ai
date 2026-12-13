@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCircle2, X } from "lucide-react";
+import { ArrowRight, Bell, CheckCircle2, X } from "lucide-react";
 import { api } from "../api/client";
 import type { ActionCode, ClinicalAlert, Patient } from "../api/types";
 import { formatShortTimestamp } from "../utils/clinical";
@@ -83,9 +83,10 @@ export const AlertAckModal: React.FC<ModalProps> = ({
 
 interface AlertsPanelProps {
   patients?: Patient[];
+  onOpenPatient?: (patientId: string) => void;
 }
 
-export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [] }) => {
+export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [], onOpenPatient }) => {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<"open" | "acknowledged">("open");
   const [ackTarget, setAckTarget] = useState<ClinicalAlert | null>(null);
@@ -162,20 +163,40 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({ patients = [] }) => {
                   </div>
                   <p className="alert-summary">{a.summary}</p>
                   {a.status === "open" ? (
-                    <div>
+                    <div className="row-actions">
                       <button
                         type="button"
-                        className="btn-secondary"
+                        className="btn-primary-sm"
                         onClick={() => setAckTarget(a)}
                       >
                         Resolve Alert
                       </button>
+                      {onOpenPatient && pat && (
+                        <button
+                          type="button"
+                          className="btn-secondary-sm"
+                          onClick={() => onOpenPatient(pat.id)}
+                        >
+                          Open Chart <ArrowRight size={13} />
+                        </button>
+                      )}
                     </div>
                   ) : (
-                    <p className="muted-xs">
-                      Action: <strong>{a.action_code ? ACTION_CODE_LABELS[a.action_code] : "Recorded"}</strong>
-                      {a.action_note ? ` \u2014 ${a.action_note}` : ""}
-                    </p>
+                    <div className="panel-head-row">
+                      <p className="muted-xs">
+                        Action: <strong>{a.action_code ? ACTION_CODE_LABELS[a.action_code] : "Recorded"}</strong>
+                        {a.action_note ? ` \u2014 ${a.action_note}` : ""}
+                      </p>
+                      {onOpenPatient && pat && (
+                        <button
+                          type="button"
+                          className="btn-secondary-sm"
+                          onClick={() => onOpenPatient(pat.id)}
+                        >
+                          Open Chart <ArrowRight size={13} />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               );

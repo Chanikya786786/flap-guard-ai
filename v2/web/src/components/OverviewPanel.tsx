@@ -27,6 +27,7 @@ interface Props {
   openAlerts: ClinicalAlert[];
   onOpenPatient: (patientId: string) => void;
   onOpenAlerts: () => void;
+  onOpenArchived: () => void;
   onOpenEnroll: () => void;
   onSeedSandbox: () => void;
   seeding: boolean;
@@ -38,6 +39,7 @@ export const OverviewPanel: React.FC<Props> = ({
   openAlerts,
   onOpenPatient,
   onOpenAlerts,
+  onOpenArchived,
   onOpenEnroll,
   onSeedSandbox,
   seeding,
@@ -51,6 +53,7 @@ export const OverviewPanel: React.FC<Props> = ({
   });
 
   const activePatients = useMemo(() => patients.filter((p) => !p.is_discharged), [patients]);
+  const archivedCount = patients.length - activePatients.length;
 
   const attentionCount = useMemo(
     () =>
@@ -75,7 +78,7 @@ export const OverviewPanel: React.FC<Props> = ({
   const showSeedBtn =
     user.is_sandbox &&
     (user.role === "Admin" || user.role === "Surgeon") &&
-    activePatients.length === 0;
+    patients.length === 0;
 
   return (
     <div className="page-stack">
@@ -84,7 +87,7 @@ export const OverviewPanel: React.FC<Props> = ({
           <div className="title-inline">
             <h1 className="page-title">Ward Overview</h1>
             <span className={`env-pill ${user.is_sandbox ? "sandbox" : "clinical"}`}>
-              {user.is_sandbox ? "DEMO WARD" : "CLINICAL"}
+              {user.is_sandbox ? "DEMO" : "CLINICAL"}
             </span>
           </div>
           <p className="muted-sm">
@@ -93,16 +96,6 @@ export const OverviewPanel: React.FC<Props> = ({
         </div>
 
         <div className="row-actions">
-          {showSeedBtn && (
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={seeding}
-              onClick={onSeedSandbox}
-            >
-              <FlaskConical size={15} /> {seeding ? "Loading..." : "Load Sample Patients"}
-            </button>
-          )}
           <button type="button" className="btn-primary" onClick={onOpenEnroll}>
             <Plus size={15} /> Enroll Patient
           </button>
@@ -174,15 +167,32 @@ export const OverviewPanel: React.FC<Props> = ({
         {activePatients.length === 0 ? (
           <div className="empty-state">
             <Activity size={26} />
-            <p>No active patients enrolled in {user.ward_name} yet.</p>
+            <p>
+              {archivedCount > 0
+                ? `All ${archivedCount} ${archivedCount === 1 ? "patient" : "patients"} in ${user.ward_name} ${archivedCount === 1 ? "is" : "are"} currently discharged.`
+                : `No patients enrolled in ${user.ward_name} yet.`}
+            </p>
             <div className="row-actions">
-              <button type="button" className="btn-primary" onClick={onOpenEnroll}>
-                <Plus size={15} /> Enroll First Patient
-              </button>
-              {showSeedBtn && (
-                <button type="button" className="btn-secondary" disabled={seeding} onClick={onSeedSandbox}>
-                  <FlaskConical size={15} /> Load Sample Patients
-                </button>
+              {archivedCount > 0 ? (
+                <>
+                  <button type="button" className="btn-primary" onClick={onOpenArchived}>
+                    View Archived Patients ({archivedCount}) <ArrowRight size={15} />
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={onOpenEnroll}>
+                    <Plus size={15} /> Enroll Patient
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn-primary" onClick={onOpenEnroll}>
+                    <Plus size={15} /> Enroll First Patient
+                  </button>
+                  {showSeedBtn && (
+                    <button type="button" className="btn-secondary" disabled={seeding} onClick={onSeedSandbox}>
+                      <FlaskConical size={15} /> {seeding ? "Loading..." : "Load Sample Patients"}
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>

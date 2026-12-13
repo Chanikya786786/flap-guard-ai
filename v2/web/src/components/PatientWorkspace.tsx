@@ -344,7 +344,13 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
         </div>
 
         {/* 4 Focused Sub-Tabs */}
-        <div className="subtab-bar no-print" role="tablist" aria-label="Patient Workspace Sections">
+        {dischargeMut.isError && (
+        <div className="banner banner-danger" role="alert">
+          {dischargeMut.error instanceof Error ? dischargeMut.error.message : "Could not update patient status."}
+        </div>
+      )}
+
+      <div className="subtab-bar no-print" role="tablist" aria-label="Patient Workspace Sections">
           <button
             type="button"
             role="tab"

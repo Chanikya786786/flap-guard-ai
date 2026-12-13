@@ -134,7 +134,7 @@ async def bootstrap_ward(
         action="WARD_BOOTSTRAPPED",
         resource_type="hospital_ward",
         resource_id=ward.id,
-        detail=f"Created ward '{ward.name}' (sandbox={ward.is_sandbox})",
+        detail=f"Created ward '{ward.name}' ({'Demo Ward' if ward.is_sandbox else 'Clinical Ward'})",
     )
     pair, _ = await _issue_token_pair(
         session,
@@ -171,7 +171,7 @@ async def create_ward_invite(
         action="WARD_INVITE_CREATED",
         resource_type="ward_invite",
         resource_id=inv.id,
-        detail=f"Single-use invite minted for role={body.role}",
+        detail=f"Created {body.expires_in_hours}h invite for {body.role}",
     )
     await session.commit()
     return InviteResponse(invite_id=inv.id, invite_token=raw_token, role=body.role, expires_at=expires_at)

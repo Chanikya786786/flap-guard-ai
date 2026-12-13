@@ -73,7 +73,7 @@ export const App: React.FC = () => {
   const [showEnroll, setShowEnroll] = useState(false);
   const [mrn, setMrn] = useState("");
   const [pName, setPName] = useState("");
-  const [pAge, setPAge] = useState("52");
+  const [pAge, setPAge] = useState("");
   const [flapPreset, setFlapPreset] = useState(FLAP_PRESETS[0]);
   const [customFlap, setCustomFlap] = useState("");
   const [site, setSite] = useState("");
@@ -144,6 +144,7 @@ export const App: React.FC = () => {
       setShowEnroll(false);
       setMrn("");
       setPName("");
+      setPAge("");
       setSite("");
       setCustomFlap("");
       setEnrollErr(null);
@@ -157,7 +158,11 @@ export const App: React.FC = () => {
 
   const seedMut = useMutation({
     mutationFn: () => api.seedSandbox(),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["patients"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["patients"] });
+      void qc.invalidateQueries({ queryKey: ["alerts"] });
+      void qc.invalidateQueries({ queryKey: ["audit-verify"] });
+    },
   });
 
   const handleSignOut = () => {
@@ -221,8 +226,12 @@ export const App: React.FC = () => {
                 {user.is_sandbox ? "DEMO" : "LIVE"}
               </span>
             </div>
-            <span className="muted-xs truncate">
-              {user.ward_name} &middot; {isLocalServer ? "Local USB" : "Cloud"} &middot; Live
+            <span className="muted-xs truncate" title={user.ward_name}>
+              {user.ward_name}
+            </span>
+            <span className="sidebar-live-line">
+              <span className="live-dot" aria-hidden="true" />
+              {isLocalServer ? "Local USB \u00b7 Live" : "Cloud \u00b7 Live"}
             </span>
           </div>
         </div>
@@ -337,6 +346,10 @@ export const App: React.FC = () => {
                 setSection("patients");
               }}
               onOpenAlerts={() => setSection("alerts")}
+              onOpenArchived={() => {
+                setPatientFilter("discharged");
+                setSection("patients");
+              }}
               onOpenEnroll={() => {
                 setEnrollErr(null);
                 setShowEnroll(true);
@@ -450,7 +463,17 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {section === "alerts" && <AlertsPanel patients={allPatients} />}
+          {section === "alerts" && (
+            <AlertsPanel
+              patients={allPatients}
+              onOpenPatient={(id) => {
+                const target = allPatients.find((p) => p.id === id);
+                setPatientFilter(target?.is_discharged ? "discharged" : "active");
+                setSelectedPatientId(id);
+                setSection("patients");
+              }}
+            />
+          )}
           {section === "handoffs" && <HandoffPanel user={user} />}
           {section === "team" && (
             <TeamPanel
@@ -530,7 +553,7 @@ export const App: React.FC = () => {
               <div className="grid-3">
                 <label className="field">
                   <span>Age (yrs)</span>
-                  <input type="number" min={0} max={120} value={pAge} onChange={(e) => setPAge(e.target.value)} />
+                  <input type="number" min={0} max={120} value={pAge} onChange={(e) => setPAge(e.target.value)} placeholder="e.g. 52" />
                 </label>
                 <label className="field">
                   <span>Hours Post-Op</span>

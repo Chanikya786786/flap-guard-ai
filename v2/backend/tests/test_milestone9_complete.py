@@ -103,9 +103,18 @@ async def test_avatar_ward_settings_invite_revoke_patient_lifecycle_and_dedup(ap
     # 6. Patient live status enrichment + Edit + Discharge / Re-admit archive
     pats = (await client.get("/api/v2/patients", headers=hdr)).json()
     assert len(pats) == 2
-    assert pats[0]["latest_assessment_at"] is not None
-    assert pats[0]["latest_classification"] is not None
-    pid = pats[0]["id"]
+    case_a = next(p for p in pats if p["mrn"] == "SBX-101")
+    case_b = next(p for p in pats if p["mrn"] == "SBX-102")
+    assert case_a["latest_assessment_at"] is not None
+    assert case_b["open_alert_count"] >= 1
+    # Discharging a patient with an unresolved alert must be blocked (409)
+    blocked_discharge = await client.patch(
+        f"/api/v2/patients/{case_b['id']}",
+        headers=hdr,
+        json={"is_discharged": True},
+    )
+    assert blocked_discharge.status_code == 409
+    pid = case_a["id"]
 
     p_edit = await client.patch(
         f"/api/v2/patients/{pid}",

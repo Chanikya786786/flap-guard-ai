@@ -186,6 +186,20 @@ async def update_patient(
 
     action = "PATIENT_UPDATED"
     if body.is_discharged is not None and body.is_discharged != patient.is_discharged:
+        if body.is_discharged:
+            open_cnt_res = await session.execute(
+                select(func.count(ClinicalAlert.id)).where(
+                    ClinicalAlert.ward_id == ctx.ward.id,
+                    ClinicalAlert.patient_id == patient.id,
+                    ClinicalAlert.status == "open",
+                )
+            )
+            open_cnt = int(open_cnt_res.scalar_one() or 0)
+            if open_cnt > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Resolve all {open_cnt} open clinical alert(s) for this patient before discharging.",
+                )
         patient.is_discharged = body.is_discharged
         action = "PATIENT_DISCHARGED" if body.is_discharged else "PATIENT_READMITTED"
         changes.append("discharged" if body.is_discharged else "readmitted")

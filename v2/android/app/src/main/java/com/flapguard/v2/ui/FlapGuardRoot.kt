@@ -1008,7 +1008,7 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
 private fun EnrollPatientDialog(onDismiss: () -> Unit, onEnroll: (CreatePatientRequest) -> Unit) {
     var mrn by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    var age by remember { mutableStateOf("52") }
+    var age by remember { mutableStateOf("") }
     var hours by remember { mutableStateOf("0") }
     var selectedFlap by remember { mutableStateOf(FLAP_PRESETS.first()) }
     var customFlap by remember { mutableStateOf("") }

@@ -163,7 +163,7 @@ def evaluate_assessment(
         summary = (
             f"{pred.predicted_class} suspected (risk {pred.risk_score * 100:.0f}%, 90% interval "
             f"{pred.risk_interval_low * 100:.0f}-{pred.risk_interval_high * 100:.0f}%, "
-            f"set: {', '.join(pred.conformal_set)}). Drivers: {', '.join(drivers)}. Confirm at bedside."
+            f"90% range: {', '.join(pred.conformal_set)}). Drivers: {', '.join(drivers)}. Confirm at bedside."
         )
 
     return EvaluationOutcome(

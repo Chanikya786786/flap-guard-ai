@@ -91,7 +91,7 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
           </p>
         </div>
         <div className="row-actions no-print">
-          <button type="button" className="btn-secondary" onClick={() => window.print()}>
+          <button type="button" className="btn-secondary" disabled={handoffs.length === 0} onClick={() => window.print()}>
             <Printer size={15} /> Print
           </button>
           <button
@@ -156,9 +156,11 @@ export const HandoffPanel: React.FC<Props> = ({ user }) => {
 
                 <div className="handoff-meta-strip">
                   <span>Outgoing: <strong>{parsed.outgoing}</strong></span>
-                  <span className="count-pill tabular">{parsed.activeCount} Active Patients</span>
+                  <span className="count-pill tabular">
+                    {parsed.activeCount} Active {Number(parsed.activeCount) === 1 ? "Patient" : "Patients"}
+                  </span>
                   <span className={`count-pill tabular ${Number(parsed.alertCount) > 0 ? "danger-tint" : ""}`}>
-                    {parsed.alertCount} Open Alerts
+                    {parsed.alertCount} Open {Number(parsed.alertCount) === 1 ? "Alert" : "Alerts"}
                   </span>
                 </div>
 
