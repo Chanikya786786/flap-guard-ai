@@ -1,5 +1,7 @@
 package com.flapguard.v2.domain
 
+import java.time.format.DateTimeFormatter
+import java.time.ZoneId
 import com.flapguard.v2.data.remote.dto.AssessmentDto
 import com.flapguard.v2.data.remote.dto.PatientDto
 import java.time.Instant
@@ -85,6 +87,27 @@ data class PatientStatusBadge(
 )
 
 object ClinicalMath {
+
+    private val shortLocalFmt: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("dd MMM, HH:mm", Locale.US)
+
+    fun formatLocalTimestamp(iso: String?): String {
+        val ms = parseIsoMillis(iso) ?: return iso?.take(16)?.replace("T", " ").orEmpty()
+        return shortLocalFmt.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+    }
+
+    fun formatHoursPostOp(surgeryCompletedAt: String?): String {
+        val ms = parseIsoMillis(surgeryCompletedAt) ?: return ""
+        val hours = max(0.0, (System.currentTimeMillis() - ms) / 3_600_000.0)
+        return if (hours >= 72.0) {
+            val days = (hours / 24.0).toInt()
+            val remH = (hours % 24.0).toInt()
+            "POD $days (${remH}h)"
+        } else {
+            String.format(Locale.US, "%.1fh post-op", hours)
+        }
+    }
+
 
     fun parseIsoMillis(iso: String?): Long? {
         val trimmed = iso?.trim()
@@ -250,7 +273,7 @@ object ClinicalMath {
         if (count < 2) {
             return AssessmentValidation(
                 valid = false,
-                error = "Enter at least 2 numeric modalities (\u0394T pair, Tissue SpO2, or Doppler Flow). Photo color is an adjunct.",
+                error = "Enter at least 2 bedside measurements (Flap + Control Temp, Tissue SpO2, or Doppler Flow). Photo check is optional.",
                 flapTemp = f,
                 controlTemp = c,
                 spo2 = s,

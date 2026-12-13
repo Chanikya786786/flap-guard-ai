@@ -2,6 +2,7 @@
 
 package com.flapguard.v2.ui
 
+import java.util.Locale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -142,7 +143,7 @@ private fun AuthScreen(state: UiState, vm: MainViewModel) {
             Card(colors = CardDefaults.cardColors(containerColor = ClinicalAmber.copy(alpha = 0.14f))) {
                 Text(
                     "Security Notice: Rooted device indicators detected. Avoid storing real PHI on compromised devices.",
-                    color = ClinicalAmber,
+                    color = clinicalAmber(),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(12.dp),
                 )
@@ -392,15 +393,15 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
             state.error?.let {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = ClinicalRed.copy(alpha = 0.12f)),
+                    colors = CardDefaults.cardColors(containerColor = clinicalRed().copy(alpha = 0.14f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(it, color = ClinicalRed, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        Text(it, color = clinicalRed(), fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                         IconButton(onClick = { vm.clearBanner() }, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = ClinicalRed, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = clinicalRed(), modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -408,15 +409,15 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
             state.notice?.let {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = ClinicalGreen.copy(alpha = 0.12f)),
+                    colors = CardDefaults.cardColors(containerColor = clinicalGreen().copy(alpha = 0.14f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(it, color = ClinicalGreen, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        Text(it, color = clinicalGreen(), fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                         IconButton(onClick = { vm.clearBanner() }, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = ClinicalGreen, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = clinicalGreen(), modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -470,8 +471,8 @@ private fun WardTab(state: UiState, vm: MainViewModel, onOpenEnroll: () -> Unit)
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 KpiMiniCard("Active", "${activePatients.size}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                KpiMiniCard("Needs Check", "$dueOrBaselineCount", if (dueOrBaselineCount > 0) ClinicalAmber else ClinicalGreen, Modifier.weight(1f))
-                KpiMiniCard("Alerts", "${state.openAlerts.size}", if (state.openAlerts.isNotEmpty()) ClinicalRed else ClinicalGreen, Modifier.weight(1f))
+                KpiMiniCard("Needs Check", "$dueOrBaselineCount", if (dueOrBaselineCount > 0) clinicalAmber() else clinicalGreen(), Modifier.weight(1f))
+                KpiMiniCard("Alerts", "${state.openAlerts.size}", if (state.openAlerts.isNotEmpty()) clinicalRed() else clinicalGreen(), Modifier.weight(1f))
             }
         }
 
@@ -534,9 +535,9 @@ private fun WardTab(state: UiState, vm: MainViewModel, onOpenEnroll: () -> Unit)
                 val selected = p.id == state.selectedPatient?.id
                 val st = ClinicalMath.derivePatientStatus(p)
                 val badgeColor = when (st.tone) {
-                    "critical" -> ClinicalRed
-                    "warning" -> ClinicalAmber
-                    "normal" -> ClinicalGreen
+                    "critical" -> clinicalRed()
+                    "warning" -> clinicalAmber()
+                    "normal" -> clinicalGreen()
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 Card(
@@ -563,24 +564,34 @@ private fun WardTab(state: UiState, vm: MainViewModel, onOpenEnroll: () -> Unit)
                             }
                         }
                         Text("${p.flapType} \u2014 ${p.reconstructionSite}", fontSize = 13.sp)
-                        Text("${p.mrn} \u00b7 ${p.age}y \u00b7 Q${p.checkIntervalHours}h check schedule", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val postOp = ClinicalMath.formatHoursPostOp(p.surgeryCompletedAt)
+                        val metaLine = if (postOp.isNotBlank()) "${p.mrn} \u00b7 ${p.age}y \u00b7 $postOp \u00b7 Q${p.checkIntervalHours}h" else "${p.mrn} \u00b7 ${p.age}y \u00b7 Q${p.checkIntervalHours}h"
+                        Text(metaLine, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
 
             state.selectedPatient?.let { patient ->
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { showEditDialog = true }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Edit", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = { vm.updatePatient(patient.id, UpdatePatientRequest(isDischarged = !patient.isDischarged)) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(if (patient.isDischarged) "Re-Admit" else "Discharge", fontSize = 12.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Selected Patient: ${patient.fullName} (${patient.mrn})",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { showEditDialog = true }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Edit", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { vm.updatePatient(patient.id, UpdatePatientRequest(isDischarged = !patient.isDischarged)) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(if (patient.isDischarged) "Re-Admit" else "Discharge", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -610,15 +621,29 @@ private fun WardTab(state: UiState, vm: MainViewModel, onOpenEnroll: () -> Unit)
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 val title = if (a.enteredInError) "Voided" else if (a.isArtifact) "Sensor Issue" else a.classification
+                                val titleColor = when {
+                                    a.enteredInError -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    a.isArtifact -> clinicalAmber()
+                                    a.classification.contains("Compromise", ignoreCase = true) -> clinicalRed()
+                                    a.classification.equals("Normal", ignoreCase = true) -> clinicalGreen()
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                }
                                 val riskStr = if (!a.isArtifact && !a.enteredInError && a.riskScore != null) {
                                     " \u00b7 ${(a.riskScore * 100).roundToInt()}% (${((a.riskIntervalLow ?: 0.0) * 100).roundToInt()}-${((a.riskIntervalHigh ?: 0.0) * 100).roundToInt()}%)"
                                 } else ""
-                                Text("$title$riskStr", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                val tsLabel = ClinicalMath.formatLocalTimestamp(a.recordedAt)
+                                if (tsLabel.isNotBlank()) {
+                                    Text(tsLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("$title$riskStr", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = titleColor)
                                 Text(
-                                    "\u0394T ${a.tempDeltaC?.let { "%.1f\u00b0C".format(it) } ?: "-"} \u00b7 SpO2 ${a.tissueSpo2Pct?.let { "%.1f%%".format(it) } ?: "-"} \u00b7 Doppler ${a.dopplerFlowCms?.let { "%.1f".format(it) } ?: "-"}",
+                                    "\u0394T ${a.tempDeltaC?.let { "%.1f\u00b0C".format(Locale.US, it) } ?: "-"} \u00b7 SpO2 ${a.tissueSpo2Pct?.let { "%.1f%%".format(Locale.US, it) } ?: "-"} \u00b7 Doppler ${a.dopplerFlowCms?.let { "%.1f cm/s".format(Locale.US, it) } ?: "-"}",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (a.isArtifact && !a.artifactReason.isNullOrBlank()) {
+                                    Text(a.artifactReason, fontSize = 11.5.sp, color = clinicalAmber())
+                                }
                                 if (!a.conformalSet.isNullOrEmpty() && !a.isArtifact && !a.enteredInError) {
                                     Text("90% AI Range: ${a.conformalSet.joinToString(" / ")}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
                                 }
@@ -699,7 +724,7 @@ private fun WardTab(state: UiState, vm: MainViewModel, onOpenEnroll: () -> Unit)
                         vm.voidAssessment(target.id, reason)
                         voidTarget = null
                     },
-                ) { Text("Confirm Void", color = ClinicalRed) }
+                ) { Text("Confirm Void", color = clinicalRed()) }
             },
             dismissButton = { TextButton(onClick = { voidTarget = null }) { Text("Cancel") } },
         )
@@ -828,7 +853,7 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                 )
 
                 if (probeWarning != null) {
-                    Text("Sensor Check: $probeWarning", color = ClinicalAmber, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Sensor Check: $probeWarning", color = clinicalAmber(), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Text("Capillary Refill (Optional)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -894,7 +919,7 @@ private fun AssessTab(state: UiState, vm: MainViewModel) {
                 )
                 val anyTyped = flapTemp.isNotBlank() || controlTemp.isNotBlank() || spo2.isNotBlank() || doppler.isNotBlank() || passedVision != null
                 if (anyTyped && !validation.valid && validation.error != null) {
-                    Text(validation.error, color = ClinicalRed, fontSize = 12.sp)
+                    Text(validation.error, color = clinicalRed(), fontSize = 12.sp)
                 }
 
                 Button(
@@ -957,7 +982,7 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
                                 Text(pat?.let { "${it.fullName} (${it.mrn})" } ?: a.etiology, fontWeight = FontWeight.Bold)
                                 Text(
                                     if (a.occurrenceCount > 1) "${a.severity.uppercase()} \u00b7 x${a.occurrenceCount}" else a.severity.uppercase(),
-                                    color = ClinicalRed,
+                                    color = clinicalRed(),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -1000,11 +1025,17 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
     ackTarget?.let { target ->
         var selectedCode by remember { mutableStateOf<String?>(null) }
         var note by remember { mutableStateOf("") }
+        val targetPat = patientMap[target.patientId]
         AlertDialog(
             onDismissRequest = { ackTarget = null },
-            title = { Text("Bedside Action Taken") },
+            title = { Text("Resolve Clinical Alert") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (targetPat != null) {
+                        Text("${targetPat.fullName} (${targetPat.mrn})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    Text(target.summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                     ACTION_CODES.forEach { (code, label) ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1037,6 +1068,7 @@ private fun EnrollPatientDialog(onDismiss: () -> Unit, onEnroll: (CreatePatientR
     var name by remember { mutableStateOf("") }
     var age by remember { mutableStateOf("") }
     var hours by remember { mutableStateOf("0") }
+    var interval by remember { mutableStateOf("1") }
     var selectedFlap by remember { mutableStateOf(FLAP_PRESETS.first()) }
     var customFlap by remember { mutableStateOf("") }
     var site by remember { mutableStateOf("") }
@@ -1048,9 +1080,10 @@ private fun EnrollPatientDialog(onDismiss: () -> Unit, onEnroll: (CreatePatientR
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = mrn, onValueChange = { mrn = it }, label = { Text("MRN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Patient Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Age") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = hours, onValueChange = { hours = it }, label = { Text("Post-Op hrs") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Age", fontSize = 12.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = hours, onValueChange = { hours = it }, label = { Text("Post-Op h", fontSize = 12.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = interval, onValueChange = { interval = it }, label = { Text("Check (h)", fontSize = 12.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
                 }
                 FLAP_PRESETS.forEach { preset ->
                     FilterChip(selected = selectedFlap == preset, onClick = { selectedFlap = preset }, label = { Text(preset, fontSize = 12.sp) })
@@ -1075,6 +1108,7 @@ private fun EnrollPatientDialog(onDismiss: () -> Unit, onEnroll: (CreatePatientR
                             flapType = resolvedFlap,
                             reconstructionSite = site.trim(),
                             hoursPostOp = hours.trim().toDouble(),
+                            checkIntervalHours = interval.trim().toIntOrNull()?.coerceIn(1, 24) ?: 1,
                         )
                     )
                 },

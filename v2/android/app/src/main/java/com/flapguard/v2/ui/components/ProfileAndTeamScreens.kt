@@ -2,6 +2,10 @@
 
 package com.flapguard.v2.ui.components
 
+import com.flapguard.v2.ui.theme.clinicalGreen
+import com.flapguard.v2.ui.theme.clinicalAmber
+import com.flapguard.v2.ui.theme.clinicalRed
+import androidx.compose.foundation.BorderStroke
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -140,7 +144,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text("Shift Handoffs", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text("Requires two different clinicians to create and sign off a shift", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -159,12 +163,15 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        if (h.acknowledgedAt != null) "Signed Off" else "Awaiting Incoming Sign-Off",
-                                        color = if (h.acknowledgedAt != null) ClinicalGreen else ClinicalAmber,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                    )
+                                    Column {
+                                        Text(
+                                            if (h.acknowledgedAt != null) "Signed Off" else "Awaiting Incoming Sign-Off",
+                                            color = if (h.acknowledgedAt != null) clinicalGreen() else clinicalAmber(),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                        )
+                                        Text(ClinicalMath.formatLocalTimestamp(h.createdAt), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     TextButton(onClick = {
                                         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         cm.setPrimaryClip(ClipData.newPlainText("SBAR", h.sbarText))
@@ -285,7 +292,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                                         Text("${inv.role} \u00b7 ${inv.status.uppercase()}", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                                         if (inv.status == "active") {
                                             TextButton(onClick = { vm.revokeInvite(inv.id) }) {
-                                                Text("Revoke", color = ClinicalRed, fontSize = 12.sp)
+                                                Text("Revoke", color = clinicalRed(), fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -321,7 +328,7 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                                     fontSize = 12.5.sp,
                                 )
                                 Text("Confirmed Bedside Cases: ${ms.verifiedClinicalOutcomesCount}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Research decision-support tool. Always confirm alerts at bedside.", fontSize = 11.5.sp, color = ClinicalAmber)
+                                Text("Research decision-support tool. Always confirm alerts at bedside.", fontSize = 11.5.sp, color = clinicalAmber())
                             }
                         }
                     }
@@ -393,7 +400,7 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                         }
                         if (user.avatarDataUrl != null) {
                             OutlinedButton(onClick = { vm.updateProfile(fullName, phone, clearAvatar = true) }) {
-                                Text("Remove", color = ClinicalRed, fontSize = 12.sp)
+                                Text("Remove", color = clinicalRed(), fontSize = 12.sp)
                             }
                         }
                     }
@@ -428,7 +435,7 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                     OutlinedTextField(value = curPw, onValueChange = { curPw = it }, label = { Text("Current Password") }, visualTransformation = vis, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = newPw, onValueChange = { newPw = it }, label = { Text("New Password (12+ chars)") }, visualTransformation = vis, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = confirmPw, onValueChange = { confirmPw = it }, label = { Text("Confirm New Password") }, visualTransformation = vis, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    localPwErr?.let { Text(it, color = ClinicalRed, fontSize = 12.sp) }
+                    localPwErr?.let { Text(it, color = clinicalRed(), fontSize = 12.sp) }
                     Button(
                         onClick = {
                             if (newPw.length < 12) {
@@ -467,10 +474,10 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(s.deviceLabel + if (isCurrent) " (This Device)" else "", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                Text(s.createdAt.take(16).replace("T", " "), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(ClinicalMath.formatLocalTimestamp(s.createdAt), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (!isCurrent) {
-                                TextButton(onClick = { vm.revokeSession(s.familyId) }) { Text("Revoke", color = ClinicalRed, fontSize = 12.sp) }
+                                TextButton(onClick = { vm.revokeSession(s.familyId) }) { Text("Revoke", color = clinicalRed(), fontSize = 12.sp) }
                             }
                         }
                     }
@@ -506,14 +513,18 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                     }
                     HorizontalDivider()
                     OutlinedButton(onClick = { vm.logout() }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.width(6.dp))
-                        Text("Sign Out & Clear Phone Data", color = ClinicalRed)
+                        Text("Sign Out & Clear Phone Data", color = MaterialTheme.colorScheme.onSurface)
                     }
-                    OutlinedButton(onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null, tint = ClinicalRed)
+                    OutlinedButton(
+                        onClick = { showDeleteDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, clinicalRed().copy(alpha = 0.55f)),
+                    ) {
+                        Icon(Icons.Default.DeleteForever, contentDescription = null, tint = clinicalRed())
                         Spacer(Modifier.width(6.dp))
-                        Text("Delete Account", color = ClinicalRed)
+                        Text("Delete Account", color = clinicalRed())
                     }
                 }
             }
@@ -583,7 +594,7 @@ fun ProfileTab(state: UiState, vm: MainViewModel) {
                             showDeleteDialog = false
                         }
                     },
-                ) { Text("Delete Forever", color = ClinicalRed) }
+                ) { Text("Delete Forever", color = clinicalRed()) }
             },
             dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } },
         )

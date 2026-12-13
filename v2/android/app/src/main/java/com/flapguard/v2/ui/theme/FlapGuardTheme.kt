@@ -4,13 +4,46 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-val ClinicalBlue = Color(0xFF007AFF)
+val ClinicalBlue = Color(0xFF005FCC)
 val ClinicalBlueDark = Color(0xFF3B9EFF)
-val ClinicalRed = Color(0xFFD92D20)
-val ClinicalAmber = Color(0xFFD97706)
-val ClinicalGreen = Color(0xFF16A34A)
+val ClinicalRed = Color(0xFFC81E1E)
+val ClinicalAmber = Color(0xFF9A3412)
+val ClinicalGreen = Color(0xFF166534)
+
+@Immutable
+data class FlapGuardSemanticColors(
+    val red: Color,
+    val amber: Color,
+    val green: Color,
+)
+
+private val DaylightSemanticColors = FlapGuardSemanticColors(
+    red = Color(0xFFC81E1E),
+    amber = Color(0xFF9A3412),
+    green = Color(0xFF166534),
+)
+
+private val NightSemanticColors = FlapGuardSemanticColors(
+    red = Color(0xFFF87171),
+    amber = Color(0xFFFBBF24),
+    green = Color(0xFF4ADE80),
+)
+
+val LocalFlapGuardColors = staticCompositionLocalOf { DaylightSemanticColors }
+
+@Composable
+fun clinicalRed(): Color = LocalFlapGuardColors.current.red
+
+@Composable
+fun clinicalAmber(): Color = LocalFlapGuardColors.current.amber
+
+@Composable
+fun clinicalGreen(): Color = LocalFlapGuardColors.current.green
 
 private val DaylightScheme = lightColorScheme(
     primary = ClinicalBlue,
@@ -30,15 +63,15 @@ private val DaylightScheme = lightColorScheme(
     surface = Color.White,
     onSurface = Color(0xFF111827),
     surfaceVariant = Color(0xFFEEF0F4),
-    onSurfaceVariant = Color(0xFF5F6B7A),
+    onSurfaceVariant = Color(0xFF4B5563),
     surfaceTint = Color.Transparent,
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color.White,
     surfaceContainer = Color.White,
     surfaceContainerHigh = Color.White,
-    surfaceContainerHighest = Color(0xFFEEF0F4),
-    outline = Color(0xFFE4E7EE),
-    outlineVariant = Color(0xFFE4E7EE),
+    surfaceContainerHighest = Color(0xFFE2E6EE),
+    outline = Color(0xFF64748B),
+    outlineVariant = Color(0xFFCBD5E1),
     error = ClinicalRed,
 )
 
@@ -69,13 +102,16 @@ private val IcuOledNightScheme = darkColorScheme(
     surfaceContainer = Color(0xFF121418),
     surfaceContainerHigh = Color(0xFF1C2026),
     surfaceContainerHighest = Color(0xFF252A33),
-    error = Color(0xFFFF6961),
+    error = Color(0xFFF87171),
 )
 
 @Composable
 fun FlapGuardTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) IcuOledNightScheme else DaylightScheme,
-        content = content,
-    )
+    val semantics = if (darkTheme) NightSemanticColors else DaylightSemanticColors
+    CompositionLocalProvider(LocalFlapGuardColors provides semantics) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) IcuOledNightScheme else DaylightScheme,
+            content = content,
+        )
+    }
 }

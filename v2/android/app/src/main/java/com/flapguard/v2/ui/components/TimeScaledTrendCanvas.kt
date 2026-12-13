@@ -2,6 +2,7 @@
 
 package com.flapguard.v2.ui.components
 
+import com.flapguard.v2.ui.theme.clinicalRed
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -50,6 +51,7 @@ fun TimeScaledTrendCanvas(
     assessments: List<AssessmentDto>,
     modifier: Modifier = Modifier,
 ) {
+    val alertRed = clinicalRed()
     var metric by remember { mutableStateOf(ChartMetric.SPO2) }
     var showExcluded by remember { mutableStateOf(false) }
     var selectedIdx by remember { mutableStateOf<Int?>(null) }
@@ -85,7 +87,7 @@ fun TimeScaledTrendCanvas(
                         fontSize = 12.sp,
                     )
                 }
-                Text(metric.alertLabel, color = ClinicalRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(metric.alertLabel, color = alertRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
 
             Row(
@@ -194,7 +196,7 @@ fun TimeScaledTrendCanvas(
                     val bandTop = if (metric.alertAbove) plotTop else proj.thresholdY
                     val bandH = if (metric.alertAbove) (proj.thresholdY - plotTop).coerceAtLeast(0f) else (plotTop + plotH - proj.thresholdY).coerceAtLeast(0f)
                     drawRect(
-                        color = ClinicalRed.copy(alpha = 0.06f),
+                        color = alertRed.copy(alpha = 0.06f),
                         topLeft = Offset(plotLeft, bandTop),
                         size = Size(plotW, bandH),
                     )
@@ -205,7 +207,7 @@ fun TimeScaledTrendCanvas(
                     }
 
                     drawLine(
-                        color = ClinicalRed.copy(alpha = 0.7f),
+                        color = alertRed.copy(alpha = 0.7f),
                         start = Offset(plotLeft, proj.thresholdY),
                         end = Offset(plotLeft + plotW, proj.thresholdY),
                         strokeWidth = 2.5f,

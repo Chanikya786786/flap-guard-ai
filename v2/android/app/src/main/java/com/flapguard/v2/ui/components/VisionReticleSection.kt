@@ -1,5 +1,8 @@
 package com.flapguard.v2.ui.components
 
+import com.flapguard.v2.ui.theme.clinicalGreen
+import com.flapguard.v2.ui.theme.clinicalAmber
+import com.flapguard.v2.ui.theme.clinicalRed
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -203,7 +206,7 @@ fun VisionReticleSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Flap Photo Check (Optional)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Text(
-                        "Take a clear photo with phone flashlight or upload one. Center the flap inside the box.",
+                        "Take a clear photo under even indirect lighting (avoid direct flash glare) or upload one. Center the flap inside the box.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -306,28 +309,48 @@ fun VisionReticleSection(
                                 fontSize = 11.5.sp,
                             )
                         }
-                        Button(
-                            onClick = { flapB64?.let { onAnalyze(it, controlB64) } },
-                            enabled = !visionBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                if (visionBusy) "Checking Photo..." else "Check Photo & Color",
-                                fontSize = 12.sp,
-                            )
+                        if (visionResult?.qualityPassed == true) {
+                            OutlinedButton(
+                                onClick = { flapB64?.let { onAnalyze(it, controlB64) } },
+                                enabled = !visionBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (visionBusy) "Checking Photo..." else "Re-check Photo", fontSize = 12.sp)
+                            }
+                        } else {
+                            Button(
+                                onClick = { flapB64?.let { onAnalyze(it, controlB64) } },
+                                enabled = !visionBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (visionBusy) "Checking Photo..." else "Check Photo & Color", fontSize = 12.sp)
+                            }
+                        }
+                        if (visionResult?.qualityPassed == false) {
+                            OutlinedButton(
+                                onClick = {
+                                    flapBitmap = null
+                                    flapB64 = null
+                                    controlB64 = null
+                                    onClearResult()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Retake / Replace Photo", fontSize = 11.5.sp)
+                            }
                         }
                     }
                 }
             }
 
             (localErr ?: visionError)?.let { err ->
-                Text(err, color = ClinicalRed, fontSize = 12.sp)
+                Text(err, color = clinicalRed(), fontSize = 12.sp)
             }
 
             visionResult?.let { res ->
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (res.qualityPassed) ClinicalGreen.copy(alpha = 0.12f) else ClinicalAmber.copy(alpha = 0.14f)
+                        containerColor = if (res.qualityPassed) clinicalGreen().copy(alpha = 0.12f) else clinicalAmber().copy(alpha = 0.14f)
                     ),
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -336,11 +359,11 @@ fun VisionReticleSection(
                             else "Photo Rejected \u2014 Please Retake",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
-                            color = if (res.qualityPassed) ClinicalGreen else ClinicalAmber,
+                            color = if (res.qualityPassed) clinicalGreen() else clinicalAmber(),
                         )
                         if (!res.qualityPassed) {
                             res.qualityIssues.forEach { iss ->
-                                Text("\u2022 $iss", fontSize = 11.5.sp, color = ClinicalAmber)
+                                Text("\u2022 $iss", fontSize = 11.5.sp, color = clinicalAmber())
                             }
                         } else {
                             Text(
