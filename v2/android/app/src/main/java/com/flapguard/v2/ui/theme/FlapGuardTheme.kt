@@ -61,14 +61,14 @@ private val IcuOledNightScheme = darkColorScheme(
     onSurface = Color(0xFFF3F4F6),
     surfaceVariant = Color(0xFF1C2026),
     onSurfaceVariant = Color(0xFF98A2B3),
+    outline = Color(0xFF6B778C),
+    outlineVariant = Color(0xFF647084),
     surfaceTint = Color.Transparent,
     surfaceContainerLowest = Color(0xFF121418),
     surfaceContainerLow = Color(0xFF121418),
     surfaceContainer = Color(0xFF121418),
     surfaceContainerHigh = Color(0xFF1C2026),
     surfaceContainerHighest = Color(0xFF252A33),
-    outline = Color(0xFF252A33),
-    outlineVariant = Color(0xFF252A33),
     error = Color(0xFFFF6961),
 )
 

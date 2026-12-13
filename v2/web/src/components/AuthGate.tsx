@@ -4,6 +4,7 @@ import { api, setSessionTokens } from "../api/client";
 import type { TokenPairResponse } from "../api/types";
 
 interface Props {
+  notice?: string | null;
   onAuthenticated: (pair: TokenPairResponse) => void;
 }
 
@@ -34,7 +35,7 @@ function friendlyAuthError(err: unknown): string {
   return raw;
 }
 
-export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
+export const AuthGate: React.FC<Props> = ({ notice = null, onAuthenticated }) => {
   // Stationary Sign In form state
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -170,6 +171,12 @@ export const AuthGate: React.FC<Props> = ({ onAuthenticated }) => {
             <p className="muted-xs">Free-Flap Clinical Monitor</p>
           </div>
         </div>
+
+        {notice && (
+          <div className="banner banner-success" role="status">
+            {notice}
+          </div>
+        )}
 
         {health === "offline" && (
           <div className="banner banner-danger auth-offline-row" role="alert">

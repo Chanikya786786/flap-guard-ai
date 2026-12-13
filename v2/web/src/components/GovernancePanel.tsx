@@ -181,7 +181,7 @@ export const GovernancePanel: React.FC<Props> = ({ user }) => {
                     {v.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
                     <strong>
                       {v.valid
-                        ? `All ${v.checked_events} activity records verified intact.`
+                        ? (v.checked_events === 1 ? "1 activity record verified intact." : `All ${v.checked_events} activity records verified intact.`)
                         : `Tamper Detected at sequence #${v.broken_seq}!`}
                     </strong>
                   </div>

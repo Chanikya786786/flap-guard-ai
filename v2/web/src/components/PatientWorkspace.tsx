@@ -345,10 +345,15 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
 
         {/* 4 Focused Sub-Tabs */}
         {dischargeMut.isError && (
-        <div className="banner banner-danger" role="alert">
-          {dischargeMut.error instanceof Error ? dischargeMut.error.message : "Could not update patient status."}
-        </div>
-      )}
+          <div className="banner banner-danger" role="alert">
+            <div className="banner-head-row">
+              <span>{dischargeMut.error instanceof Error ? dischargeMut.error.message : "Could not update patient status."}</span>
+              <button type="button" className="btn-ghost-sm" aria-label="Dismiss error" onClick={() => dischargeMut.reset()}>
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
 
       <div className="subtab-bar no-print" role="tablist" aria-label="Patient Workspace Sections">
           <button
@@ -394,7 +399,7 @@ export const PatientWorkspace: React.FC<Props> = ({ patient, user }) => {
 
       {lastSubmitted && subTab === "trends" && (
         <div className={`banner ${lastSubmitted.is_artifact ? "banner-warn" : "banner-success"}`}>
-          <div className="panel-head-row">
+          <div className="banner-head-row">
             <strong>
               {lastSubmitted.is_artifact
                 ? `Sensor Issue Flagged: ${lastSubmitted.artifact_reason}`

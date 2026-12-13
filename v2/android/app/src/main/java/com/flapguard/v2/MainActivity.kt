@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import com.flapguard.v2.ui.FlapGuardRoot
 import com.flapguard.v2.ui.MainViewModel
@@ -28,6 +29,12 @@ class MainActivity : FragmentActivity() {
         setContent {
             val uiState by vm.state.collectAsState()
             val isLocked by app.appLock.isLocked.collectAsState()
+
+            LaunchedEffect(uiState.darkTheme) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !uiState.darkTheme
+                controller.isAppearanceLightNavigationBars = !uiState.darkTheme
+            }
 
             LaunchedEffect(uiState.screenPrivacyEnabled) {
                 if (uiState.screenPrivacyEnabled) {

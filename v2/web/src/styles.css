@@ -1681,3 +1681,49 @@ body {
 [data-theme="dark"] .btn-danger-outline:hover:not(:disabled) {
   background: rgba(248, 113, 113, 0.12);
 }
+
+/* v2.1.5 Final Gold Freeze: dark AA primary buttons, banner close alignment, rail pill & focus rings */
+[data-theme="dark"] .btn-primary,
+[data-theme="dark"] .btn-primary-sm {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .btn-primary:hover:not(:disabled),
+[data-theme="dark"] .btn-primary-sm:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.banner-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 10px;
+  width: 100%;
+}
+
+.banner-head-row .btn-ghost-sm {
+  flex-shrink: 0;
+  color: inherit;
+  padding: 2px 4px;
+}
+
+.patient-row-top {
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.patient-row .pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.field select:focus-visible,
+.field input:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}

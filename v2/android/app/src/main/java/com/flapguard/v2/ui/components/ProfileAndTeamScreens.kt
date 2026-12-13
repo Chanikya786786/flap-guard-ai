@@ -141,17 +141,17 @@ fun TeamOpsTab(state: UiState, vm: MainViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("SBAR Shift Handoff", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                Text("Requires two different clinicians to lock and accept a shift", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Shift Handoffs", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text("Requires two different clinicians to create and sign off a shift", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Button(onClick = { vm.createHandoff() }) { Text("Lock Handoff", fontSize = 12.sp) }
+                            Button(onClick = { vm.createHandoff() }) { Text("Create Handoff", fontSize = 12.sp) }
                         }
                     }
                 }
                 if (state.handoffs.isEmpty()) {
                     item {
                         Card(modifier = Modifier.fillMaxWidth()) {
-                            Text("No shift handoffs locked yet.", modifier = Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No shift handoffs recorded yet.", modifier = Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 } else {

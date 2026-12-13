@@ -435,7 +435,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val res = withContext(Dispatchers.IO) { app.currentApi().seedSandbox() }
-                _state.update { it.copy(notice = if (res.seeded > 0) "Seeded ${res.seeded} synthetic sandbox cases." else "Sandbox cases already present.") }
+                _state.update { it.copy(notice = if (res.seeded > 0) "Loaded ${res.seeded} sample patients with vital histories." else "Sample patients are already loaded.") }
                 syncAll()
             } catch (e: Exception) {
                 _state.update { it.copy(error = humanError(e)) }
@@ -522,7 +522,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { app.currentApi().createHandoff() }
-                _state.update { it.copy(notice = "SBAR snapshot locked; awaiting incoming clinician sign-off.") }
+                _state.update { it.copy(notice = "Shift handoff created; awaiting incoming clinician sign-off.") }
                 syncAll()
             } catch (e: Exception) {
                 _state.update { it.copy(error = humanError(e)) }
@@ -755,6 +755,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val arrMatch = Regex("\"msg\"\\s*:\\s*\"([^\"]+)\"").find(raw)
             if (arrMatch != null) return arrMatch.groupValues[1].removePrefix("Value error, ")
             return "Server error (HTTP ${e.code()})"
+        }
+        if (e is java.net.ConnectException || (e is IOException && (e.message?.contains("127.0.0.1") == true || e.message?.contains("Failed to connect") == true))) {
+            return if (_state.value.serverUrl.contains("127.0.0.1")) {
+                "Cannot reach Laptop USB server. Start START_DEMO.ps1 on your laptop and ensure USB debugging is connected."
+            } else {
+                "Cannot reach ward server. Check internet connection or switch to Laptop USB."
+            }
         }
         return e.message ?: "Unexpected network error"
     }

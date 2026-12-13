@@ -31,10 +31,10 @@ export const AlertAckModal: React.FC<ModalProps> = ({
   const [note, setNote] = useState("");
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Acknowledge Clinical Alert">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Resolve Clinical Alert">
       <div className="modal-card">
         <div className="panel-head-row">
-          <h3>Acknowledge Clinical Alert</h3>
+          <h3>Resolve Clinical Alert</h3>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onCancel}>
             <X size={16} />
           </button>
@@ -70,7 +70,7 @@ export const AlertAckModal: React.FC<ModalProps> = ({
             disabled={!actionCode || pending}
             onClick={() => actionCode && onConfirm(actionCode, note.trim())}
           >
-            {pending ? "Recording..." : "Confirm Acknowledgement"}
+            {pending ? "Recording..." : "Confirm Resolution"}
           </button>
           <button type="button" className="btn-secondary" onClick={onCancel}>
             Cancel

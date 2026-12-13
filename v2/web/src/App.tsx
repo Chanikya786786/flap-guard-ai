@@ -61,6 +61,7 @@ export const App: React.FC = () => {
       window.location.hostname === "::1");
   const [bootstrapping, setBootstrapping] = useState(true);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [section, setSection] = useState<NavSection>("overview");
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   const [patientFilter, setPatientFilter] = useState<"active" | "discharged">("active");
@@ -198,7 +199,9 @@ export const App: React.FC = () => {
   if (!user) {
     return (
       <AuthGate
+        notice={authNotice}
         onAuthenticated={(pair) => {
+          setAuthNotice(null);
           setUser(pair.user);
           setSection("overview");
         }}
@@ -223,7 +226,7 @@ export const App: React.FC = () => {
             <div className="title-inline">
               <strong>FlapGuard</strong>
               <span className={`env-pill ${user.is_sandbox ? "sandbox" : "clinical"}`}>
-                {user.is_sandbox ? "DEMO" : "LIVE"}
+                {user.is_sandbox ? "DEMO" : "CLINICAL"}
               </span>
             </div>
             <span className="muted-xs truncate" title={user.ward_name}>
@@ -490,6 +493,7 @@ export const App: React.FC = () => {
               theme={theme}
               onThemeChange={setTheme}
               onProfileUpdated={(next) => setUser(next)}
+              onAccountDeleted={() => setAuthNotice("Your account and personal data have been permanently erased.")}
               onSignOut={handleSignOut}
             />
           )}

@@ -139,7 +139,7 @@ export const OverviewPanel: React.FC<Props> = ({
             </div>
             <div className="kpi-label">
               {auditQuery.data
-                ? `${auditQuery.data.checked_events} Verified Activity Records`
+                ? `${auditQuery.data.checked_events} Verified Activity ${auditQuery.data.checked_events === 1 ? "Record" : "Records"}`
                 : "Private Ward Active"}
             </div>
           </div>

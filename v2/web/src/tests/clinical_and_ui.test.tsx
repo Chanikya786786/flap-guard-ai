@@ -158,7 +158,7 @@ describe("Interactive clinical UI components", () => {
       <AlertAckModal alert={alert} pending={false} onCancel={vi.fn()} onConfirm={onConfirm} />
     );
 
-    const confirmBtn = screen.getByRole("button", { name: /Confirm Acknowledgement/i });
+    const confirmBtn = screen.getByRole("button", { name: /Confirm Resolution/i });
     expect(confirmBtn).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/Mandatory Bedside Action Code/i), {

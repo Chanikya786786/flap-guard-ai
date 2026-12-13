@@ -349,13 +349,6 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
                 },
             )
         },
-        floatingActionButton = {
-            if (state.activeTab == MainTab.WARD) {
-                FloatingActionButton(onClick = { showEnrollDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "Enroll Patient")
-                }
-            }
-        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -430,7 +423,7 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
             }
 
             when (state.activeTab) {
-                MainTab.WARD -> WardTab(state = state, vm = vm)
+                MainTab.WARD -> WardTab(state = state, vm = vm, onOpenEnroll = { showEnrollDialog = true })
                 MainTab.ASSESS -> AssessTab(state = state, vm = vm)
                 MainTab.ALERTS -> AlertsTab(state = state, vm = vm)
                 MainTab.TEAM -> TeamOpsTab(state = state, vm = vm)
@@ -448,7 +441,7 @@ private fun AuthenticatedShell(state: UiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun WardTab(state: UiState, vm: MainViewModel) {
+private fun WardTab(state: UiState, vm: MainViewModel, onOpenEnroll: () -> Unit) {
     val user = state.user ?: return
     var voidTarget by remember { mutableStateOf<AssessmentDto?>(null) }
     var showOutcomeDialog by remember { mutableStateOf(false) }
@@ -472,7 +465,7 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
         }
     }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 84.dp)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         // Overview KPI Strip
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -485,9 +478,22 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
         // Active / Archived Filter + Search
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     FilterChip(selected = !showArchived, onClick = { showArchived = false }, label = { Text("Active (${activePatients.size})") })
                     FilterChip(selected = showArchived, onClick = { showArchived = true }, label = { Text("Archived (${archivedPatients.size})") })
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(
+                        onClick = onOpenEnroll,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Enroll", fontSize = 12.sp, maxLines = 1)
+                    }
                 }
                 if (state.patients.isNotEmpty()) {
                     OutlinedTextField(
@@ -516,7 +522,8 @@ private fun WardTab(state: UiState, vm: MainViewModel) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         if (showArchived) "No discharged patients archived yet."
-                        else "No matching active patients in ${user.wardName}. Tap + to enroll.",
+                        else if (search.isNotBlank()) "No active patients match \"$search\"."
+                        else "No active patients in ${user.wardName} yet. Tap Enroll to add one.",
                         modifier = Modifier.padding(18.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -957,11 +964,31 @@ private fun AlertsTab(state: UiState, vm: MainViewModel) {
                             }
                             Text(a.summary, fontSize = 13.sp)
                             if (a.status == "open") {
-                                OutlinedButton(onClick = { ackTarget = a }) { Text("Resolve Alert") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { ackTarget = a }) { Text("Resolve Alert") }
+                                    if (pat != null) {
+                                        OutlinedButton(onClick = {
+                                            vm.selectPatient(pat.id)
+                                            vm.selectTab(MainTab.WARD)
+                                        }) { Text("Open Chart") }
+                                    }
+                                }
                             } else {
                                 val actionLabel = ACTION_CODES.firstOrNull { it.first == a.actionCode }?.second ?: a.actionCode ?: "Recorded"
                                 val noteSuffix = a.actionNote?.takeIf { it.isNotBlank() }?.let { " - $it" }.orEmpty()
-                                Text("Action: $actionLabel$noteSuffix", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Action: $actionLabel$noteSuffix", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                    if (pat != null) {
+                                        TextButton(onClick = {
+                                            vm.selectPatient(pat.id)
+                                            vm.selectTab(MainTab.WARD)
+                                        }) { Text("Open Chart", fontSize = 12.sp) }
+                                    }
+                                }
                             }
                         }
                     }

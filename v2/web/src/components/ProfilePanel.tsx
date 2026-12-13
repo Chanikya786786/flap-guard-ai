@@ -28,6 +28,7 @@ interface Props {
   theme: "light" | "dark";
   onThemeChange: (next: "light" | "dark") => void;
   onProfileUpdated: (next: UserProfile) => void;
+  onAccountDeleted?: () => void;
   onSignOut: () => void;
 }
 
@@ -36,6 +37,7 @@ export const ProfilePanel: React.FC<Props> = ({
   theme,
   onThemeChange,
   onProfileUpdated,
+  onAccountDeleted,
   onSignOut,
 }) => {
   const qc = useQueryClient();
@@ -145,6 +147,7 @@ export const ProfilePanel: React.FC<Props> = ({
     onSuccess: () => {
       clearSessionTokens();
       setShowDelete(false);
+      onAccountDeleted?.();
       onSignOut();
     },
     onError: (e) => setDelErr(e instanceof Error ? e.message : "Could not delete account."),

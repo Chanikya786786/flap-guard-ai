@@ -147,7 +147,11 @@ async def record_assessment(
         action="ASSESSMENT_ARTIFACT_FLAGGED" if ev.is_artifact else "ASSESSMENT_RECORDED",
         resource_type="flap_assessment",
         resource_id=row.id,
-        detail=f"patient={patient.mrn}, band={ev.risk_band}, artifact={ev.is_artifact}",
+        detail=(
+            f"{patient.mrn}: Sensor issue flagged (verify probe)"
+            if ev.is_artifact
+            else f"{patient.mrn}: {ev.classification} ({round((ev.risk_score or 0.0) * 100)}% risk)"
+        ),
     )
     await session.commit()
     return _to_response(row)
