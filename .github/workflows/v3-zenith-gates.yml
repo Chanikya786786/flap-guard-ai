@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  rust-clippy-proptest-wasm:
+  rust-clippy-proptest-wasm-uniffi:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -31,12 +31,28 @@ jobs:
         run: rustup show
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Strict Clippy lint gate (all 5 crates)
+      - name: Strict Clippy lint gate (all 7 crates)
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run Rust unit + Proptest + PQC Audit + Axum SSE tests
+      - name: Run Rust unit + Proptest + PQC Audit + DSP + FFI tests
         run: cargo test --workspace --all-targets
-      - name: Verify WASM target compiles (no_std safety kernel)
-        run: cargo check -p flapguard-core -p flapguard-dsp --target wasm32-unknown-unknown
+      - name: Build real release WebAssembly package (wasm-bindgen 0.2.130)
+        run: |
+          cargo build -p flapguard-wasm --target wasm32-unknown-unknown --release
+          mkdir -p target/tools
+          curl -sSL https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C target/tools
+          ./target/tools/wasm-bindgen-0.2.130-x86_64-unknown-linux-gnu/wasm-bindgen \
+            --target web \
+            --out-dir web/src/wasm-pkg \
+            target/wasm32-unknown-unknown/release/flapguard_wasm.wasm
+          test -s web/src/wasm-pkg/flapguard_wasm_bg.wasm
+          test -s web/src/wasm-pkg/flapguard_wasm.d.ts
+      - name: Generate real Android Kotlin bindings (UniFFI 0.33.0)
+        run: |
+          cargo build -p flapguard-mobile --release
+          cargo run -p flapguard-mobile --features bindgen-cli --bin uniffi-bindgen -- \
+            generate -l kotlin -o target/generated-kotlin target/release/libflapguard_mobile.so
+          grep -q "package com.flapguard.v3.core" target/generated-kotlin/com/flapguard/v3/core/flapguard_mobile.kt
+          grep -q "evaluatePhysiologicalGateMobile" target/generated-kotlin/com/flapguard/v3/core/flapguard_mobile.kt
 
   kani-formal-proofs:
     runs-on: ubuntu-latest

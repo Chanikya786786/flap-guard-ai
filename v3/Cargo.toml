@@ -6,6 +6,8 @@ members = [
     "crates/flapguard-dsp",
     "crates/flapguard-inference",
     "crates/flapguard-server",
+    "crates/flapguard-wasm",
+    "crates/flapguard-mobile",
 ]
 
 [workspace.package]

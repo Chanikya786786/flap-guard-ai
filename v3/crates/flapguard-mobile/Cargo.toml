@@ -1,0 +1,24 @@
+[package]
+name = "flapguard-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "UniFFI 0.33.0 Kotlin/Android & Swift bindings over flapguard-core and flapguard-dsp"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli"]
+
+[dependencies]
+flapguard-core = { path = "../flapguard-core" }
+flapguard-dsp = { path = "../flapguard-dsp" }
+uniffi = { version = "=0.33.0" }
