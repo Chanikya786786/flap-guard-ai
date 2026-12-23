@@ -42,3 +42,17 @@ jobs:
         with:
           working-directory: v3
           args: "-p flapguard-core"
+
+  ml-replay-and-onnx-gates:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v3/ml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+      - name: Sync lean CPU PyTorch + ONNX Runtime environment
+        run: uv sync
+      - name: Run Multimodal DL, Mondrian Conformal, PCCP & ONNX parity suite
+        run: uv run pytest -v
