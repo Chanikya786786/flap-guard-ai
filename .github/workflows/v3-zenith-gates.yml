@@ -33,12 +33,15 @@ jobs:
       - name: Check Rust formatting
         working-directory: v3
         run: cargo fmt --all -- --check
-      - name: Strict Clippy lint gate (all 7 crates, zero manifest warnings)
+      - name: Strict Clippy lint gate (all 8 crates, zero manifest warnings)
         working-directory: v3
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run Rust unit + Proptest + PQC Audit + DSP + FFI tests
         working-directory: v3
         run: cargo test --workspace --all-targets
+      - name: Verify WASM32 compilation (core + dsp + fhir)
+        working-directory: v3
+        run: cargo check -p flapguard-core -p flapguard-dsp -p flapguard-fhir --target wasm32-unknown-unknown
       - name: Build real release WebAssembly package (wasm-bindgen 0.2.130 Linux musl)
         working-directory: v3
         run: |

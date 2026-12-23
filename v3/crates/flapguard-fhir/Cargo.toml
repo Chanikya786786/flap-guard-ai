@@ -1,0 +1,15 @@
+[package]
+name = "flapguard-fhir"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "HL7 FHIR R4 (4.0.1), SMART App Launch v2.2 discovery, and OWASP CycloneDX 1.7 SBOM/CBOM compliance crate for FlapGuard v3"
+
+[lints]
+workspace = true
+
+[dependencies]
+flapguard-core = { path = "../flapguard-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

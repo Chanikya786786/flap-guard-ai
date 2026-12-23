@@ -4,6 +4,7 @@ members = [
     "crates/flapguard-core",
     "crates/flapguard-audit",
     "crates/flapguard-dsp",
+    "crates/flapguard-fhir",
     "crates/flapguard-inference",
     "crates/flapguard-server",
     "crates/flapguard-wasm",

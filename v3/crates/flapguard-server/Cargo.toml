@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "FlapGuard v3 Axum real-time clinical safety, DSP (rPPG/Doppler), ONNX Runtime & SSE server"
+description = "FlapGuard v3 Axum real-time clinical safety, DSP, ONNX Runtime, HL7 FHIR R4, CycloneDX 1.7 CBOM & SSE server"
 
 [lints]
 workspace = true
@@ -14,6 +14,7 @@ axum = "0.8.9"
 flapguard-audit = { path = "../flapguard-audit" }
 flapguard-core = { path = "../flapguard-core" }
 flapguard-dsp = { path = "../flapguard-dsp" }
+flapguard-fhir = { path = "../flapguard-fhir" }
 flapguard-inference = { path = "../flapguard-inference" }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }

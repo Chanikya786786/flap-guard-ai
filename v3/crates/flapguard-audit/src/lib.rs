@@ -130,6 +130,13 @@ impl DualSignedLedger {
         &self.entries
     }
 
+    pub fn public_key_metadata(&self) -> (String, String) {
+        (
+            hex::encode(self.ed_pk.to_bytes()),
+            self.pqc_pk_sha256.clone(),
+        )
+    }
+
     #[cfg(test)]
     pub(crate) fn entries_mut(&mut self) -> &mut Vec<AuditEntry> {
         &mut self.entries

@@ -7,9 +7,10 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, State};
-use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
@@ -22,6 +23,11 @@ use flapguard_core::{
 };
 use flapguard_dsp::doppler::{DopplerAcousticReport, analyze_doppler_audio};
 use flapguard_dsp::rppg::{AetherPerfusionReport, analyze_aether_grid};
+use flapguard_fhir::cbom::{CbomContext, generate_cyclonedx_1_7_cbom};
+use flapguard_fhir::r4::{
+    FhirAssessmentSnapshot, build_capability_statement, build_perfusion_fhir_bundle,
+    build_smart_configuration,
+};
 use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
@@ -137,7 +143,6 @@ impl InferencePort for OnnxInferencePort {
                 p_arterial: out.p_arterial,
                 ood_distance: out.ood_distance,
             },
-            // Fail closed to OOD abstention (NaN triggers flapguard-core OOD abstention)
             Err(_) => ModelScores {
                 p_normal: f64::NAN,
                 p_venous: f64::NAN,
@@ -160,20 +165,26 @@ pub struct AppState {
     pub inference: Arc<dyn InferencePort>,
     pub ledger: Mutex<DualSignedLedger>,
     pub open_alerts: Mutex<HashMap<String, u32>>,
+    pub latest_fhir_bundles: Mutex<HashMap<String, serde_json::Value>>,
     pub events_tx: broadcast::Sender<WardEvent>,
     pub mondrian_quantiles: [f64; 3],
+    pub public_base_url: String,
 }
 
 impl AppState {
     pub fn new(inference: Arc<dyn InferencePort>) -> Result<Arc<Self>, String> {
         let ledger = DualSignedLedger::new().map_err(|e| format!("Audit init failed: {e:?}"))?;
         let (events_tx, _) = broadcast::channel(128);
+        let public_base_url = std::env::var("FLAPGUARD_PUBLIC_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
         Ok(Arc::new(Self {
             inference,
             ledger: Mutex::new(ledger),
             open_alerts: Mutex::new(HashMap::new()),
+            latest_fhir_bundles: Mutex::new(HashMap::new()),
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
+            public_base_url,
         }))
     }
 }
@@ -262,9 +273,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(discharge_handler),
         )
         .route("/v3/audit/verify", get(verify_audit_handler))
+        .route("/v3/compliance/cbom", get(cbom_handler))
         .route("/v3/dsp/rppg", post(analyze_rppg_handler))
         .route("/v3/dsp/doppler", post(analyze_doppler_handler))
         .route("/v3/stream", get(sse_stream_handler))
+        .route("/fhir/metadata", get(fhir_metadata_handler))
+        .route(
+            "/fhir/.well-known/smart-configuration",
+            get(smart_configuration_handler),
+        )
+        .route(
+            "/fhir/Patient/{patient_id}/$perfusion-bundle",
+            get(fhir_patient_bundle_handler),
+        )
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -319,6 +340,25 @@ async fn evaluate_assessment_handler(
                 payload.as_bytes(),
             );
             let open_alerts = current_open_alerts(&state, &req.patient_id);
+
+            let fhir_bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+                patient_id: req.patient_id.clone(),
+                actor_id: req.actor_id.clone(),
+                assessment_id: format!("{}-{audit_seq}", req.patient_id),
+                effective_epoch_ms: now_epoch_ms(),
+                validated_vitals: None,
+                flap_temp_c: req.flap_temp_c,
+                control_temp_c: req.control_temp_c,
+                artifact_code: Some(code_str.clone()),
+                conformal_set: Vec::new(),
+                ambiguous: false,
+                abstained_ood: false,
+                next_best_check: None,
+                model_id: None,
+                audit_seq,
+            });
+            store_fhir_bundle(&state, &req.patient_id, fhir_bundle);
+
             let _ = state.events_tx.send(WardEvent {
                 event_type: "sensor_artifact".to_owned(),
                 patient_id: req.patient_id.clone(),
@@ -411,6 +451,25 @@ async fn evaluate_assessment_handler(
                 &req.actor_id,
                 payload.as_bytes(),
             );
+
+            let fhir_bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+                patient_id: req.patient_id.clone(),
+                actor_id: req.actor_id.clone(),
+                assessment_id: format!("{}-{audit_seq}", req.patient_id),
+                effective_epoch_ms: now_epoch_ms(),
+                validated_vitals: Some(validated),
+                flap_temp_c: req.flap_temp_c,
+                control_temp_c: req.control_temp_c,
+                artifact_code: None,
+                conformal_set: cset_labels.clone(),
+                ambiguous,
+                abstained_ood,
+                next_best_check: next_check.clone(),
+                model_id: Some(state.inference.model_id().to_owned()),
+                audit_seq,
+            });
+            store_fhir_bundle(&state, &req.patient_id, fhir_bundle);
+
             let _ = state.events_tx.send(WardEvent {
                 event_type: "assessment_evaluated".to_owned(),
                 patient_id: req.patient_id.clone(),
@@ -520,6 +579,83 @@ async fn verify_audit_handler(State(state): State<Arc<AppState>>) -> impl IntoRe
     }
 }
 
+async fn cbom_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let (ed_pk, pqc_pk_sha256) = state.ledger.lock().ok().map_or_else(
+        || (String::new(), String::new()),
+        |g| g.public_key_metadata(),
+    );
+
+    let bom = generate_cyclonedx_1_7_cbom(&CbomContext {
+        app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        inference_model_id: state.inference.model_id().to_owned(),
+        ed25519_public_key_hex: ed_pk,
+        ml_dsa_65_public_key_sha256: pqc_pk_sha256,
+    });
+    let body = serde_json::to_string(&bom).unwrap_or_else(|_| "{}".to_owned());
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/vnd.cyclonedx+json"),
+        )],
+        body,
+    )
+}
+
+async fn fhir_metadata_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let cap = build_capability_statement(&state.public_base_url, env!("CARGO_PKG_VERSION"));
+    let body = serde_json::to_string(&cap).unwrap_or_else(|_| "{}".to_owned());
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/fhir+json"),
+        )],
+        body,
+    )
+}
+
+async fn smart_configuration_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    Json(build_smart_configuration(&state.public_base_url))
+}
+
+async fn fhir_patient_bundle_handler(
+    State(state): State<Arc<AppState>>,
+    Path(patient_id): Path<String>,
+) -> impl IntoResponse {
+    let maybe_bundle = state
+        .latest_fhir_bundles
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&patient_id).cloned());
+    match maybe_bundle {
+        Some(bundle) => {
+            let body = serde_json::to_string(&bundle).unwrap_or_else(|_| "{}".to_owned());
+            (
+                StatusCode::OK,
+                [(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/fhir+json"),
+                )],
+                body,
+            )
+                .into_response()
+        }
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "resourceType": "OperationOutcome",
+                "issue": [{
+                    "severity": "error",
+                    "code": "not-found",
+                    "diagnostics": format!("No perfusion assessments recorded for Patient/{patient_id}")
+                }]
+            })),
+        )
+            .into_response(),
+    }
+}
+
 async fn analyze_rppg_handler(Json(req): Json<RppgAnalyzeRequest>) -> impl IntoResponse {
     match analyze_aether_grid(&req.flap_patches_rgb, &req.ref_patches_rgb, req.fps) {
         Ok(report) => (StatusCode::OK, Json(report)).into_response(),
@@ -567,6 +703,18 @@ async fn sse_stream_handler(State(state): State<Arc<AppState>>) -> impl IntoResp
         )],
         Sse::new(stream).keep_alive(KeepAlive::default()),
     )
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn store_fhir_bundle(state: &AppState, patient_id: &str, bundle: serde_json::Value) {
+    if let Ok(mut g) = state.latest_fhir_bundles.lock() {
+        g.insert(patient_id.to_owned(), bundle);
+    }
 }
 
 fn append_audit(state: &AppState, event_type: &str, actor_id: &str, payload: &[u8]) -> u64 {
@@ -947,5 +1095,142 @@ mod tests {
         assert_eq!(d_rep.n_mels, 64);
         assert_eq!(d_rep.audio_features[7], 1.0);
         dsp_report_types_ready(&r_rep, &d_rep);
+    }
+
+    #[tokio::test]
+    async fn fhir_r4_smart_discovery_bundle_and_cyclonedx_1_7_cbom_work_over_http() {
+        let state = AppState::new(Arc::new(CalibratedBaselinePort)).expect("state");
+        let app = build_router(state);
+
+        // 1. SMART on FHIR v2.2 discovery
+        let smart_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/fhir/.well-known/smart-configuration")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(smart_res.status(), StatusCode::OK);
+        let smart_json: serde_json::Value = serde_json::from_slice(
+            &smart_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(smart_json["code_challenge_methods_supported"][0], "S256");
+
+        // 2. FHIR R4 CapabilityStatement
+        let meta_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/fhir/metadata")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(meta_res.status(), StatusCode::OK);
+        assert_eq!(
+            meta_res
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/fhir+json")
+        );
+        let meta_json: serde_json::Value = serde_json::from_slice(
+            &meta_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(meta_json["resourceType"], "CapabilityStatement");
+        assert_eq!(meta_json["fhirVersion"], "4.0.1");
+
+        // 3. Evaluate assessment then fetch Patient/$perfusion-bundle
+        let eval_body = serde_json::json!({
+            "patient_id": "SBX-FHIR-1",
+            "actor_id": "dr-alden",
+            "hours_post_op": 18.0,
+            "flap_temp_c": 34.1,
+            "control_temp_c": 36.4,
+            "tissue_spo2_pct": 79.0,
+            "doppler_flow_cms": 10.5
+        });
+        let eval_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(eval_body.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(eval_res.status(), StatusCode::OK);
+
+        let bundle_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/fhir/Patient/SBX-FHIR-1/$perfusion-bundle")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(bundle_res.status(), StatusCode::OK);
+        let bundle_json: serde_json::Value = serde_json::from_slice(
+            &bundle_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(bundle_json["resourceType"], "Bundle");
+        assert_eq!(bundle_json["entry"].as_array().expect("entries").len(), 4);
+
+        // 4. CycloneDX 1.7 CBOM live endpoint
+        let cbom_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v3/compliance/cbom")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cbom_res.status(), StatusCode::OK);
+        assert_eq!(
+            cbom_res
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/vnd.cyclonedx+json")
+        );
+        let cbom_json: serde_json::Value = serde_json::from_slice(
+            &cbom_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(cbom_json["bomFormat"], "CycloneDX");
+        assert_eq!(cbom_json["specVersion"], "1.7");
     }
 }

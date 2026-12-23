@@ -560,6 +560,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flapguard-fhir"
+version = "3.0.0-alpha.1"
+dependencies = [
+ "flapguard-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "flapguard-inference"
 version = "3.0.0-alpha.1"
 dependencies = [
@@ -588,6 +597,7 @@ dependencies = [
  "flapguard-audit",
  "flapguard-core",
  "flapguard-dsp",
+ "flapguard-fhir",
  "flapguard-inference",
  "futures-util",
  "http-body-util",
