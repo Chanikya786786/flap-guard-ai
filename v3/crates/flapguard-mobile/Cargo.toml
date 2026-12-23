@@ -22,3 +22,7 @@ bindgen-cli = ["uniffi/cli"]
 flapguard-core = { path = "../flapguard-core" }
 flapguard-dsp = { path = "../flapguard-dsp" }
 uniffi = { version = "=0.33.0" }
+
+# Intentionally does not inherit `unsafe_code = "forbid"` solely for FFI proc-macro shims.
+# Zero hand-written `unsafe` blocks exist; all clinical/DSP logic runs in `#![forbid(unsafe_code)]` crates.
+[lints]

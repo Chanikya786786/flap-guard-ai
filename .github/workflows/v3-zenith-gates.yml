@@ -19,34 +19,48 @@ permissions:
   contents: read
 
 jobs:
-  rust-clippy-proptest-wasm-uniffi:
+  rust-wasm-uniffi-web-gates:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: v3
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install Rust toolchain from v3/rust-toolchain.toml
+        working-directory: v3
         run: rustup show
-      - name: Check formatting
+      - name: Check Rust formatting
+        working-directory: v3
         run: cargo fmt --all -- --check
-      - name: Strict Clippy lint gate (all 7 crates)
+      - name: Strict Clippy lint gate (all 7 crates, zero manifest warnings)
+        working-directory: v3
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run Rust unit + Proptest + PQC Audit + DSP + FFI tests
+        working-directory: v3
         run: cargo test --workspace --all-targets
-      - name: Build real release WebAssembly package (wasm-bindgen 0.2.130)
+      - name: Build real release WebAssembly package (wasm-bindgen 0.2.130 Linux musl)
+        working-directory: v3
         run: |
           cargo build -p flapguard-wasm --target wasm32-unknown-unknown --release
           mkdir -p target/tools
-          curl -sSL https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C target/tools
-          ./target/tools/wasm-bindgen-0.2.130-x86_64-unknown-linux-gnu/wasm-bindgen \
+          curl -fsSL https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz -o target/tools/wasm-bindgen.tar.gz
+          tar -xzf target/tools/wasm-bindgen.tar.gz -C target/tools
+          ./target/tools/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen \
             --target web \
             --out-dir web/src/wasm-pkg \
             target/wasm32-unknown-unknown/release/flapguard_wasm.wasm
           test -s web/src/wasm-pkg/flapguard_wasm_bg.wasm
           test -s web/src/wasm-pkg/flapguard_wasm.d.ts
+      - name: Verify React 19 + Vite 8 + TypeScript 7.1 + Real WASM Vitest + axe-core WCAG 2.2 AA
+        working-directory: v3/web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test
+          npm run build
       - name: Generate real Android Kotlin bindings (UniFFI 0.33.0)
+        working-directory: v3
         run: |
           cargo build -p flapguard-mobile --release
           cargo run -p flapguard-mobile --features bindgen-cli --bin uniffi-bindgen -- \
