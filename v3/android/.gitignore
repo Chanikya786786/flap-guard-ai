@@ -1,0 +1,6 @@
+.gradle/
+build/
+app/build/
+local.properties
+app/src/main/jniLibs/
+app/src/main/java/com/flapguard/v3/core/flapguard_mobile.kt
