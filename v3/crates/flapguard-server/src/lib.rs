@@ -20,6 +20,7 @@ use flapguard_core::{
     ValidatedVitals, build_mondrian_set, can_discharge, evaluate_physiological_gate, modality_bits,
     recommend_next_best_check,
 };
+use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -38,7 +39,7 @@ pub struct ModelScores {
 }
 
 pub trait InferencePort: Send + Sync {
-    fn model_id(&self) -> &'static str;
+    fn model_id(&self) -> &str;
     fn score_multimodal(&self, vitals: ValidatedVitals, hours_post_op: f64) -> ModelScores;
 }
 
@@ -48,7 +49,7 @@ pub trait InferencePort: Send + Sync {
 pub struct CalibratedBaselinePort;
 
 impl InferencePort for CalibratedBaselinePort {
-    fn model_id(&self) -> &'static str {
+    fn model_id(&self) -> &str {
         "calibrated-baseline-port-v3.0"
     }
 
@@ -72,6 +73,52 @@ impl InferencePort for CalibratedBaselinePort {
             p_venous: e_ven / denom,
             p_arterial: e_art / denom,
             ood_distance: 0.15,
+        }
+    }
+}
+
+/// Production ONNX Runtime adapter executing exported PyTorch multimodal neural networks
+/// inside the Rust Axum server behind `flapguard-core` formal safety guards.
+pub struct OnnxInferencePort {
+    engine: OnnxMultimodalEngine,
+}
+
+impl OnnxInferencePort {
+    pub fn from_file(
+        model_path: impl AsRef<std::path::Path>,
+        image_size: usize,
+    ) -> Result<Self, String> {
+        let engine = OnnxMultimodalEngine::from_file(model_path, image_size)
+            .map_err(|e| format!("Failed to mount ONNX model: {e}"))?;
+        Ok(Self { engine })
+    }
+}
+
+impl InferencePort for OnnxInferencePort {
+    fn model_id(&self) -> &str {
+        self.engine.model_tag()
+    }
+
+    fn score_multimodal(&self, vitals: ValidatedVitals, hours_post_op: f64) -> ModelScores {
+        let tensors = MultimodalTensors::from_validated_vitals(
+            vitals,
+            hours_post_op,
+            self.engine.image_size(),
+        );
+        match self.engine.infer(tensors) {
+            Ok(out) => ModelScores {
+                p_normal: out.p_normal,
+                p_venous: out.p_venous,
+                p_arterial: out.p_arterial,
+                ood_distance: out.ood_distance,
+            },
+            // Fail closed to OOD abstention (NaN probabilities trigger flapguard-core OOD abstention)
+            Err(_) => ModelScores {
+                p_normal: f64::NAN,
+                p_venous: f64::NAN,
+                p_arterial: f64::NAN,
+                ood_distance: f64::INFINITY,
+            },
         }
     }
 }
@@ -672,5 +719,83 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(clean_discharge.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn live_onnx_model_executes_end_to_end_through_axum_and_pqc_audit() {
+        let onnx_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("ml")
+            .join("artifacts")
+            .join("flapguard_multimodal_fp32.onnx");
+        if !onnx_path.exists() {
+            if std::env::var("FLAPGUARD_REQUIRE_ONNX_PARITY").as_deref() == Ok("1") {
+                panic!("Missing ONNX artifact at {}", onnx_path.display());
+            }
+            return;
+        }
+
+        let port = OnnxInferencePort::from_file(&onnx_path, 128).expect("mount onnx");
+        let expected_prefix = port.model_id().to_owned();
+        assert!(expected_prefix.starts_with("ort-multimodal-fp32:"));
+
+        let state = AppState::new(Arc::new(port)).expect("state");
+        let app = build_router(state);
+
+        let assess_body = serde_json::json!({
+            "patient_id": "SBX-ONNX-1",
+            "actor_id": "dr-alden",
+            "hours_post_op": 24.0,
+            "flap_temp_c": 34.2,
+            "control_temp_c": 36.5,
+            "tissue_spo2_pct": 78.5,
+            "doppler_flow_cms": 9.2
+        });
+
+        let eval_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(assess_body.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+
+        assert_eq!(eval_res.status(), StatusCode::OK);
+        let bytes = eval_res
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let parsed: EvaluateAssessmentResponse = serde_json::from_slice(&bytes).expect("decode");
+        assert_eq!(parsed.outcome, "evaluated");
+        assert_eq!(parsed.model_id.as_deref(), Some(expected_prefix.as_str()));
+        assert!(!parsed.conformal_set.is_empty());
+        assert_eq!(parsed.audit_seq, 1);
+
+        let audit_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v3/audit/verify")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(audit_res.status(), StatusCode::OK);
+        let audit_bytes = audit_res
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let summary: VerificationSummary = serde_json::from_slice(&audit_bytes).expect("summary");
+        assert!(verify_summary_ok(&summary));
     }
 }

@@ -31,9 +31,9 @@ jobs:
         run: rustup show
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Strict Clippy lint gate
+      - name: Strict Clippy lint gate (all 4 crates)
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run unit + Proptest (4,096 cases/invariant) + PQC Audit + Axum SSE tests
+      - name: Run Rust unit + Proptest + PQC Audit + Axum SSE tests
         run: cargo test --workspace --all-targets
       - name: Verify WASM target compiles (no_std safety kernel)
         run: cargo check -p flapguard-core --target wasm32-unknown-unknown
@@ -49,17 +49,23 @@ jobs:
           working-directory: v3
           args: "-p flapguard-core --output-format=terse"
 
-  ml-replay-and-onnx-gates:
+  ml-replay-and-pytorch-rust-ort-parity:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: v3/ml
     steps:
       - uses: actions/checkout@v7
       - name: Install uv
         uses: astral-sh/setup-uv@v7
-      - name: Sync lean CPU PyTorch + ONNX Runtime environment
-        run: uv sync
-      - name: Run Multimodal DL, Mondrian Conformal, PCCP & ONNX parity suite
-        run: uv run pytest -v
+      - name: Sync lean CPU PyTorch + ONNX Runtime environment & run ML Pytest
+        working-directory: v3/ml
+        run: |
+          uv sync
+          uv run pytest -v
+          uv run python -m flapguard_ml.cli_export --out-dir artifacts --backbone convnext_atto --image-size 128
+      - name: Verify PyTorch 2.16 <-> Rust ort 1.31 (<1e-4 parity) + Axum E2E ONNX execution
+        working-directory: v3
+        env:
+          FLAPGUARD_REQUIRE_ONNX_PARITY: "1"
+        run: |
+          rustup show
+          cargo test -p flapguard-inference -p flapguard-server -- --nocapture
