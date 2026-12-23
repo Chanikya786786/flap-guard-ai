@@ -5,13 +5,20 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub const PPM_ONE: u32 = 1_000_000;
+pub const TEMP_FLAP_MIN_MILLI_C: i32 = 20_000;
+pub const TEMP_CTRL_MIN_MILLI_C: i32 = 28_000;
+pub const TEMP_MAX_MILLI_C: i32 = 42_500;
+pub const TEMP_MAX_ABS_DELTA_MILLI_C: u32 = 8_000;
+pub const SPO2_DETACH_MIN_BPS: u32 = 3_000;
+pub const SPO2_MAX_BPS: u32 = 10_000;
+pub const DOPPLER_MAX_CENTI_CMS: u32 = 12_000;
+
 /// Branchless, IEEE-754 bit-exact `abs` for `no_std` (clears sign bit, handles -0.0).
 #[inline]
 const fn abs_f64(x: f64) -> f64 {
     f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff)
 }
-
-pub const PPM_ONE: u32 = 1_000_000;
 
 /// Converts a finite unit-interval probability `[0.0, 1.0]` into deterministic
 /// integer parts-per-million (`0..=1_000_000`), rejecting NaN, +/-Inf, or out-of-range inputs.
@@ -38,7 +45,37 @@ pub enum ArtifactCode {
     DopplerOutOfBounds,
 }
 
-/// Raw unvalidated bedside inputs (may contain NaN, +/-Inf, or detached probes).
+/// Fixed-point integer clinical readings verified exhaustively by Kani without
+/// IEEE-754 rounding drift across x86, ARM, or WebAssembly:
+/// - `flap_temp_milli_c`, `control_temp_milli_c`: millidegrees Celsius (`36_500` = `36.500°C`)
+/// - `tissue_spo2_bps`: basis points (`9_500` = `95.00%`)
+/// - `doppler_centi_cms`: hundredths of cm/s (`1_800` = `18.00 cm/s`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FixedVitals {
+    pub flap_temp_milli_c: Option<i32>,
+    pub control_temp_milli_c: Option<i32>,
+    pub tissue_spo2_bps: Option<u32>,
+    pub doppler_centi_cms: Option<u32>,
+}
+
+/// Physiologically verified fixed-point integer readings guaranteed within contact bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ValidatedFixedVitals {
+    pub temp_delta_milli_c: Option<i32>,
+    pub tissue_spo2_bps: Option<u32>,
+    pub doppler_centi_cms: Option<u32>,
+    pub modality_count: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixedGateDecision {
+    Valid(ValidatedFixedVitals),
+    Artifact(ArtifactCode),
+    InsufficientModalities { provided: u8 },
+}
+
+/// Raw unvalidated floating-point bedside inputs at HTTP/FFI boundaries
+/// (may contain NaN, +/-Inf, or detached probes).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RawVitals {
     pub flap_temp_c: Option<f64>,
@@ -131,8 +168,64 @@ pub enum RecommendedCheck {
     UrgentBedsideSurgeonExam,
 }
 
-/// Evaluates raw bedside measurements against deterministic physiological and
-/// sensor-detachment bounds before any neural network or risk model may run.
+/// Formally verified pure-integer physiological and sensor-detachment gate.
+pub const fn evaluate_physiological_gate_fixed(input: FixedVitals) -> FixedGateDecision {
+    if input.flap_temp_milli_c.is_some() != input.control_temp_milli_c.is_some() {
+        return FixedGateDecision::Artifact(ArtifactCode::IncompleteTempPair);
+    }
+
+    let temp_delta_milli_c = match (input.flap_temp_milli_c, input.control_temp_milli_c) {
+        (Some(flap), Some(ctrl)) => {
+            if flap < TEMP_FLAP_MIN_MILLI_C || flap > TEMP_MAX_MILLI_C {
+                return FixedGateDecision::Artifact(ArtifactCode::FlapTempOutOfBounds);
+            }
+            if ctrl < TEMP_CTRL_MIN_MILLI_C || ctrl > TEMP_MAX_MILLI_C {
+                return FixedGateDecision::Artifact(ArtifactCode::ControlTempOutOfBounds);
+            }
+            let delta = ctrl - flap;
+            if delta.unsigned_abs() > TEMP_MAX_ABS_DELTA_MILLI_C {
+                return FixedGateDecision::Artifact(ArtifactCode::ImplausibleTempGradient);
+            }
+            Some(delta)
+        }
+        _ => None,
+    };
+
+    if let Some(spo2_bps) = input.tissue_spo2_bps {
+        if spo2_bps > SPO2_MAX_BPS {
+            return FixedGateDecision::Artifact(ArtifactCode::Spo2OutOfBounds);
+        }
+        if spo2_bps < SPO2_DETACH_MIN_BPS {
+            return FixedGateDecision::Artifact(ArtifactCode::ProbableNirsDetachment);
+        }
+    }
+
+    if let Some(doppler_centi) = input.doppler_centi_cms
+        && doppler_centi > DOPPLER_MAX_CENTI_CMS
+    {
+        return FixedGateDecision::Artifact(ArtifactCode::DopplerOutOfBounds);
+    }
+
+    let modality_count = (temp_delta_milli_c.is_some() as u8)
+        + (input.tissue_spo2_bps.is_some() as u8)
+        + (input.doppler_centi_cms.is_some() as u8);
+
+    if modality_count < 2 {
+        return FixedGateDecision::InsufficientModalities {
+            provided: modality_count,
+        };
+    }
+
+    FixedGateDecision::Valid(ValidatedFixedVitals {
+        temp_delta_milli_c,
+        tissue_spo2_bps: input.tissue_spo2_bps,
+        doppler_centi_cms: input.doppler_centi_cms,
+        modality_count,
+    })
+}
+
+/// Evaluates raw IEEE-754 bedside inputs by sanitizing non-finite / out-of-range
+/// values at the boundary and delegating to `evaluate_physiological_gate_fixed`.
 pub fn evaluate_physiological_gate(input: RawVitals) -> GateDecision {
     for val in [
         input.flap_temp_c,
@@ -152,7 +245,7 @@ pub fn evaluate_physiological_gate(input: RawVitals) -> GateDecision {
         return GateDecision::Artifact(ArtifactCode::IncompleteTempPair);
     }
 
-    let temp_delta_c = match (input.flap_temp_c, input.control_temp_c) {
+    let (flap_milli, ctrl_milli) = match (input.flap_temp_c, input.control_temp_c) {
         (Some(flap), Some(ctrl)) => {
             if !(20.0..=42.5).contains(&flap) {
                 return GateDecision::Artifact(ArtifactCode::FlapTempOutOfBounds);
@@ -164,42 +257,54 @@ pub fn evaluate_physiological_gate(input: RawVitals) -> GateDecision {
             if !delta.is_finite() || abs_f64(delta) > 8.0 {
                 return GateDecision::Artifact(ArtifactCode::ImplausibleTempGradient);
             }
-            Some(delta)
+            (
+                Some((flap * 1_000.0 + 0.5) as i32),
+                Some((ctrl * 1_000.0 + 0.5) as i32),
+            )
         }
-        _ => None,
+        _ => (None, None),
     };
 
-    if let Some(spo2) = input.tissue_spo2_pct {
-        if !(0.0..=100.0).contains(&spo2) {
-            return GateDecision::Artifact(ArtifactCode::Spo2OutOfBounds);
+    let spo2_bps = match input.tissue_spo2_pct {
+        Some(spo2) => {
+            if !(0.0..=100.0).contains(&spo2) {
+                return GateDecision::Artifact(ArtifactCode::Spo2OutOfBounds);
+            }
+            if spo2 < 30.0 {
+                return GateDecision::Artifact(ArtifactCode::ProbableNirsDetachment);
+            }
+            Some(((spo2 * 100.0 + 0.5) as u32).min(SPO2_MAX_BPS))
         }
-        if spo2 < 30.0 {
-            return GateDecision::Artifact(ArtifactCode::ProbableNirsDetachment);
+        None => None,
+    };
+
+    let doppler_centi = match input.doppler_flow_cms {
+        Some(doppler) => {
+            if !(0.0..=120.0).contains(&doppler) {
+                return GateDecision::Artifact(ArtifactCode::DopplerOutOfBounds);
+            }
+            Some(((doppler * 100.0 + 0.5) as u32).min(DOPPLER_MAX_CENTI_CMS))
+        }
+        None => None,
+    };
+
+    match evaluate_physiological_gate_fixed(FixedVitals {
+        flap_temp_milli_c: flap_milli,
+        control_temp_milli_c: ctrl_milli,
+        tissue_spo2_bps: spo2_bps,
+        doppler_centi_cms: doppler_centi,
+    }) {
+        FixedGateDecision::Valid(v) => GateDecision::Valid(ValidatedVitals {
+            temp_delta_c: v.temp_delta_milli_c.map(|d| f64::from(d) / 1_000.0),
+            tissue_spo2_pct: v.tissue_spo2_bps.map(|s| f64::from(s) / 100.0),
+            doppler_flow_cms: v.doppler_centi_cms.map(|d| f64::from(d) / 100.0),
+            modality_count: v.modality_count,
+        }),
+        FixedGateDecision::Artifact(code) => GateDecision::Artifact(code),
+        FixedGateDecision::InsufficientModalities { provided } => {
+            GateDecision::InsufficientModalities { provided }
         }
     }
-
-    if let Some(doppler) = input.doppler_flow_cms
-        && !(0.0..=120.0).contains(&doppler)
-    {
-        return GateDecision::Artifact(ArtifactCode::DopplerOutOfBounds);
-    }
-
-    let modality_count = u8::from(temp_delta_c.is_some())
-        + u8::from(input.tissue_spo2_pct.is_some())
-        + u8::from(input.doppler_flow_cms.is_some());
-
-    if modality_count < 2 {
-        return GateDecision::InsufficientModalities {
-            provided: modality_count,
-        };
-    }
-
-    GateDecision::Valid(ValidatedVitals {
-        temp_delta_c,
-        tissue_spo2_pct: input.tissue_spo2_pct,
-        doppler_flow_cms: input.doppler_flow_cms,
-        modality_count,
-    })
 }
 
 /// Enforces the ICU discharge invariant: no patient may be discharged while
@@ -215,10 +320,10 @@ pub const fn can_discharge(open_alerts: u32) -> Result<(), DischargeBlocked> {
 
 /// Exact integer fixed-point (`0..=1_000_000` ppm) Mondrian conformal set builder
 /// for `[Normal, VenousCompromise, ArterialCompromise]`.
-///
-/// Zero cross-CPU floating-point rounding drift and bit-exact Kani verification
-/// over all possible `u32` inputs without CBMC `f64` SAT solver cliffs.
-pub fn build_mondrian_set_ppm(probs_ppm: [u32; 3], quantiles_ppm: [u32; 3]) -> ConformalDecision {
+pub const fn build_mondrian_set_ppm(
+    probs_ppm: [u32; 3],
+    quantiles_ppm: [u32; 3],
+) -> ConformalDecision {
     if probs_ppm[0] > PPM_ONE
         || probs_ppm[1] > PPM_ONE
         || probs_ppm[2] > PPM_ONE
@@ -230,7 +335,7 @@ pub fn build_mondrian_set_ppm(probs_ppm: [u32; 3], quantiles_ppm: [u32; 3]) -> C
     }
 
     let sum = probs_ppm[0] + probs_ppm[1] + probs_ppm[2];
-    if !(990_000..=1_010_000).contains(&sum) {
+    if sum < 990_000 || sum > 1_010_000 {
         return ConformalDecision::AbstainOutOfDistribution;
     }
 
@@ -256,9 +361,8 @@ pub fn build_mondrian_set_ppm(probs_ppm: [u32; 3], quantiles_ppm: [u32; 3]) -> C
     }
 }
 
-/// Builds a class-conditional (Mondrian) conformal prediction set for
-/// `[Normal, VenousCompromise, ArterialCompromise]` by sanitizing IEEE-754 inputs
-/// into exact parts-per-million (`0..=1_000_000`) and delegating to `build_mondrian_set_ppm`.
+/// Sanitizes IEEE-754 probabilities and Mondrian quantiles into exact ppm
+/// and delegates to `build_mondrian_set_ppm`.
 pub fn build_mondrian_set(probs: [f64; 3], quantiles: [f64; 3]) -> ConformalDecision {
     let (Some(p0), Some(p1), Some(p2), Some(q0), Some(q1), Some(q2)) = (
         f64_unit_to_ppm(probs[0]),
@@ -302,7 +406,8 @@ pub const fn recommend_next_best_check(
 }
 
 // ===========================================================================
-// Formal Verification Harnesses (Kani Model Checker - Ubuntu CI / WSL2)
+// Formal Verification Harnesses (Kani Model Checker - Pure Fixed-Point Proofs)
+// Zero symbolic f64 arithmetic circuits -> discharges exhaustively in seconds.
 // ===========================================================================
 #[cfg(kani)]
 mod proofs {
@@ -310,24 +415,23 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
-    fn proof_artifact_gate_total_and_nan_safe() {
-        let input = RawVitals {
-            flap_temp_c: kani::any(),
-            control_temp_c: kani::any(),
-            tissue_spo2_pct: kani::any(),
-            doppler_flow_cms: kani::any(),
+    fn proof_fixed_artifact_gate_total_and_bounded() {
+        let input = FixedVitals {
+            flap_temp_milli_c: kani::any(),
+            control_temp_milli_c: kani::any(),
+            tissue_spo2_bps: kani::any(),
+            doppler_centi_cms: kani::any(),
         };
-        let decision = evaluate_physiological_gate(input);
-        if let GateDecision::Valid(v) = decision {
+        if let FixedGateDecision::Valid(v) = evaluate_physiological_gate_fixed(input) {
             assert!(v.modality_count >= 2 && v.modality_count <= 3);
-            if let Some(dt) = v.temp_delta_c {
-                assert!(dt.is_finite() && abs_f64(dt) <= 8.0);
+            if let Some(dt) = v.temp_delta_milli_c {
+                assert!(dt.unsigned_abs() <= TEMP_MAX_ABS_DELTA_MILLI_C);
             }
-            if let Some(s) = v.tissue_spo2_pct {
-                assert!(s.is_finite() && (30.0..=100.0).contains(&s));
+            if let Some(s) = v.tissue_spo2_bps {
+                assert!(s >= SPO2_DETACH_MIN_BPS && s <= SPO2_MAX_BPS);
             }
-            if let Some(d) = v.doppler_flow_cms {
-                assert!(d.is_finite() && (0.0..=120.0).contains(&d));
+            if let Some(d) = v.doppler_centi_cms {
+                assert!(d <= DOPPLER_MAX_CENTI_CMS);
             }
         }
     }
@@ -347,24 +451,10 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
-    fn proof_f64_unit_to_ppm_total_and_bounded() {
-        let x: f64 = kani::any();
-        match f64_unit_to_ppm(x) {
-            Some(ppm) => {
-                assert!(x.is_finite() && (0.0..=1.0).contains(&x));
-                assert!(ppm <= PPM_ONE);
-            }
-            None => assert!(!x.is_finite() || !(0.0..=1.0).contains(&x)),
-        }
-    }
-
-    #[kani::proof]
-    #[kani::solver(cadical)]
     fn proof_mondrian_conformal_ppm_never_empty_and_abstains_on_invalid() {
         let probs_ppm: [u32; 3] = [kani::any(), kani::any(), kani::any()];
         let quantiles_ppm: [u32; 3] = [kani::any(), kani::any(), kani::any()];
-        let decision = build_mondrian_set_ppm(probs_ppm, quantiles_ppm);
-        match decision {
+        match build_mondrian_set_ppm(probs_ppm, quantiles_ppm) {
             ConformalDecision::Calibrated { mask, ambiguous } => {
                 let c = mask.count();
                 assert!((1..=3).contains(&c));
@@ -387,10 +477,34 @@ mod proofs {
             assert!(rec.is_some());
         }
     }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    fn proof_end_to_end_clinical_pipeline_compositional_safety() {
+        let vitals = FixedVitals {
+            flap_temp_milli_c: kani::any(),
+            control_temp_milli_c: kani::any(),
+            tissue_spo2_bps: kani::any(),
+            doppler_centi_cms: kani::any(),
+        };
+        let probs_ppm: [u32; 3] = [kani::any(), kani::any(), kani::any()];
+        let quantiles_ppm: [u32; 3] = [kani::any(), kani::any(), kani::any()];
+        let avail_bits: u8 = kani::any();
+
+        if let FixedGateDecision::Valid(v) = evaluate_physiological_gate_fixed(vitals) {
+            assert!(v.modality_count >= 2);
+            if let ConformalDecision::Calibrated { mask, ambiguous } =
+                build_mondrian_set_ppm(probs_ppm, quantiles_ppm)
+            {
+                let next = recommend_next_best_check(mask, avail_bits);
+                assert!(next.is_some() == ambiguous);
+            }
+        }
+    }
 }
 
 // ===========================================================================
-// Native Windows Unit + Proptest Property-Based Fuzzing Suite
+// Native Windows Unit + Proptest 1.12 IEEE-754 Boundary Fuzzing Suite
 // ===========================================================================
 #[cfg(test)]
 mod tests {
@@ -403,6 +517,20 @@ mod tests {
             flap_temp_c: Some(36.0),
             control_temp_c: Some(36.5),
             tissue_spo2_pct: Some(9.0),
+            doppler_flow_cms: Some(18.0),
+        });
+        assert_eq!(
+            dec,
+            GateDecision::Artifact(ArtifactCode::ProbableNirsDetachment)
+        );
+    }
+
+    #[test]
+    fn sub_threshold_spo2_29_999_never_rounds_into_valid_range() {
+        let dec = evaluate_physiological_gate(RawVitals {
+            flap_temp_c: Some(36.0),
+            control_temp_c: Some(36.5),
+            tissue_spo2_pct: Some(29.999),
             doppler_flow_cms: Some(18.0),
         });
         assert_eq!(
@@ -460,7 +588,7 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(2048))]
+        #![proptest_config(ProptestConfig::with_cases(4096))]
 
         #[test]
         fn prop_gate_never_returns_invalid_or_non_finite_vitals(
@@ -513,6 +641,17 @@ mod tests {
             if let ConformalDecision::Calibrated { mask, ambiguous } = dec {
                 prop_assert!(mask.count() >= 1 && mask.count() <= 3);
                 prop_assert_eq!(ambiguous, mask.count() >= 2);
+            }
+        }
+
+        #[test]
+        fn prop_f64_unit_to_ppm_never_exceeds_ppm_one(x in any::<f64>()) {
+            match f64_unit_to_ppm(x) {
+                Some(ppm) => {
+                    prop_assert!(x.is_finite() && (0.0..=1.0).contains(&x));
+                    prop_assert!(ppm <= PPM_ONE);
+                }
+                None => prop_assert!(!x.is_finite() || !(0.0..=1.0).contains(&x)),
             }
         }
     }

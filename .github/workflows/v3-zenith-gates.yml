@@ -26,14 +26,14 @@ jobs:
       run:
         working-directory: v3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust toolchain from v3/rust-toolchain.toml
         run: rustup show
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Strict Clippy lint gate
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run unit + Proptest + PQC Audit + Axum SSE tests
+      - name: Run unit + Proptest (4,096 cases/invariant) + PQC Audit + Axum SSE tests
         run: cargo test --workspace --all-targets
       - name: Verify WASM target compiles (no_std safety kernel)
         run: cargo check -p flapguard-core --target wasm32-unknown-unknown
@@ -42,12 +42,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Run Kani bit-precise formal verification (5 CaDiCaL harnesses)
+      - uses: actions/checkout@v7
+      - name: Run Kani bit-precise formal verification (5 pure fixed-point CaDiCaL harnesses)
         uses: model-checking/kani-github-action@v1.1
         with:
           working-directory: v3
-          args: "-p flapguard-core"
+          args: "-p flapguard-core --output-format=terse"
 
   ml-replay-and-onnx-gates:
     runs-on: ubuntu-latest
@@ -56,7 +56,7 @@ jobs:
       run:
         working-directory: v3/ml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install uv
         uses: astral-sh/setup-uv@v7
       - name: Sync lean CPU PyTorch + ONNX Runtime environment
