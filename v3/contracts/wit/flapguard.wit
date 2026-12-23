@@ -1,0 +1,108 @@
+package flapguard:clinical@3.0.0;
+
+interface types {
+    enum perfusion-class {
+        normal,
+        venous-compromise,
+        arterial-compromise,
+    }
+
+    enum artifact-code {
+        non-finite-reading,
+        incomplete-temp-pair,
+        flap-temp-out-of-bounds,
+        control-temp-out-of-bounds,
+        implausible-temp-gradient,
+        spo2-out-of-bounds,
+        probable-nirs-detachment,
+        doppler-out-of-bounds,
+    }
+
+    enum recommended-check {
+        capture-video-rppg,
+        capture-doppler-audio,
+        capture-raw-flap-photo,
+        measure-bilateral-temp,
+        measure-tissue-spo2,
+        urgent-bedside-surgeon-exam,
+    }
+
+    record raw-vitals {
+        flap-temp-c: option<f64>,
+        control-temp-c: option<f64>,
+        tissue-spo2-pct: option<f64>,
+        doppler-flow-cms: option<f64>,
+    }
+
+    record validated-vitals {
+        temp-delta-c: option<f64>,
+        tissue-spo2-pct: option<f64>,
+        doppler-flow-cms: option<f64>,
+        modality-count: u8,
+    }
+
+    variant gate-decision {
+        valid(validated-vitals),
+        artifact(artifact-code),
+        insufficient-modalities(u8),
+    }
+
+    record conformal-set {
+        include-normal: bool,
+        include-venous: bool,
+        include-arterial: bool,
+        ambiguous: bool,
+    }
+
+    variant conformal-decision {
+        calibrated(conformal-set),
+        abstain-out-of-distribution,
+    }
+}
+
+interface safety-kernel {
+    use types.{raw-vitals, gate-decision, conformal-decision, conformal-set, recommended-check};
+
+    evaluate-physiological-gate: func(input: raw-vitals) -> gate-decision;
+    can-discharge: func(open-alerts: u32) -> result<_, u32>;
+    build-mondrian-set: func(
+        p-normal: f64,
+        p-venous: f64,
+        p-arterial: f64,
+        q-normal: f64,
+        q-venous: f64,
+        q-arterial: f64,
+    ) -> conformal-decision;
+    recommend-next-best-check: func(
+        cset: conformal-set,
+        available-modality-bits: u8,
+    ) -> option<recommended-check>;
+}
+
+interface inference-port {
+    use types.{validated-vitals};
+
+    record modality-embeddings {
+        visual-scores: option<list<f32>>,
+        rppg-coherence: option<f32>,
+        doppler-audio-scores: option<list<f32>>,
+    }
+
+    record class-probabilities {
+        p-normal: f64,
+        p-venous: f64,
+        p-arterial: f64,
+        ood-distance: f64,
+    }
+
+    score-multimodal: func(
+        vitals: validated-vitals,
+        embeddings: modality-embeddings,
+        hours-post-op: f64,
+    ) -> result<class-probabilities, string>;
+}
+
+world flapguard-node {
+    export safety-kernel;
+    import inference-port;
+}

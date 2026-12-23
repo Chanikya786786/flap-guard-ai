@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "automerge": false,
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "prConcurrentLimit": 5,
+  "labels": ["v3-stack-upgrade"],
+  "packageRules": [
+    {
+      "description": "Group Rust toolchain upgrades separately for Kani + Clippy verification",
+      "matchManagers": ["rust-toolchain"],
+      "groupName": "rust-toolchain",
+      "labels": ["v3-stack-upgrade", "formal-verification"]
+    },
+    {
+      "description": "Expedite security patches without release-age delay",
+      "matchDatasources": ["crate", "npm", "pypi", "maven"],
+      "vulnerabilityAlerts": {
+        "enabled": true,
+        "minimumReleaseAge": "0 days"
+      }
+    }
+  ]
+}

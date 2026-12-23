@@ -1,0 +1,13 @@
+[package]
+name = "flapguard-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Formally verified no_std clinical safety, Mondrian conformal, and active-sensing kernel for FlapGuard v3"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest = "1.12.0"

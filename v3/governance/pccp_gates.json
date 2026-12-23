@@ -1,0 +1,28 @@
+{
+  "schema_version": "3.0.0",
+  "policy": "champion_vs_challenger_pccp",
+  "require_human_cryptographic_signoff": true,
+  "gates": {
+    "formal_proofs": {
+      "kani_harnesses_required_pass_rate": 1.0,
+      "proptest_min_cases_per_invariant": 2048,
+      "forbid_unsafe_code": true
+    },
+    "clinical_replay": {
+      "patient_level_split_zero_leakage": true,
+      "min_venous_compromise_sensitivity": 0.92,
+      "min_arterial_compromise_sensitivity": 0.94,
+      "min_mondrian_class_coverage": 0.88,
+      "max_expected_calibration_error": 0.05,
+      "require_lomo_missing_modality_non_degradation": true
+    },
+    "edge_budget": {
+      "max_on_device_inference_ms": 150,
+      "max_peak_ram_mb": 256
+    },
+    "security_accessibility": {
+      "max_high_or_critical_cves": 0,
+      "wcag_2_2_aa_light_and_oled_dark": true
+    }
+  }
+}
