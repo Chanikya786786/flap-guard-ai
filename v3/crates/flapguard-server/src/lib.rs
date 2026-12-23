@@ -1,0 +1,676 @@
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::response::IntoResponse;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use flapguard_audit::{DualSignedLedger, VerificationSummary};
+use flapguard_core::{
+    ArtifactCode, ClassMask, ConformalDecision, GateDecision, RawVitals, RecommendedCheck,
+    ValidatedVitals, build_mondrian_set, can_discharge, evaluate_physiological_gate, modality_bits,
+    recommend_next_best_check,
+};
+use futures_util::StreamExt as _;
+use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+use tower_http::cors::CorsLayer;
+
+/// Runtime-agnostic inference boundary mirroring `v3/contracts/wit/flapguard.wit`.
+/// Module 1B plugs `ort` (ONNX Runtime running exported PyTorch models) behind this trait.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct ModelScores {
+    pub p_normal: f64,
+    pub p_venous: f64,
+    pub p_arterial: f64,
+    pub ood_distance: f64,
+}
+
+pub trait InferencePort: Send + Sync {
+    fn model_id(&self) -> &'static str;
+    fn score_multimodal(&self, vitals: ValidatedVitals, hours_post_op: f64) -> ModelScores;
+}
+
+/// Deterministic physiological calibration adapter used until an IRB-validated
+/// ONNX artifact is mounted via Module 1B (`ort`).
+#[derive(Debug, Default)]
+pub struct CalibratedBaselinePort;
+
+impl InferencePort for CalibratedBaselinePort {
+    fn model_id(&self) -> &'static str {
+        "calibrated-baseline-port-v3.0"
+    }
+
+    fn score_multimodal(&self, vitals: ValidatedVitals, _hours_post_op: f64) -> ModelScores {
+        let dt = vitals.temp_delta_c.unwrap_or(0.5);
+        let spo2 = vitals.tissue_spo2_pct.unwrap_or(94.0);
+        let doppler = vitals.doppler_flow_cms.unwrap_or(18.0);
+
+        let venous_signal = (dt - 1.4).max(0.0) * 1.1 + (88.0 - spo2).max(0.0) * 0.14;
+        let arterial_signal = (11.0 - doppler).max(0.0) * 0.35 + (dt - 2.0).max(0.0) * 0.7;
+
+        let e_norm = (2.2 - venous_signal - arterial_signal)
+            .clamp(-10.0, 10.0)
+            .exp();
+        let e_ven = (venous_signal - 0.3).clamp(-10.0, 10.0).exp();
+        let e_art = (arterial_signal - 0.5).clamp(-10.0, 10.0).exp();
+        let denom = e_norm + e_ven + e_art;
+
+        ModelScores {
+            p_normal: e_norm / denom,
+            p_venous: e_ven / denom,
+            p_arterial: e_art / denom,
+            ood_distance: 0.15,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WardEvent {
+    pub event_type: String,
+    pub patient_id: String,
+    pub summary: String,
+    pub audit_seq: u64,
+}
+
+pub struct AppState {
+    pub inference: Arc<dyn InferencePort>,
+    pub ledger: Mutex<DualSignedLedger>,
+    pub open_alerts: Mutex<HashMap<String, u32>>,
+    pub events_tx: broadcast::Sender<WardEvent>,
+    pub mondrian_quantiles: [f64; 3],
+}
+
+impl AppState {
+    pub fn new(inference: Arc<dyn InferencePort>) -> Result<Arc<Self>, String> {
+        let ledger = DualSignedLedger::new().map_err(|e| format!("Audit init failed: {e:?}"))?;
+        let (events_tx, _) = broadcast::channel(128);
+        Ok(Arc::new(Self {
+            inference,
+            ledger: Mutex::new(ledger),
+            open_alerts: Mutex::new(HashMap::new()),
+            events_tx,
+            mondrian_quantiles: [0.85, 0.85, 0.85],
+        }))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EvaluateAssessmentRequest {
+    pub patient_id: String,
+    pub actor_id: String,
+    pub hours_post_op: f64,
+    pub flap_temp_c: Option<f64>,
+    pub control_temp_c: Option<f64>,
+    pub tissue_spo2_pct: Option<f64>,
+    pub doppler_flow_cms: Option<f64>,
+    #[serde(default)]
+    pub has_raw_photo: bool,
+    #[serde(default)]
+    pub has_video_rppg: bool,
+    #[serde(default)]
+    pub has_doppler_audio: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EvaluateAssessmentResponse {
+    pub outcome: String,
+    pub alarm_suppressed: bool,
+    pub artifact_code: Option<String>,
+    pub model_id: Option<String>,
+    pub conformal_set: Vec<String>,
+    pub ambiguous: bool,
+    pub abstained_ood: bool,
+    pub next_best_check: Option<String>,
+    pub open_alerts_for_patient: u32,
+    pub audit_seq: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DischargeRequest {
+    pub actor_id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DischargeResponse {
+    pub patient_id: String,
+    pub discharged: bool,
+    pub open_alerts: u32,
+    pub message: String,
+    pub audit_seq: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HealthResponse {
+    pub status: String,
+    pub safety_kernel: String,
+    pub inference_port: String,
+    pub pqc_audit: String,
+    pub audit_entries: usize,
+    pub audit_intact: bool,
+}
+
+pub fn build_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/health", get(health_handler))
+        .route(
+            "/v3/assessments/evaluate",
+            post(evaluate_assessment_handler),
+        )
+        .route(
+            "/v3/patients/{patient_id}/discharge",
+            post(discharge_handler),
+        )
+        .route("/v3/audit/verify", get(verify_audit_handler))
+        .route("/v3/stream", get(sse_stream_handler))
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let (entries, intact) = match state.ledger.lock() {
+        Ok(guard) => match guard.verify_chain() {
+            Ok(v) => (v.checked_entries, v.intact),
+            Err(_) => (guard.entries().len(), false),
+        },
+        Err(_) => (0, false),
+    };
+    Json(HealthResponse {
+        status: "ok".to_owned(),
+        safety_kernel: "flapguard-core-no_std-v3".to_owned(),
+        inference_port: state.inference.model_id().to_owned(),
+        pqc_audit: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65".to_owned(),
+        audit_entries: entries,
+        audit_intact: intact,
+    })
+}
+
+async fn evaluate_assessment_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<EvaluateAssessmentRequest>,
+) -> impl IntoResponse {
+    let gate = evaluate_physiological_gate(RawVitals {
+        flap_temp_c: req.flap_temp_c,
+        control_temp_c: req.control_temp_c,
+        tissue_spo2_pct: req.tissue_spo2_pct,
+        doppler_flow_cms: req.doppler_flow_cms,
+    });
+
+    match gate {
+        GateDecision::InsufficientModalities { provided } => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({
+                "error": "insufficient_modalities",
+                "provided": provided,
+                "required": 2
+            })),
+        )
+            .into_response(),
+
+        GateDecision::Artifact(code) => {
+            let code_str = artifact_label(code).to_owned();
+            let payload = format!("patient={}|artifact={code_str}", req.patient_id);
+            let audit_seq = append_audit(
+                &state,
+                "sensor_artifact_suppressed",
+                &req.actor_id,
+                payload.as_bytes(),
+            );
+            let open_alerts = current_open_alerts(&state, &req.patient_id);
+            let _ = state.events_tx.send(WardEvent {
+                event_type: "sensor_artifact".to_owned(),
+                patient_id: req.patient_id.clone(),
+                summary: format!("Artifact suppressed: {code_str}"),
+                audit_seq,
+            });
+            (
+                StatusCode::OK,
+                Json(EvaluateAssessmentResponse {
+                    outcome: "artifact".to_owned(),
+                    alarm_suppressed: true,
+                    artifact_code: Some(code_str),
+                    model_id: None,
+                    conformal_set: Vec::new(),
+                    ambiguous: false,
+                    abstained_ood: false,
+                    next_best_check: None,
+                    open_alerts_for_patient: open_alerts,
+                    audit_seq,
+                }),
+            )
+                .into_response()
+        }
+
+        GateDecision::Valid(validated) => {
+            let scores = state
+                .inference
+                .score_multimodal(validated, req.hours_post_op);
+            let conf = build_mondrian_set(
+                [scores.p_normal, scores.p_venous, scores.p_arterial],
+                state.mondrian_quantiles,
+            );
+
+            let mut avail_bits = 0_u8;
+            if validated.temp_delta_c.is_some() {
+                avail_bits |= modality_bits::BILATERAL_TEMP;
+            }
+            if validated.tissue_spo2_pct.is_some() {
+                avail_bits |= modality_bits::TISSUE_SPO2;
+            }
+            if validated.doppler_flow_cms.is_some() {
+                avail_bits |= modality_bits::DOPPLER_FLOW;
+            }
+            if req.has_raw_photo {
+                avail_bits |= modality_bits::RAW_PHOTO;
+            }
+            if req.has_video_rppg {
+                avail_bits |= modality_bits::VIDEO_RPPG;
+            }
+            if req.has_doppler_audio {
+                avail_bits |= modality_bits::DOPPLER_AUDIO;
+            }
+
+            let (cset_labels, ambiguous, abstained_ood, next_check, should_alert) = match conf {
+                ConformalDecision::Calibrated { mask, ambiguous } => {
+                    let labels = mask_labels(mask);
+                    let rec = recommend_next_best_check(mask, avail_bits).map(check_label);
+                    let alert =
+                        mask.contains(ClassMask::VENOUS) || mask.contains(ClassMask::ARTERIAL);
+                    (labels, ambiguous, false, rec, alert)
+                }
+                ConformalDecision::AbstainOutOfDistribution => (
+                    Vec::new(),
+                    true,
+                    true,
+                    Some("urgent_bedside_surgeon_exam".to_owned()),
+                    true,
+                ),
+            };
+
+            let open_alerts = if should_alert {
+                increment_open_alerts(&state, &req.patient_id)
+            } else {
+                current_open_alerts(&state, &req.patient_id)
+            };
+
+            let payload = format!(
+                "patient={}|model={}|cset={:?}|ood={:.3}|alert={should_alert}",
+                req.patient_id,
+                state.inference.model_id(),
+                cset_labels,
+                scores.ood_distance
+            );
+            let audit_seq = append_audit(
+                &state,
+                "clinical_assessment",
+                &req.actor_id,
+                payload.as_bytes(),
+            );
+            let _ = state.events_tx.send(WardEvent {
+                event_type: "assessment_evaluated".to_owned(),
+                patient_id: req.patient_id.clone(),
+                summary: format!("Set={cset_labels:?} open_alerts={open_alerts}"),
+                audit_seq,
+            });
+
+            (
+                StatusCode::OK,
+                Json(EvaluateAssessmentResponse {
+                    outcome: if abstained_ood {
+                        "abstained_ood".to_owned()
+                    } else {
+                        "evaluated".to_owned()
+                    },
+                    alarm_suppressed: false,
+                    artifact_code: None,
+                    model_id: Some(state.inference.model_id().to_owned()),
+                    conformal_set: cset_labels,
+                    ambiguous,
+                    abstained_ood,
+                    next_best_check: next_check,
+                    open_alerts_for_patient: open_alerts,
+                    audit_seq,
+                }),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn discharge_handler(
+    State(state): State<Arc<AppState>>,
+    Path(patient_id): Path<String>,
+    Json(req): Json<DischargeRequest>,
+) -> impl IntoResponse {
+    let open = current_open_alerts(&state, &patient_id);
+    match can_discharge(open) {
+        Err(blocked) => {
+            let payload = format!(
+                "patient={patient_id}|blocked_open_alerts={}",
+                blocked.open_alerts
+            );
+            let audit_seq = append_audit(
+                &state,
+                "discharge_blocked",
+                &req.actor_id,
+                payload.as_bytes(),
+            );
+            (
+                StatusCode::CONFLICT,
+                Json(DischargeResponse {
+                    patient_id,
+                    discharged: false,
+                    open_alerts: blocked.open_alerts,
+                    message: format!(
+                        "Discharge blocked: {} unresolved clinical alert(s) remain open.",
+                        blocked.open_alerts
+                    ),
+                    audit_seq,
+                }),
+            )
+        }
+        Ok(()) => {
+            let payload = format!("patient={patient_id}|discharged=true");
+            let audit_seq = append_audit(
+                &state,
+                "patient_discharged",
+                &req.actor_id,
+                payload.as_bytes(),
+            );
+            let _ = state.events_tx.send(WardEvent {
+                event_type: "patient_discharged".to_owned(),
+                patient_id: patient_id.clone(),
+                summary: "Patient discharged with zero open alerts".to_owned(),
+                audit_seq,
+            });
+            (
+                StatusCode::OK,
+                Json(DischargeResponse {
+                    patient_id,
+                    discharged: true,
+                    open_alerts: 0,
+                    message: "Patient discharged cleanly.".to_owned(),
+                    audit_seq,
+                }),
+            )
+        }
+    }
+}
+
+async fn verify_audit_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    match state.ledger.lock() {
+        Ok(guard) => match guard.verify_chain() {
+            Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
+            Err(err) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "intact": false, "error": format!("{err:?}") })),
+            )
+                .into_response(),
+        },
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "intact": false, "error": "ledger_lock_poisoned" })),
+        )
+            .into_response(),
+    }
+}
+
+async fn sse_stream_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let rx = state.events_tx.subscribe();
+    let stream = BroadcastStream::new(rx).map(|item| -> Result<Event, Infallible> {
+        let ev = match item {
+            Ok(ward_ev) => Event::default()
+                .event(ward_ev.event_type.as_str())
+                .id(ward_ev.audit_seq.to_string())
+                .json_data(&ward_ev)
+                .unwrap_or_else(|_| Event::default().event("error").data("encode_failed")),
+            Err(BroadcastStreamRecvError::Lagged(skipped)) => Event::default()
+                .event("resync")
+                .data(serde_json::json!({ "skipped": skipped }).to_string()),
+        };
+        Ok(ev)
+    });
+
+    (
+        [(
+            HeaderName::from_static("x-accel-buffering"),
+            HeaderValue::from_static("no"),
+        )],
+        Sse::new(stream).keep_alive(KeepAlive::default()),
+    )
+}
+
+fn append_audit(state: &AppState, event_type: &str, actor_id: &str, payload: &[u8]) -> u64 {
+    state
+        .ledger
+        .lock()
+        .ok()
+        .and_then(|mut g| g.append(event_type, actor_id, payload).ok())
+        .map_or(0, |e| e.seq)
+}
+
+fn current_open_alerts(state: &AppState, patient_id: &str) -> u32 {
+    state
+        .open_alerts
+        .lock()
+        .ok()
+        .and_then(|g| g.get(patient_id).copied())
+        .unwrap_or(0)
+}
+
+fn increment_open_alerts(state: &AppState, patient_id: &str) -> u32 {
+    state.open_alerts.lock().ok().map_or(0, |mut g| {
+        let counter = g.entry(patient_id.to_owned()).or_insert(0);
+        *counter = counter.saturating_add(1);
+        *counter
+    })
+}
+
+fn artifact_label(code: ArtifactCode) -> &'static str {
+    match code {
+        ArtifactCode::NonFiniteReading => "non_finite_reading",
+        ArtifactCode::IncompleteTempPair => "incomplete_temp_pair",
+        ArtifactCode::FlapTempOutOfBounds => "flap_temp_out_of_bounds",
+        ArtifactCode::ControlTempOutOfBounds => "control_temp_out_of_bounds",
+        ArtifactCode::ImplausibleTempGradient => "implausible_temp_gradient",
+        ArtifactCode::Spo2OutOfBounds => "spo2_out_of_bounds",
+        ArtifactCode::ProbableNirsDetachment => "probable_nirs_detachment",
+        ArtifactCode::DopplerOutOfBounds => "doppler_out_of_bounds",
+    }
+}
+
+fn check_label(check: RecommendedCheck) -> String {
+    match check {
+        RecommendedCheck::CaptureVideoRppg => "capture_video_rppg",
+        RecommendedCheck::CaptureDopplerAudio => "capture_doppler_audio",
+        RecommendedCheck::CaptureRawFlapPhoto => "capture_raw_flap_photo",
+        RecommendedCheck::MeasureBilateralTemp => "measure_bilateral_temp",
+        RecommendedCheck::MeasureTissueSpo2 => "measure_tissue_spo2",
+        RecommendedCheck::UrgentBedsideSurgeonExam => "urgent_bedside_surgeon_exam",
+    }
+    .to_owned()
+}
+
+fn mask_labels(mask: ClassMask) -> Vec<String> {
+    let mut out = Vec::new();
+    if mask.contains(ClassMask::NORMAL) {
+        out.push("Normal".to_owned());
+    }
+    if mask.contains(ClassMask::VENOUS) {
+        out.push("VenousCompromise".to_owned());
+    }
+    if mask.contains(ClassMask::ARTERIAL) {
+        out.push("ArterialCompromise".to_owned());
+    }
+    out
+}
+
+pub fn verify_summary_ok(s: &VerificationSummary) -> bool {
+    s.intact
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
+
+    #[tokio::test]
+    async fn detached_probe_suppressed_and_logged_in_pqc_audit() {
+        let state = AppState::new(Arc::new(CalibratedBaselinePort)).expect("state");
+        let app = build_router(state);
+
+        let body = serde_json::json!({
+            "patient_id": "SBX-102",
+            "actor_id": "dr-alden",
+            "hours_post_op": 24.0,
+            "flap_temp_c": 36.0,
+            "control_temp_c": 36.5,
+            "tissue_spo2_pct": 9.0,
+            "doppler_flow_cms": 18.0
+        });
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = res.into_body().collect().await.expect("body").to_bytes();
+        let parsed: EvaluateAssessmentResponse =
+            serde_json::from_slice(&bytes).expect("json decode");
+        assert_eq!(parsed.outcome, "artifact");
+        assert!(parsed.alarm_suppressed);
+        assert_eq!(
+            parsed.artifact_code.as_deref(),
+            Some("probable_nirs_detachment")
+        );
+        assert_eq!(parsed.open_alerts_for_patient, 0);
+        assert_eq!(parsed.audit_seq, 1);
+
+        let audit_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v3/audit/verify")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(audit_res.status(), StatusCode::OK);
+        let audit_bytes = audit_res
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let summary: VerificationSummary =
+            serde_json::from_slice(&audit_bytes).expect("summary json");
+        assert!(verify_summary_ok(&summary));
+        assert_eq!(summary.checked_entries, 1);
+    }
+
+    #[tokio::test]
+    async fn compromise_broadcasts_sse_and_blocks_discharge_with_409() {
+        let state = AppState::new(Arc::new(CalibratedBaselinePort)).expect("state");
+        let mut rx = state.events_tx.subscribe();
+        let app = build_router(state);
+
+        let assess_body = serde_json::json!({
+            "patient_id": "SBX-102",
+            "actor_id": "dr-alden",
+            "hours_post_op": 24.0,
+            "flap_temp_c": 34.0,
+            "control_temp_c": 36.5,
+            "tissue_spo2_pct": 76.0,
+            "doppler_flow_cms": 9.0
+        });
+
+        let eval_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(assess_body.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(eval_res.status(), StatusCode::OK);
+        let eval_bytes = eval_res
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let eval: EvaluateAssessmentResponse =
+            serde_json::from_slice(&eval_bytes).expect("decode eval");
+        assert_eq!(eval.outcome, "evaluated");
+        assert!(eval.conformal_set.contains(&"VenousCompromise".to_owned()));
+        assert_eq!(eval.open_alerts_for_patient, 1);
+
+        let sse_event = rx.recv().await.expect("broadcast event");
+        assert_eq!(sse_event.patient_id, "SBX-102");
+        assert_eq!(sse_event.event_type, "assessment_evaluated");
+
+        let discharge_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/patients/SBX-102/discharge")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"actor_id":"dr-alden"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(discharge_res.status(), StatusCode::CONFLICT);
+        let d_bytes = discharge_res
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let d_resp: DischargeResponse = serde_json::from_slice(&d_bytes).expect("decode discharge");
+        assert!(!d_resp.discharged);
+        assert_eq!(d_resp.open_alerts, 1);
+
+        // A clean patient with 0 open alerts discharges with HTTP 200
+        let clean_discharge = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/patients/SBX-101/discharge")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"actor_id":"dr-alden"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(clean_discharge.status(), StatusCode::OK);
+    }
+}

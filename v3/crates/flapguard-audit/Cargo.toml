@@ -1,0 +1,18 @@
+[package]
+name = "flapguard-audit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Dual-signed (Ed25519 + NIST FIPS 204 ML-DSA-65) SHA-256 tamper-evident clinical audit ledger"
+
+[lints]
+workspace = true
+
+[dependencies]
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize", "rand_core"] }
+fips204 = "0.5"
+hex = "0.4"
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"

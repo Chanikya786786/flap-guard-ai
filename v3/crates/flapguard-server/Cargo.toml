@@ -1,0 +1,25 @@
+[package]
+name = "flapguard-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "FlapGuard v3 Axum real-time clinical safety & SSE server backed by flapguard-core and PQC audit"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = "0.8.9"
+flapguard-audit = { path = "../flapguard-audit" }
+flapguard-core = { path = "../flapguard-core" }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower-http = { version = "0.5", features = ["cors"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

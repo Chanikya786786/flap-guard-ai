@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/flapguard-core"]
+members = [
+    "crates/flapguard-core",
+    "crates/flapguard-audit",
+    "crates/flapguard-server",
+]
 
 [workspace.package]
 version = "3.0.0-alpha.1"

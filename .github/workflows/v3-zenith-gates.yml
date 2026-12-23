@@ -11,12 +11,17 @@ on:
     paths:
       - "v3/**"
 
+concurrency:
+  group: v3-zenith-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   rust-clippy-proptest-wasm:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: v3
@@ -28,16 +33,17 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Strict Clippy lint gate
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run unit + Proptest (2,048 cases/invariant)
+      - name: Run unit + Proptest + PQC Audit + Axum SSE tests
         run: cargo test --workspace --all-targets
       - name: Verify WASM target compiles (no_std safety kernel)
         run: cargo check -p flapguard-core --target wasm32-unknown-unknown
 
   kani-formal-proofs:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Run Kani bit-precise formal verification
+      - name: Run Kani bit-precise formal verification (5 CaDiCaL harnesses)
         uses: model-checking/kani-github-action@v1.1
         with:
           working-directory: v3
@@ -45,6 +51,7 @@ jobs:
 
   ml-replay-and-onnx-gates:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: v3/ml

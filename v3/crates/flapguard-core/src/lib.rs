@@ -11,9 +11,18 @@ const fn abs_f64(x: f64) -> f64 {
     f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff)
 }
 
+pub const PPM_ONE: u32 = 1_000_000;
+
+/// Converts a finite unit-interval probability `[0.0, 1.0]` into deterministic
+/// integer parts-per-million (`0..=1_000_000`), rejecting NaN, +/-Inf, or out-of-range inputs.
 #[inline]
-fn is_unit_interval(x: f64) -> bool {
-    x.is_finite() && (0.0..=1.0).contains(&x)
+pub fn f64_unit_to_ppm(x: f64) -> Option<u32> {
+    if !x.is_finite() || !(0.0..=1.0).contains(&x) {
+        return None;
+    }
+    let scaled = x * 1_000_000.0 + 0.5;
+    let ppm = scaled as u32;
+    Some(ppm.min(PPM_ONE))
 }
 
 /// Deterministic physiological artifact codes that suppress false risk alarms.
@@ -204,36 +213,35 @@ pub const fn can_discharge(open_alerts: u32) -> Result<(), DischargeBlocked> {
     }
 }
 
-/// Builds a class-conditional (Mondrian) conformal prediction set for
-/// `[Normal, VenousCompromise, ArterialCompromise]`.
+/// Exact integer fixed-point (`0..=1_000_000` ppm) Mondrian conformal set builder
+/// for `[Normal, VenousCompromise, ArterialCompromise]`.
 ///
-/// Class `k` is included iff non-conformity score `1.0 - probs[k] <= quantiles[k]`.
-/// Any non-finite value, unnormalized distribution, or empty conformal set
-/// triggers strict Out-of-Distribution abstention rather than a silent guess.
-pub fn build_mondrian_set(probs: [f64; 3], quantiles: [f64; 3]) -> ConformalDecision {
-    if !is_unit_interval(probs[0])
-        || !is_unit_interval(probs[1])
-        || !is_unit_interval(probs[2])
-        || !is_unit_interval(quantiles[0])
-        || !is_unit_interval(quantiles[1])
-        || !is_unit_interval(quantiles[2])
+/// Zero cross-CPU floating-point rounding drift and bit-exact Kani verification
+/// over all possible `u32` inputs without CBMC `f64` SAT solver cliffs.
+pub fn build_mondrian_set_ppm(probs_ppm: [u32; 3], quantiles_ppm: [u32; 3]) -> ConformalDecision {
+    if probs_ppm[0] > PPM_ONE
+        || probs_ppm[1] > PPM_ONE
+        || probs_ppm[2] > PPM_ONE
+        || quantiles_ppm[0] > PPM_ONE
+        || quantiles_ppm[1] > PPM_ONE
+        || quantiles_ppm[2] > PPM_ONE
     {
         return ConformalDecision::AbstainOutOfDistribution;
     }
 
-    let sum = probs[0] + probs[1] + probs[2];
-    if !sum.is_finite() || !(0.99..=1.01).contains(&sum) {
+    let sum = probs_ppm[0] + probs_ppm[1] + probs_ppm[2];
+    if !(990_000..=1_010_000).contains(&sum) {
         return ConformalDecision::AbstainOutOfDistribution;
     }
 
     let mut bits = 0_u8;
-    if (1.0 - probs[0]) <= quantiles[0] {
+    if (PPM_ONE - probs_ppm[0]) <= quantiles_ppm[0] {
         bits |= ClassMask::NORMAL;
     }
-    if (1.0 - probs[1]) <= quantiles[1] {
+    if (PPM_ONE - probs_ppm[1]) <= quantiles_ppm[1] {
         bits |= ClassMask::VENOUS;
     }
-    if (1.0 - probs[2]) <= quantiles[2] {
+    if (PPM_ONE - probs_ppm[2]) <= quantiles_ppm[2] {
         bits |= ClassMask::ARTERIAL;
     }
 
@@ -246,6 +254,23 @@ pub fn build_mondrian_set(probs: [f64; 3], quantiles: [f64; 3]) -> ConformalDeci
         mask,
         ambiguous: mask.count() >= 2,
     }
+}
+
+/// Builds a class-conditional (Mondrian) conformal prediction set for
+/// `[Normal, VenousCompromise, ArterialCompromise]` by sanitizing IEEE-754 inputs
+/// into exact parts-per-million (`0..=1_000_000`) and delegating to `build_mondrian_set_ppm`.
+pub fn build_mondrian_set(probs: [f64; 3], quantiles: [f64; 3]) -> ConformalDecision {
+    let (Some(p0), Some(p1), Some(p2), Some(q0), Some(q1), Some(q2)) = (
+        f64_unit_to_ppm(probs[0]),
+        f64_unit_to_ppm(probs[1]),
+        f64_unit_to_ppm(probs[2]),
+        f64_unit_to_ppm(quantiles[0]),
+        f64_unit_to_ppm(quantiles[1]),
+        f64_unit_to_ppm(quantiles[2]),
+    ) else {
+        return ConformalDecision::AbstainOutOfDistribution;
+    };
+    build_mondrian_set_ppm([p0, p1, p2], [q0, q1, q2])
 }
 
 /// Active information-seeking selector: when the conformal prediction set is
@@ -284,6 +309,7 @@ mod proofs {
     use super::*;
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn proof_artifact_gate_total_and_nan_safe() {
         let input = RawVitals {
             flap_temp_c: kani::any(),
@@ -307,6 +333,7 @@ mod proofs {
     }
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn proof_discharge_blocked_when_alerts_open() {
         let open_alerts: u32 = kani::any();
         match can_discharge(open_alerts) {
@@ -319,10 +346,24 @@ mod proofs {
     }
 
     #[kani::proof]
-    fn proof_mondrian_conformal_never_empty_and_abstains_on_invalid() {
-        let probs: [f64; 3] = [kani::any(), kani::any(), kani::any()];
-        let quantiles: [f64; 3] = [kani::any(), kani::any(), kani::any()];
-        let decision = build_mondrian_set(probs, quantiles);
+    #[kani::solver(cadical)]
+    fn proof_f64_unit_to_ppm_total_and_bounded() {
+        let x: f64 = kani::any();
+        match f64_unit_to_ppm(x) {
+            Some(ppm) => {
+                assert!(x.is_finite() && (0.0..=1.0).contains(&x));
+                assert!(ppm <= PPM_ONE);
+            }
+            None => assert!(!x.is_finite() || !(0.0..=1.0).contains(&x)),
+        }
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    fn proof_mondrian_conformal_ppm_never_empty_and_abstains_on_invalid() {
+        let probs_ppm: [u32; 3] = [kani::any(), kani::any(), kani::any()];
+        let quantiles_ppm: [u32; 3] = [kani::any(), kani::any(), kani::any()];
+        let decision = build_mondrian_set_ppm(probs_ppm, quantiles_ppm);
         match decision {
             ConformalDecision::Calibrated { mask, ambiguous } => {
                 let c = mask.count();
@@ -334,6 +375,7 @@ mod proofs {
     }
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn proof_next_best_check_total_and_unambiguous_terminates() {
         let raw_bits: u8 = kani::any();
         let avail: u8 = kani::any();
