@@ -140,3 +140,25 @@ def test_dataset_registry_marks_dead_link_and_blocks_proxy_clinical_use() -> Non
     by_key = {d.key: d for d in VERIFIED_DATASETS}
     assert "404" in by_key["ieee_tbme_zhenhun1_freeflap"].audit_status
     assert all(not d.clinical_deployment_eligible for d in VERIFIED_DATASETS)
+
+
+def test_doppler_audio_cnn_and_onnx_parity(tmp_path: Path) -> None:
+    from flapguard_ml.doppler_cnn import DopplerAudioCNN, export_and_verify_doppler_onnx
+
+    torch.manual_seed(9)
+    cnn = DopplerAudioCNN().eval()
+    with torch.no_grad():
+        probs_short, emb_short = cnn(torch.randn(2, 1, 64, 64))
+        probs_long, emb_long = cnn(torch.randn(2, 1, 64, 192))
+
+    assert probs_short.shape == (2, 5)
+    assert emb_short.shape == (2, 8)
+    assert probs_long.shape == (2, 5)
+    assert emb_long.shape == (2, 8)
+    assert torch.allclose(probs_short.sum(dim=-1), torch.ones(2), atol=1e-5)
+    assert torch.all(emb_short[:, 7] == 1.0)
+
+    rep = export_and_verify_doppler_onnx(cnn, tmp_path, n_frames=128)
+    assert rep.fp32_path.exists()
+    assert rep.max_abs_diff < 1e-4
+    assert rep.size_mb < 1.0

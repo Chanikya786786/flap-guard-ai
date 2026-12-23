@@ -20,6 +20,8 @@ use flapguard_core::{
     ValidatedVitals, build_mondrian_set, can_discharge, evaluate_physiological_gate, modality_bits,
     recommend_next_best_check,
 };
+use flapguard_dsp::doppler::{DopplerAcousticReport, analyze_doppler_audio};
+use flapguard_dsp::rppg::{AetherPerfusionReport, analyze_aether_grid};
 use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
@@ -29,7 +31,6 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tower_http::cors::CorsLayer;
 
 /// Runtime-agnostic inference boundary mirroring `v3/contracts/wit/flapguard.wit`.
-/// Module 1B plugs `ort` (ONNX Runtime running exported PyTorch models) behind this trait.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct ModelScores {
     pub p_normal: f64,
@@ -40,11 +41,16 @@ pub struct ModelScores {
 
 pub trait InferencePort: Send + Sync {
     fn model_id(&self) -> &str;
-    fn score_multimodal(&self, vitals: ValidatedVitals, hours_post_op: f64) -> ModelScores;
+    fn score_multimodal(
+        &self,
+        vitals: ValidatedVitals,
+        hours_post_op: f64,
+        rppg_features: Option<[f32; 4]>,
+        audio_features: Option<[f32; 8]>,
+    ) -> ModelScores;
 }
 
-/// Deterministic physiological calibration adapter used until an IRB-validated
-/// ONNX artifact is mounted via Module 1B (`ort`).
+/// Deterministic physiological calibration adapter used when no ONNX artifact is mounted.
 #[derive(Debug, Default)]
 pub struct CalibratedBaselinePort;
 
@@ -53,7 +59,13 @@ impl InferencePort for CalibratedBaselinePort {
         "calibrated-baseline-port-v3.0"
     }
 
-    fn score_multimodal(&self, vitals: ValidatedVitals, _hours_post_op: f64) -> ModelScores {
+    fn score_multimodal(
+        &self,
+        vitals: ValidatedVitals,
+        _hours_post_op: f64,
+        _rppg_features: Option<[f32; 4]>,
+        _audio_features: Option<[f32; 8]>,
+    ) -> ModelScores {
         let dt = vitals.temp_delta_c.unwrap_or(0.5);
         let spo2 = vitals.tissue_spo2_pct.unwrap_or(94.0);
         let doppler = vitals.doppler_flow_cms.unwrap_or(18.0);
@@ -99,12 +111,25 @@ impl InferencePort for OnnxInferencePort {
         self.engine.model_tag()
     }
 
-    fn score_multimodal(&self, vitals: ValidatedVitals, hours_post_op: f64) -> ModelScores {
-        let tensors = MultimodalTensors::from_validated_vitals(
+    fn score_multimodal(
+        &self,
+        vitals: ValidatedVitals,
+        hours_post_op: f64,
+        rppg_features: Option<[f32; 4]>,
+        audio_features: Option<[f32; 8]>,
+    ) -> ModelScores {
+        let mut tensors = MultimodalTensors::from_validated_vitals(
             vitals,
             hours_post_op,
             self.engine.image_size(),
         );
+        if let Some(rppg) = rppg_features {
+            tensors.rppg_features = rppg;
+        }
+        if let Some(audio) = audio_features {
+            tensors.audio_features = audio;
+        }
+
         match self.engine.infer(tensors) {
             Ok(out) => ModelScores {
                 p_normal: out.p_normal,
@@ -112,7 +137,7 @@ impl InferencePort for OnnxInferencePort {
                 p_arterial: out.p_arterial,
                 ood_distance: out.ood_distance,
             },
-            // Fail closed to OOD abstention (NaN probabilities trigger flapguard-core OOD abstention)
+            // Fail closed to OOD abstention (NaN triggers flapguard-core OOD abstention)
             Err(_) => ModelScores {
                 p_normal: f64::NAN,
                 p_venous: f64::NAN,
@@ -168,6 +193,23 @@ pub struct EvaluateAssessmentRequest {
     pub has_video_rppg: bool,
     #[serde(default)]
     pub has_doppler_audio: bool,
+    #[serde(default)]
+    pub rppg_features: Option<[f32; 4]>,
+    #[serde(default)]
+    pub audio_features: Option<[f32; 8]>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RppgAnalyzeRequest {
+    pub fps: f64,
+    pub flap_patches_rgb: Vec<Vec<[f64; 3]>>,
+    pub ref_patches_rgb: Vec<Vec<[f64; 3]>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DopplerAnalyzeRequest {
+    pub sample_rate_hz: u32,
+    pub pcm: Vec<f32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -220,6 +262,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(discharge_handler),
         )
         .route("/v3/audit/verify", get(verify_audit_handler))
+        .route("/v3/dsp/rppg", post(analyze_rppg_handler))
+        .route("/v3/dsp/doppler", post(analyze_doppler_handler))
         .route("/v3/stream", get(sse_stream_handler))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -300,9 +344,12 @@ async fn evaluate_assessment_handler(
         }
 
         GateDecision::Valid(validated) => {
-            let scores = state
-                .inference
-                .score_multimodal(validated, req.hours_post_op);
+            let scores = state.inference.score_multimodal(
+                validated,
+                req.hours_post_op,
+                req.rppg_features,
+                req.audio_features,
+            );
             let conf = build_mondrian_set(
                 [scores.p_normal, scores.p_venous, scores.p_arterial],
                 state.mondrian_quantiles,
@@ -321,10 +368,10 @@ async fn evaluate_assessment_handler(
             if req.has_raw_photo {
                 avail_bits |= modality_bits::RAW_PHOTO;
             }
-            if req.has_video_rppg {
+            if req.has_video_rppg || req.rppg_features.is_some() {
                 avail_bits |= modality_bits::VIDEO_RPPG;
             }
-            if req.has_doppler_audio {
+            if req.has_doppler_audio || req.audio_features.is_some() {
                 avail_bits |= modality_bits::DOPPLER_AUDIO;
             }
 
@@ -472,6 +519,30 @@ async fn verify_audit_handler(State(state): State<Arc<AppState>>) -> impl IntoRe
             .into_response(),
     }
 }
+
+async fn analyze_rppg_handler(Json(req): Json<RppgAnalyzeRequest>) -> impl IntoResponse {
+    match analyze_aether_grid(&req.flap_patches_rgb, &req.ref_patches_rgb, req.fps) {
+        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
+        Err(err) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn analyze_doppler_handler(Json(req): Json<DopplerAnalyzeRequest>) -> impl IntoResponse {
+    match analyze_doppler_audio(&req.pcm, req.sample_rate_hz) {
+        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
+        Err(err) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub fn dsp_report_types_ready(_r: &AetherPerfusionReport, _d: &DopplerAcousticReport) {}
 
 async fn sse_stream_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let rx = state.events_tx.subscribe();
@@ -706,7 +777,6 @@ mod tests {
         assert!(!d_resp.discharged);
         assert_eq!(d_resp.open_alerts, 1);
 
-        // A clean patient with 0 open alerts discharges with HTTP 200
         let clean_discharge = app
             .oneshot(
                 Request::builder()
@@ -750,7 +820,9 @@ mod tests {
             "flap_temp_c": 34.2,
             "control_temp_c": 36.5,
             "tissue_spo2_pct": 78.5,
-            "doppler_flow_cms": 9.2
+            "doppler_flow_cms": 9.2,
+            "rppg_features": [0.72, 8.4, 3.1, 1.0],
+            "audio_features": [0.35, 1.8, 1.2, 0.9, -1.2, -0.8, -0.5, 1.0]
         });
 
         let eval_res = app
@@ -797,5 +869,83 @@ mod tests {
             .to_bytes();
         let summary: VerificationSummary = serde_json::from_slice(&audit_bytes).expect("summary");
         assert!(verify_summary_ok(&summary));
+    }
+
+    #[tokio::test]
+    async fn dsp_endpoints_extract_rppg_and_doppler_features_over_http() {
+        let state = AppState::new(Arc::new(CalibratedBaselinePort)).expect("state");
+        let app = build_router(state);
+
+        let frames = 90_usize;
+        let fps = 30.0_f64;
+        let flap_patch: Vec<[f64; 3]> = (0..frames)
+            .map(|t| {
+                let s = (2.0 * std::f64::consts::PI * 1.25 * (t as f64) / fps).sin();
+                [180.0 + 0.5 * s, 130.0 + 2.0 * s, 110.0 + 0.3 * s]
+            })
+            .collect();
+        let ref_patch: Vec<[f64; 3]> = (0..frames)
+            .map(|t| {
+                let n = ((t * 17) % 11) as f64 * 0.1;
+                [200.0 + n, 200.0 - n, 200.0 + n]
+            })
+            .collect();
+
+        let rppg_req = serde_json::json!({
+            "fps": fps,
+            "flap_patches_rgb": [flap_patch],
+            "ref_patches_rgb": [ref_patch]
+        });
+        let rppg_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/dsp/rppg")
+                    .header("content-type", "application/json")
+                    .body(Body::from(rppg_req.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(rppg_res.status(), StatusCode::OK);
+        let r_bytes = rppg_res
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let r_rep: AetherPerfusionReport = serde_json::from_slice(&r_bytes).expect("decode rppg");
+        assert_eq!(r_rep.rppg_features[3], 1.0);
+
+        let pcm: Vec<f32> = (0..1024)
+            .map(|i| {
+                (0.5 * (2.0 * std::f64::consts::PI * 900.0 * (i as f64) / 16_000.0).sin()) as f32
+            })
+            .collect();
+        let dopp_req = serde_json::json!({ "sample_rate_hz": 16000, "pcm": pcm });
+        let dopp_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/dsp/doppler")
+                    .header("content-type", "application/json")
+                    .body(Body::from(dopp_req.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dopp_res.status(), StatusCode::OK);
+        let d_bytes = dopp_res
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let d_rep: DopplerAcousticReport =
+            serde_json::from_slice(&d_bytes).expect("decode doppler");
+        assert_eq!(d_rep.n_mels, 64);
+        assert_eq!(d_rep.audio_features[7], 1.0);
+        dsp_report_types_ready(&r_rep, &d_rep);
     }
 }

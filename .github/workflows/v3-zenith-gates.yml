@@ -31,12 +31,12 @@ jobs:
         run: rustup show
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Strict Clippy lint gate (all 4 crates)
+      - name: Strict Clippy lint gate (all 5 crates)
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run Rust unit + Proptest + PQC Audit + Axum SSE tests
         run: cargo test --workspace --all-targets
       - name: Verify WASM target compiles (no_std safety kernel)
-        run: cargo check -p flapguard-core --target wasm32-unknown-unknown
+        run: cargo check -p flapguard-core -p flapguard-dsp --target wasm32-unknown-unknown
 
   kani-formal-proofs:
     runs-on: ubuntu-latest
