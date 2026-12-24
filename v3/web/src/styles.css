@@ -211,3 +211,31 @@ input:focus-visible {
   border: 1px solid var(--border-subtle);
   font-size: 0.86rem;
 }
+
+.trend-svg {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  display: block;
+  margin-top: 8px;
+}
+
+.roster-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roster-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+

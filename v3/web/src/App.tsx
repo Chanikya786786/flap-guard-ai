@@ -3,17 +3,27 @@ import {
   fetchAuditVerification,
   fetchCycloneDxCbom,
   fetchPatientFhirBundle,
+  fetchPatientHistory,
   fetchServerHealth,
+  fetchWardRoster,
   postResolvePatientAlerts,
   postServerAssessment,
   postServerDischarge,
   type CycloneDxCbomSummary,
   type FhirBundleSummary,
+  type PatientAssessmentRecord,
+  type PatientRosterSummary,
   type ServerAuditVerification,
   type ServerDischargeResponse,
   type ServerEvaluateResponse,
   type ServerHealthResponse,
 } from "./api/serverClient";
+import { exchangeSmartPkceCallback, prepareSmartPkceAuthorizeUrl } from "./auth/smartPkce";
+import {
+  captureLiveMicrophoneDoppler,
+  captureLiveWebcamRppgAndPhoto,
+} from "./capture/mediaCapture";
+import { PerfusionTrendChart } from "./components/PerfusionTrendChart";
 import { ClinicalOutbox, type OutboxAssessmentPayload } from "./offline/outbox";
 import { subscribeWardStream, type StreamStatus, type WardStreamEvent } from "./realtime/sseClient";
 import {
@@ -53,6 +63,7 @@ export function App() {
 
   // Kept strictly in React session memory (never persisted to localStorage)
   const [smartBearerToken, setSmartBearerToken] = useState("");
+  const [smartStatus, setSmartStatus] = useState<string>("");
   const [patientId, setPatientId] = useState("SBX-102");
   const [actorId, setActorId] = useState("dr-alden");
   const [flapTemp, setFlapTemp] = useState("34.2");
@@ -67,8 +78,12 @@ export function App() {
   const [dischargeResult, setDischargeResult] = useState<DischargeResult | null>(null);
   const [rppgReport, setRppgReport] = useState<AetherRppgReport | null>(null);
   const [dopplerReport, setDopplerReport] = useState<DopplerAcousticReport | null>(null);
+  const [capturedPhotoB64, setCapturedPhotoB64] = useState<string | null>(null);
+  const [hardwareStatus, setHardwareStatus] = useState<string>("");
   const [syncMessage, setSyncMessage] = useState<string>("");
 
+  const [wardRoster, setWardRoster] = useState<PatientRosterSummary[]>([]);
+  const [patientHistory, setPatientHistory] = useState<PatientAssessmentRecord[]>([]);
   const [serverHealth, setServerHealth] = useState<ServerHealthResponse | null>(null);
   const [serverLastEval, setServerLastEval] = useState<ServerEvaluateResponse | null>(null);
   const [serverDischarge, setServerDischarge] = useState<ServerDischargeResponse | null>(null);
@@ -97,11 +112,32 @@ export function App() {
       });
 
     outboxRef.current
-      ?.list()
+      ?.listRawEnvelopes()
       .then((items) => {
         if (active) setQueuedCount(items.length);
       })
       .catch(() => {});
+
+    // Handle SMART on FHIR OAuth2 PKCE redirect callback (?code=...&state=...) if present
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const code = sp.get("code");
+      const state = sp.get("state");
+      if (code && state) {
+        exchangeSmartPkceCallback(code, state)
+          .then((tok) => {
+            if (!active) return;
+            setSmartBearerToken(tok.access_token);
+            setSmartStatus("SMART v2.2 PKCE S256 session authenticated");
+            window.history.replaceState({}, document.title, window.location.pathname);
+          })
+          .catch((err: unknown) => {
+            if (active) {
+              setSmartStatus(err instanceof Error ? err.message : "SMART PKCE callback failed");
+            }
+          });
+      }
+    }
 
     return () => {
       active = false;
@@ -147,6 +183,10 @@ export function App() {
       control_temp_c: ctrlTemp.trim() === "" ? null : Number(ctrlTemp),
       tissue_spo2_pct: spo2.trim() === "" ? null : Number(spo2),
       doppler_flow_cms: doppler.trim() === "" ? null : Number(doppler),
+      has_raw_photo: capturedPhotoB64 !== null,
+      has_video_rppg: rppgReport !== null,
+      has_doppler_audio: dopplerReport !== null,
+      ...(capturedPhotoB64 ? { flap_image_b64: capturedPhotoB64 } : {}),
     };
 
     const gate = evaluatePhysiologicalGateWasm({
@@ -166,7 +206,10 @@ export function App() {
       const availBits =
         (gate.temp_delta_c !== null ? 1 : 0) |
         (gate.tissue_spo2_pct !== null ? 2 : 0) |
-        (gate.doppler_flow_cms !== null ? 4 : 0);
+        (gate.doppler_flow_cms !== null ? 4 : 0) |
+        (capturedPhotoB64 ? 8 : 0) |
+        (rppgReport ? 16 : 0) |
+        (dopplerReport ? 32 : 0);
       const conf = buildMondrianSetWasm(probs, [0.85, 0.85, 0.85], availBits);
       setConformalResult(conf);
 
@@ -183,9 +226,24 @@ export function App() {
 
     if (outboxRef.current) {
       const queued = await outboxRef.current.enqueue(payload);
-      const all = await outboxRef.current.list();
+      const all = await outboxRef.current.listRawEnvelopes();
       setQueuedCount(all.length);
-      setSyncMessage(`Queued locally with UUIDv7 ${queued.idempotencyKey}`);
+      setSyncMessage(`Sealed in AES-256-GCM outbox with UUIDv7 ${queued.idempotencyKey}`);
+    }
+  };
+
+  const refreshWardAndHistory = async (targetPatient = patientId) => {
+    setComplianceError(null);
+    try {
+      const [roster, hist] = await Promise.all([
+        fetchWardRoster(smartBearerToken),
+        fetchPatientHistory(targetPatient, smartBearerToken),
+      ]);
+      setWardRoster(roster.patients);
+      setPatientHistory(hist.assessments);
+      setOpenAlerts(hist.open_alerts);
+    } catch (err: unknown) {
+      setComplianceError(err instanceof Error ? err.message : "Ward roster unavailable");
     }
   };
 
@@ -229,9 +287,9 @@ export function App() {
       );
       await refreshCompliancePanel();
     } else if (result.remaining > 0) {
-      setSyncMessage(`Server offline or unauthorized — kept ${result.remaining} UUIDv7 item(s) queued locally.`);
+      setSyncMessage(`Server offline or unauthorized — kept ${result.remaining} encrypted UUIDv7 item(s) queued locally.`);
     } else {
-      setSyncMessage("Offline outbox is already empty.");
+      setSyncMessage("Encrypted offline outbox is already empty.");
     }
   };
 
@@ -254,6 +312,52 @@ export function App() {
       await refreshCompliancePanel();
     } catch (err: unknown) {
       setComplianceError(err instanceof Error ? err.message : "Alert resolution failed");
+    }
+  };
+
+  const startSmartPkceLogin = async () => {
+    setSmartStatus("Discovering SMART v2.2 PKCE endpoints...");
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:5173";
+      const { authorizeUrl } = await prepareSmartPkceAuthorizeUrl({
+        fhirBaseUrl: `${origin}/fhir`,
+        clientId: "flapguard-v3-web-station",
+        redirectUri: `${origin}/`,
+      });
+      setSmartStatus(`Prepared SMART PKCE S256 redirect: ${authorizeUrl}`);
+    } catch (err: unknown) {
+      setSmartStatus(err instanceof Error ? err.message : "SMART PKCE setup failed");
+    }
+  };
+
+  const runLiveWebcamCapture = async () => {
+    if (!wasmLoaded) return;
+    setHardwareStatus("Capturing 3s live webcam ROI + JPEG snapshot...");
+    try {
+      const cap = await captureLiveWebcamRppgAndPhoto(90, 30);
+      const rep = analyzeAetherRppgWasm(cap.fps, cap.flapPatchesRgb, cap.refPatchesRgb);
+      setRppgReport(rep);
+      setCapturedPhotoB64(cap.photoJpegB64);
+      setHardwareStatus(
+        `Live webcam AETHER rPPG: ${rep.dominant_bpm.toFixed(1)} BPM (photo ${cap.photoJpegB64 ? "attached" : "none"})`,
+      );
+    } catch (err: unknown) {
+      setHardwareStatus(err instanceof Error ? err.message : "Webcam capture unavailable");
+    }
+  };
+
+  const runLiveMicCapture = async () => {
+    if (!wasmLoaded) return;
+    setHardwareStatus("Capturing 2s live microphone Doppler PCM...");
+    try {
+      const cap = await captureLiveMicrophoneDoppler(2000);
+      const rep = analyzeDopplerAudioWasm(cap.sampleRateHz, cap.pcm);
+      setDopplerReport(rep);
+      setHardwareStatus(
+        `Live Doppler: PI=${rep.pulsatility_index.toFixed(2)} · Centroid=${rep.spectral_centroid_hz.toFixed(0)} Hz`,
+      );
+    } catch (err: unknown) {
+      setHardwareStatus(err instanceof Error ? err.message : "Microphone capture unavailable");
     }
   };
 
@@ -287,7 +391,7 @@ export function App() {
         <div>
           <h1>FlapGuard v3 Clinical Station</h1>
           <p className="subtitle">
-            Formally Verified Rust WASM Safety Kernel · Mondrian Conformal · AETHER rPPG · SMART JWT · PQC Audit &amp; FHIR R4
+            Formally Verified Rust WASM · AES-256-GCM Offline PWA · Multi-Bed ICU Trends · SMART v2.2 PKCE · PQC Audit &amp; FHIR R4
           </p>
         </div>
         <div className="status-row">
@@ -303,7 +407,7 @@ export function App() {
             SSE Stream: {streamStatus.toUpperCase()}
           </span>
           <span className="badge" data-testid="outbox-count">
-            Offline Outbox: {queuedCount}
+            Encrypted Outbox: {queuedCount}
           </span>
           <button
             type="button"
@@ -409,6 +513,42 @@ export function App() {
           )}
         </section>
 
+        <section className="card" aria-labelledby="ward-roster-heading">
+          <h2 id="ward-roster-heading">Multi-Bed ICU Ward Roster &amp; Longitudinal Trends</h2>
+          <p className="subtitle">
+            Loads live ward priority roster (<code>/v3/patients</code>) and longitudinal perfusion time-series (<code>/v3/patients/:id/assessments</code>).
+          </p>
+          <div className="btn-row">
+            <button type="button" className="primary" onClick={() => refreshWardAndHistory(patientId)}>
+              Load ICU Ward Roster &amp; Trends
+            </button>
+          </div>
+          {wardRoster.length > 0 && (
+            <ul className="roster-list" data-testid="ward-roster-list">
+              {wardRoster.map((bed) => (
+                <li key={bed.patient_id} className="roster-item">
+                  <span>
+                    <strong>{bed.patient_id}</strong> · {bed.assessment_count} check(s) ·{" "}
+                    <span className={`badge ${bed.open_alerts > 0 ? "badge-danger" : "badge-ok"}`}>
+                      {bed.open_alerts} alert(s)
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPatientId(bed.patient_id);
+                      void refreshWardAndHistory(bed.patient_id);
+                    }}
+                  >
+                    Inspect
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <PerfusionTrendChart patientId={patientId} records={patientHistory} />
+        </section>
+
         <section className="card" aria-labelledby="discharge-heading">
           <h2 id="discharge-heading">Formally Verified Discharge Guard &amp; Alert Resolution</h2>
           <p className="subtitle">
@@ -457,9 +597,9 @@ export function App() {
         </section>
 
         <section className="card" aria-labelledby="compliance-heading">
-          <h2 id="compliance-heading">SMART JWT Auth · PQC Audit · HL7 FHIR R4 · CBOM</h2>
+          <h2 id="compliance-heading">SMART v2.2 PKCE · PQC Audit · HL7 FHIR R4 · CBOM</h2>
           <p className="subtitle">
-            Session-memory SMART EdDSA Bearer token (required on LAN) plus live <code>redb 5.0</code> PQC Audit, FHIR R4 &amp; CycloneDX 1.7 CBOM.
+            Session-memory SMART EdDSA Bearer token (or S256 PKCE launch) plus live <code>redb 5.0</code> PQC Audit, FHIR R4 &amp; CycloneDX 1.7 CBOM.
           </p>
           <div className="field-grid">
             <label>
@@ -477,7 +617,11 @@ export function App() {
             <button type="button" className="primary" onClick={refreshCompliancePanel}>
               Inspect Live Compliance &amp; EHR
             </button>
+            <button type="button" onClick={startSmartPkceLogin}>
+              Prepare SMART PKCE (S256) Launch
+            </button>
           </div>
+          {smartStatus && <p className="subtitle" data-testid="smart-pkce-status">{smartStatus}</p>}
           {complianceError && (
             <div className="result-box" role="status" data-testid="compliance-error">
               <span className="badge badge-warn">SERVER OFFLINE · LOCAL WASM ACTIVE</span>
@@ -515,11 +659,20 @@ export function App() {
         <section className="card" aria-labelledby="dsp-heading">
           <h2 id="dsp-heading">On-Device Rust WASM AETHER rPPG &amp; Doppler DSP</h2>
           <p className="subtitle">
-            Executes Plane-Orthogonal-to-Skin (POS) + zero-phase Butterworth bandpass + 64-band Log-Mel FFT locally in browser WebAssembly.
+            Live webcam ROI + microphone Doppler capture (or deterministic diagnostic sandbox) executed locally in Rust WebAssembly.
           </p>
-          <button type="button" className="primary" onClick={runInBrowserDspSandbox} disabled={!wasmLoaded}>
-            Run In-Browser WASM DSP Diagnostic
-          </button>
+          <div className="btn-row">
+            <button type="button" className="primary" onClick={runInBrowserDspSandbox} disabled={!wasmLoaded}>
+              Run In-Browser WASM DSP Diagnostic
+            </button>
+            <button type="button" onClick={runLiveWebcamCapture} disabled={!wasmLoaded}>
+              Capture Live Webcam rPPG
+            </button>
+            <button type="button" onClick={runLiveMicCapture} disabled={!wasmLoaded}>
+              Capture Live Mic Doppler
+            </button>
+          </div>
+          {hardwareStatus && <p className="subtitle" data-testid="hardware-status">{hardwareStatus}</p>}
           {rppgReport && dopplerReport && (
             <div className="result-box" role="status" data-testid="dsp-result">
               <p>

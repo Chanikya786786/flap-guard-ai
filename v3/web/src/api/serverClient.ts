@@ -4,7 +4,10 @@ export interface ServerHealthResponse {
   status: string;
   safety_kernel: string;
   inference_port: string;
+  model_provenance?: string;
+  clinical_deployment_eligible?: boolean;
   persistence: string;
+  keystore_mode?: string;
   auth_mode?: string;
   pqc_audit: string;
   audit_entries: number;
@@ -23,6 +26,49 @@ export interface ServerEvaluateResponse {
   open_alerts_for_patient: number;
   audit_seq: number;
   idempotent_replay?: boolean;
+}
+
+export interface PatientRosterSummary {
+  patient_id: string;
+  open_alerts: number;
+  assessment_count: number;
+  latest_outcome: string | null;
+  latest_conformal_set: string[];
+  last_audit_seq: number;
+  last_timestamp_epoch_ms: number;
+}
+
+export interface WardRosterResponse {
+  total_patients: number;
+  patients: PatientRosterSummary[];
+}
+
+export interface PatientAssessmentRecord {
+  audit_seq: number;
+  timestamp_epoch_ms: number;
+  patient_id: string;
+  actor_id: string;
+  hours_post_op: number;
+  flap_temp_c: number | null;
+  control_temp_c: number | null;
+  temp_delta_c: number | null;
+  tissue_spo2_pct: number | null;
+  doppler_flow_cms: number | null;
+  outcome: string;
+  artifact_code: string | null;
+  model_id: string | null;
+  conformal_set: string[];
+  ambiguous: boolean;
+  abstained_ood: boolean;
+  next_best_check: string | null;
+  open_alerts_after: number;
+}
+
+export interface PatientHistoryResponse {
+  patient_id: string;
+  open_alerts: number;
+  total_assessments: number;
+  assessments: PatientAssessmentRecord[];
 }
 
 export interface ServerResolveAlertsResponse {
@@ -79,13 +125,40 @@ export async function fetchServerHealth(baseUrl = ""): Promise<ServerHealthRespo
   return (await res.json()) as ServerHealthResponse;
 }
 
+export async function fetchWardRoster(
+  bearerToken?: string,
+  baseUrl = "",
+): Promise<WardRosterResponse> {
+  const res = await fetch(`${baseUrl}/v3/patients`, {
+    headers: authHeaders(bearerToken),
+  });
+  if (!res.ok) throw new Error(`Ward roster fetch failed (HTTP ${res.status})`);
+  return (await res.json()) as WardRosterResponse;
+}
+
+export async function fetchPatientHistory(
+  patientId: string,
+  bearerToken?: string,
+  baseUrl = "",
+): Promise<PatientHistoryResponse> {
+  const res = await fetch(`${baseUrl}/v3/patients/${encodeURIComponent(patientId)}/assessments`, {
+    headers: authHeaders(bearerToken),
+  });
+  if (!res.ok) throw new Error(`Patient history fetch failed (HTTP ${res.status})`);
+  return (await res.json()) as PatientHistoryResponse;
+}
+
 export async function postServerAssessment(
   payload: OutboxAssessmentPayload,
   idempotencyKey: string,
   bearerToken?: string,
   baseUrl = "",
 ): Promise<ServerEvaluateResponse> {
-  const res = await fetch(`${baseUrl}/v3/assessments/evaluate`, {
+  const route =
+    payload.flap_image_b64 || payload.control_image_b64
+      ? "/v3/assessments/evaluate-multimodal"
+      : "/v3/assessments/evaluate";
+  const res = await fetch(`${baseUrl}${route}`, {
     method: "POST",
     headers: authHeaders(bearerToken, {
       "Content-Type": "application/json",

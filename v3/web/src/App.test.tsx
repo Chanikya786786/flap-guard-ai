@@ -6,6 +6,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ClinicalOutbox, generateUuidV7 } from "./offline/outbox";
 import { subscribeWardStream, type StreamStatus, type WardStreamEvent } from "./realtime/sseClient";
+import { computePkceS256Challenge, exchangeSmartPkceCallback, prepareSmartPkceAuthorizeUrl } from "./auth/smartPkce";
+import { extractDualRoiFromRgba, packSamplesForWasmRppg, resampleTo16kHz } from "./capture/mediaCapture";
 import {
   analyzeAetherRppgWasm,
   analyzeDopplerAudioWasm,
@@ -407,5 +409,219 @@ describe("Authenticated fetch() ReadableStream SSE & SMART Bearer Forwarding", (
 
     expect(seenAuthHeaders.some((h) => h.includes("/v3/audit/verify|Bearer smart-jwt-token-xyz"))).toBe(true);
     expect(seenAuthHeaders.some((h) => h.includes("/v3/compliance/cbom|Bearer smart-jwt-token-xyz"))).toBe(true);
+  });
+});
+
+
+describe("Module 11 Clinical Ward Web Station (AES-GCM Outbox, SMART PKCE S256, Hardware Capture, ICU Roster & SVG Trends)", () => {
+  it("seals offline outbox records with Web Crypto AES-256-GCM and fails closed on 1-byte tamper", async () => {
+    const outbox = new ClinicalOutbox();
+    const queued = await outbox.enqueue({
+      patient_id: "BED-CRYPTO-9",
+      actor_id: "dr-alden",
+      hours_post_op: 16,
+      flap_temp_c: 34.1,
+      control_temp_c: 36.5,
+      tissue_spo2_pct: 77.0,
+      doppler_flow_cms: 9.5,
+    });
+
+    const rawEnvelopes = await outbox.listRawEnvelopes();
+    expect(rawEnvelopes.length).toBe(1);
+    expect(rawEnvelopes[0]?.alg).toBe("AES-256-GCM");
+    expect(rawEnvelopes[0]?.ciphertextB64).not.toContain("BED-CRYPTO-9");
+
+    const decrypted = await outbox.list();
+    expect(decrypted[0]?.payload.patient_id).toBe("BED-CRYPTO-9");
+
+    // Flip 1 byte in AES-256-GCM ciphertext/tag -> decryption MUST fail closed
+    await outbox.tamperEnvelopeForTest(queued.idempotencyKey);
+    await expect(outbox.list()).rejects.toThrow();
+  });
+
+  it("executes SMART App Launch v2.2 PKCE S256 discovery, blocks CSRF state mismatch & exchanges token", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/.well-known/smart-configuration")) {
+          return new Response(
+            JSON.stringify({
+              authorization_endpoint: "https://ehr.hospital.lan/oauth/authorize",
+              token_endpoint: "https://ehr.hospital.lan/oauth/token",
+              code_challenge_methods_supported: ["S256"],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url === "https://ehr.hospital.lan/oauth/token") {
+          const body = String(init?.body ?? "");
+          expect(body).toContain("grant_type=authorization_code");
+          expect(body).toContain("code_verifier=");
+          return new Response(
+            JSON.stringify({ access_token: "eyJ-smart-pkce-token", token_type: "Bearer", expires_in: 900 }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      }),
+    );
+
+    const { authorizeUrl, session } = await prepareSmartPkceAuthorizeUrl({
+      fhirBaseUrl: "https://flapguard.hospital.lan/fhir",
+      clientId: "flapguard-v3-web-station",
+      redirectUri: "https://ward.hospital.lan/",
+    });
+    const parsedUrl = new URL(authorizeUrl);
+    expect(parsedUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    const expectedChallenge = await computePkceS256Challenge(session.codeVerifier);
+    expect(parsedUrl.searchParams.get("code_challenge")).toBe(expectedChallenge);
+
+    // CSRF mismatch MUST be rejected
+    await expect(exchangeSmartPkceCallback("auth-code-1", "forged-state", session)).rejects.toThrow(/CSRF/i);
+
+    // Matching state exchanges code cleanly
+    const token = await exchangeSmartPkceCallback("auth-code-1", session.state, session);
+    expect(token.access_token).toBe("eyJ-smart-pkce-token");
+  });
+
+  it("extracts dual-ROI RGBA webcam frames -> Rust WASM 75 BPM rPPG and resamples 48kHz Doppler audio", () => {
+    const width = 40;
+    const height = 40;
+    const fps = 30;
+    const frames = 120;
+    const samples = [];
+
+    for (let t = 0; t < frames; t += 1) {
+      const pulse = Math.sin((2 * Math.PI * 1.25 * t) / fps);
+      const rgba = new Uint8ClampedArray(width * height * 4);
+      for (let py = 0; py < height; py += 1) {
+        for (let px = 0; px < width; px += 1) {
+          const inFlap = px >= 12 && px < 28 && py >= 12 && py < 28;
+          const idx = (py * width + px) * 4;
+          rgba[idx] = inFlap ? Math.round(180 + 1.0 * pulse) : 200;
+          rgba[idx + 1] = inFlap ? Math.round(130 + 8.0 * pulse) : 195;
+          rgba[idx + 2] = inFlap ? Math.round(110 + 0.5 * pulse) : 190;
+          rgba[idx + 3] = 255;
+        }
+      }
+      samples.push(extractDualRoiFromRgba(rgba, width, height));
+    }
+
+    const packed = packSamplesForWasmRppg(samples);
+    const rep = analyzeAetherRppgWasm(fps, packed.flapPatchesRgb, packed.refPatchesRgb);
+    expect(Math.abs(rep.dominant_bpm - 75)).toBeLessThanOrEqual(5);
+
+    // 48 kHz -> 16 kHz resampling feeds Rust WASM 64-Mel Doppler analyzer cleanly
+    const sr48 = 48000;
+    const pcm48 = new Float32Array(sr48);
+    for (let i = 0; i < sr48; i += 1) {
+      const sec = i / sr48;
+      const env = (sec * 1.25) % 1 < 0.25 ? 0.85 : 0.05;
+      pcm48[i] = env * Math.sin(2 * Math.PI * 1100 * sec);
+    }
+    const pcm16 = resampleTo16kHz(pcm48, sr48);
+    expect(pcm16.length).toBe(16000);
+    const dopp = analyzeDopplerAudioWasm(16000, pcm16);
+    expect(dopp.n_mels).toBe(64);
+    expect(dopp.pulsatility_index).toBeGreaterThan(1.5);
+  });
+
+  it("renders multi-bed ICU ward roster and accessible SVG longitudinal perfusion trend chart", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/v3/patients")) {
+          return new Response(
+            JSON.stringify({
+              total_patients: 2,
+              patients: [
+                {
+                  patient_id: "BED-02",
+                  open_alerts: 1,
+                  assessment_count: 2,
+                  latest_outcome: "evaluated",
+                  latest_conformal_set: ["VenousCompromise"],
+                  last_audit_seq: 3,
+                  last_timestamp_epoch_ms: 1_800_000_000_000,
+                },
+                {
+                  patient_id: "BED-01",
+                  open_alerts: 0,
+                  assessment_count: 1,
+                  latest_outcome: "evaluated",
+                  latest_conformal_set: ["Normal"],
+                  last_audit_seq: 1,
+                  last_timestamp_epoch_ms: 1_799_990_000_000,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/assessments")) {
+          return new Response(
+            JSON.stringify({
+              patient_id: "BED-02",
+              open_alerts: 1,
+              total_assessments: 2,
+              assessments: [
+                {
+                  audit_seq: 2,
+                  timestamp_epoch_ms: 1_799_995_000_000,
+                  patient_id: "BED-02",
+                  actor_id: "dr-alden",
+                  hours_post_op: 6,
+                  flap_temp_c: 36.1,
+                  control_temp_c: 36.5,
+                  temp_delta_c: 0.4,
+                  tissue_spo2_pct: 94.0,
+                  doppler_flow_cms: 18.5,
+                  outcome: "evaluated",
+                  artifact_code: null,
+                  model_id: "ort",
+                  conformal_set: ["Normal"],
+                  ambiguous: false,
+                  abstained_ood: false,
+                  next_best_check: null,
+                  open_alerts_after: 0,
+                },
+                {
+                  audit_seq: 3,
+                  timestamp_epoch_ms: 1_800_000_000_000,
+                  patient_id: "BED-02",
+                  actor_id: "dr-alden",
+                  hours_post_op: 18,
+                  flap_temp_c: 33.9,
+                  control_temp_c: 36.5,
+                  temp_delta_c: 2.6,
+                  tissue_spo2_pct: 75.0,
+                  doppler_flow_cms: 8.8,
+                  outcome: "evaluated",
+                  artifact_code: null,
+                  model_id: "ort",
+                  conformal_set: ["VenousCompromise"],
+                  ambiguous: false,
+                  abstained_ood: false,
+                  next_best_check: null,
+                  open_alerts_after: 1,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("Offline", { status: 503 });
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /Load ICU Ward Roster & Trends/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ward-roster-list").textContent).toContain("BED-02");
+      expect(screen.getByTestId("perfusion-trend-chart").textContent).toContain("SpO2 75%");
+    });
   });
 });
