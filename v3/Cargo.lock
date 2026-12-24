@@ -594,13 +594,17 @@ name = "flapguard-server"
 version = "3.0.0-alpha.1"
 dependencies = [
  "axum",
+ "base64",
+ "ed25519-dalek",
  "flapguard-audit",
  "flapguard-core",
  "flapguard-dsp",
  "flapguard-fhir",
  "flapguard-inference",
  "futures-util",
+ "hex",
  "http-body-util",
+ "rand_core 0.6.4",
  "redb",
  "serde",
  "serde_json",

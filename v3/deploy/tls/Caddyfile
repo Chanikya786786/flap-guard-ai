@@ -1,0 +1,32 @@
+# FlapGuard v3 Hospital LAN Reverse Proxy — Post-Quantum Hybrid TLS 1.3 (X25519MLKEM768)
+# Requires Caddy >= 2.11.1 (fixes CVE-2026-27586 in mTLS client_auth; built on Go >= 1.24).
+# Verify live negotiation with OpenSSL 3.5+:
+#   openssl s_client -connect flapguard.hospital.lan:443 -tls1_3 -groups X25519MLKEM768 </dev/null
+
+flapguard.hospital.lan {
+    tls /etc/flapguard/tls/fullchain.pem /etc/flapguard/tls/privkey.pem {
+        protocols tls1.3
+        curves x25519mlkem768 x25519 secp256r1
+        # Optional mTLS for bedside tablets / hospital EHR gateways (requires Caddy >= 2.11.1):
+        # client_auth {
+        #     mode require_and_verify
+        #     trust_pool file /etc/flapguard/tls/hospital-client-ca.pem
+        # }
+    }
+
+    header {
+        Strict-Transport-Security "max-age=63072000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    # Zero-buffering Server-Sent Events (/v3/stream)
+    @sse path /v3/stream
+    reverse_proxy @sse 127.0.0.1:8080 {
+        flush_interval -1
+    }
+
+    reverse_proxy 127.0.0.1:8080
+}

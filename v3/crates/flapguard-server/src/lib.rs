@@ -4,6 +4,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod security;
 pub mod store;
 
 use std::collections::HashMap;
@@ -12,12 +13,13 @@ use std::path::Path as FsPath;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
-use axum::response::IntoResponse;
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use flapguard_audit::{DualSignedLedger, VerificationSummary};
 use flapguard_core::{
     ArtifactCode, ClassMask, ConformalDecision, GateDecision, RawVitals, RecommendedCheck,
@@ -33,12 +35,15 @@ use flapguard_fhir::r4::{
 };
 use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
+use security::{
+    AuthError, AuthPolicy, AuthenticatedClinician, SecurityConfig, build_strict_cors_layer,
+    current_epoch_secs, ed25519_to_jwk, required_scopes_for_path,
+};
 use serde::{Deserialize, Serialize};
 use store::ClinicalStore;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
-use tower_http::cors::CorsLayer;
 
 /// Runtime-agnostic inference boundary mirroring `v3/contracts/wit/flapguard.wit`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -171,11 +176,25 @@ pub struct AppState {
     pub events_tx: broadcast::Sender<WardEvent>,
     pub mondrian_quantiles: [f64; 3],
     pub public_base_url: String,
+    pub auth_policy: AuthPolicy,
+    pub security_config: SecurityConfig,
 }
 
 impl AppState {
-    /// Ephemeral in-memory state for fast isolated tests.
+    /// Ephemeral in-memory state for fast isolated tests (loopback dev policy).
     pub fn new(inference: Arc<dyn InferencePort>) -> Result<Arc<Self>, String> {
+        Self::new_with_security(
+            inference,
+            AuthPolicy::LocalDevLoopbackOnly,
+            SecurityConfig::default(),
+        )
+    }
+
+    pub fn new_with_security(
+        inference: Arc<dyn InferencePort>,
+        auth_policy: AuthPolicy,
+        security_config: SecurityConfig,
+    ) -> Result<Arc<Self>, String> {
         let ledger = DualSignedLedger::new().map_err(|e| format!("Audit init failed: {e:?}"))?;
         let (events_tx, _) = broadcast::channel(128);
         let public_base_url = std::env::var("FLAPGUARD_PUBLIC_URL")
@@ -189,15 +208,30 @@ impl AppState {
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
             public_base_url,
+            auth_policy,
+            security_config,
         }))
     }
 
-    /// Production ACID persistent state backed by `redb 5.0.1`.
-    /// Verifies the full persisted SHA-256 + Ed25519 + ML-DSA-65 chain before returning;
-    /// fails closed if any disk record was altered offline.
+    /// Production ACID persistent state backed by `redb 5.0.1` (default loopback policy).
     pub fn with_redb(
         inference: Arc<dyn InferencePort>,
         db_path: impl AsRef<FsPath>,
+    ) -> Result<Arc<Self>, String> {
+        Self::with_redb_and_security(
+            inference,
+            db_path,
+            AuthPolicy::LocalDevLoopbackOnly,
+            SecurityConfig::from_env(),
+        )
+    }
+
+    /// Production ACID persistent state with explicit SMART OAuth2 JWT & CORS hardening.
+    pub fn with_redb_and_security(
+        inference: Arc<dyn InferencePort>,
+        db_path: impl AsRef<FsPath>,
+        auth_policy: AuthPolicy,
+        security_config: SecurityConfig,
     ) -> Result<Arc<Self>, String> {
         let store = ClinicalStore::open(db_path)?;
         let keys = store.load_or_create_keys()?;
@@ -219,6 +253,8 @@ impl AppState {
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
             public_base_url,
+            auth_policy,
+            security_config,
         }))
     }
 }
@@ -305,14 +341,25 @@ pub struct HealthResponse {
     pub safety_kernel: String,
     pub inference_port: String,
     pub persistence: String,
+    pub auth_mode: String,
     pub pqc_audit: String,
     pub audit_entries: usize,
     pub audit_intact: bool,
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {
-    Router::new()
+    let cors = build_strict_cors_layer(&state.security_config.allowed_origins);
+
+    let public_routes = Router::new()
         .route("/health", get(health_handler))
+        .route("/.well-known/jwks.json", get(jwks_handler))
+        .route("/fhir/metadata", get(fhir_metadata_handler))
+        .route(
+            "/fhir/.well-known/smart-configuration",
+            get(smart_configuration_handler),
+        );
+
+    let protected_routes = Router::new()
         .route(
             "/v3/assessments/evaluate",
             post(evaluate_assessment_handler),
@@ -330,17 +377,79 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v3/dsp/rppg", post(analyze_rppg_handler))
         .route("/v3/dsp/doppler", post(analyze_doppler_handler))
         .route("/v3/stream", get(sse_stream_handler))
-        .route("/fhir/metadata", get(fhir_metadata_handler))
-        .route(
-            "/fhir/.well-known/smart-configuration",
-            get(smart_configuration_handler),
-        )
         .route(
             "/fhir/Patient/{patient_id}/$perfusion-bundle",
             get(fhir_patient_bundle_handler),
         )
-        .layer(CorsLayer::permissive())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            smart_auth_middleware,
+        ));
+
+    public_routes
+        .merge(protected_routes)
+        .layer(cors)
         .with_state(state)
+}
+
+async fn smart_auth_middleware(
+    State(state): State<Arc<AppState>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let AuthPolicy::StrictSmartJwt(ref verifier) = state.auth_policy else {
+        return next.run(req).await;
+    };
+
+    let bearer = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let Some(token) = bearer else {
+        return auth_error_response(StatusCode::UNAUTHORIZED, &AuthError::MissingBearerToken);
+    };
+
+    let clinician = match verifier.verify_token(token, current_epoch_secs()) {
+        Ok(c) => c,
+        Err(err) => return auth_error_response(StatusCode::UNAUTHORIZED, &err),
+    };
+
+    let required = required_scopes_for_path(req.uri().path());
+    if !clinician.has_any_scope(required) {
+        return auth_error_response(
+            StatusCode::FORBIDDEN,
+            &AuthError::InsufficientScope { required },
+        );
+    }
+
+    req.extensions_mut().insert(clinician);
+    next.run(req).await
+}
+
+fn auth_error_response(status: StatusCode, err: &AuthError) -> Response {
+    (
+        status,
+        [(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static(r#"Bearer realm="flapguard-v3-smart""#),
+        )],
+        Json(serde_json::json!({
+            "error": err.label(),
+            "status": status.as_u16()
+        })),
+    )
+        .into_response()
+}
+
+fn effective_actor_id(
+    verified: Option<&AuthenticatedClinician>,
+    requested_actor_id: &str,
+) -> String {
+    verified.map_or_else(|| requested_actor_id.to_owned(), |c| c.subject.clone())
 }
 
 async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -360,16 +469,35 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse
         } else {
             "in-memory".to_owned()
         },
+        auth_mode: state.auth_policy.mode_label().to_owned(),
         pqc_audit: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65".to_owned(),
         audit_entries: entries,
         audit_intact: intact,
     })
 }
 
+async fn jwks_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let mut keys = Vec::new();
+    if let Ok(guard) = state.ledger.lock() {
+        let (ed_hex, _) = guard.public_key_metadata();
+        if let Ok(bytes) = hex::decode(ed_hex)
+            && let Ok(arr) = <[u8; 32]>::try_from(bytes.as_slice())
+        {
+            keys.push(ed25519_to_jwk(&arr, "flapguard-audit-ed25519"));
+        }
+    }
+    if let AuthPolicy::StrictSmartJwt(ref verifier) = state.auth_policy {
+        keys.push(verifier.jwk());
+    }
+    Json(serde_json::json!({ "keys": keys }))
+}
+
 async fn evaluate_assessment_handler(
     State(state): State<Arc<AppState>>,
+    auth: Option<Extension<AuthenticatedClinician>>,
     Json(req): Json<EvaluateAssessmentRequest>,
 ) -> impl IntoResponse {
+    let actor_id = effective_actor_id(auth.as_ref().map(|e| &e.0), &req.actor_id);
     let gate = evaluate_physiological_gate(RawVitals {
         flap_temp_c: req.flap_temp_c,
         control_temp_c: req.control_temp_c,
@@ -394,14 +522,14 @@ async fn evaluate_assessment_handler(
             let audit_seq = append_audit(
                 &state,
                 "sensor_artifact_suppressed",
-                &req.actor_id,
+                &actor_id,
                 payload.as_bytes(),
             );
             let open_alerts = current_open_alerts(&state, &req.patient_id);
 
             let fhir_bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
                 patient_id: req.patient_id.clone(),
-                actor_id: req.actor_id.clone(),
+                actor_id: actor_id.clone(),
                 assessment_id: format!("{}-{audit_seq}", req.patient_id),
                 effective_epoch_ms: now_epoch_ms(),
                 validated_vitals: None,
@@ -503,16 +631,12 @@ async fn evaluate_assessment_handler(
                 cset_labels,
                 scores.ood_distance
             );
-            let audit_seq = append_audit(
-                &state,
-                "clinical_assessment",
-                &req.actor_id,
-                payload.as_bytes(),
-            );
+            let audit_seq =
+                append_audit(&state, "clinical_assessment", &actor_id, payload.as_bytes());
 
             let fhir_bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
                 patient_id: req.patient_id.clone(),
-                actor_id: req.actor_id.clone(),
+                actor_id,
                 assessment_id: format!("{}-{audit_seq}", req.patient_id),
                 effective_epoch_ms: now_epoch_ms(),
                 validated_vitals: Some(validated),
@@ -562,8 +686,10 @@ async fn evaluate_assessment_handler(
 async fn resolve_alerts_handler(
     State(state): State<Arc<AppState>>,
     Path(patient_id): Path<String>,
+    auth: Option<Extension<AuthenticatedClinician>>,
     Json(req): Json<ResolveAlertsRequest>,
 ) -> impl IntoResponse {
+    let actor_id = effective_actor_id(auth.as_ref().map(|e| &e.0), &req.actor_id);
     if req.clinical_note.trim().is_empty() {
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -576,7 +702,7 @@ async fn resolve_alerts_handler(
         "patient={patient_id}|resolved_previous={previous}|note={}",
         req.clinical_note.trim()
     );
-    let audit_seq = append_audit(&state, "alerts_resolved", &req.actor_id, payload.as_bytes());
+    let audit_seq = append_audit(&state, "alerts_resolved", &actor_id, payload.as_bytes());
     let _ = state.events_tx.send(WardEvent {
         event_type: "alerts_resolved".to_owned(),
         patient_id: patient_id.clone(),
@@ -598,8 +724,10 @@ async fn resolve_alerts_handler(
 async fn discharge_handler(
     State(state): State<Arc<AppState>>,
     Path(patient_id): Path<String>,
+    auth: Option<Extension<AuthenticatedClinician>>,
     Json(req): Json<DischargeRequest>,
 ) -> impl IntoResponse {
+    let actor_id = effective_actor_id(auth.as_ref().map(|e| &e.0), &req.actor_id);
     let open = current_open_alerts(&state, &patient_id);
     match can_discharge(open) {
         Err(blocked) => {
@@ -607,12 +735,8 @@ async fn discharge_handler(
                 "patient={patient_id}|blocked_open_alerts={}",
                 blocked.open_alerts
             );
-            let audit_seq = append_audit(
-                &state,
-                "discharge_blocked",
-                &req.actor_id,
-                payload.as_bytes(),
-            );
+            let audit_seq =
+                append_audit(&state, "discharge_blocked", &actor_id, payload.as_bytes());
             (
                 StatusCode::CONFLICT,
                 Json(DischargeResponse {
@@ -629,12 +753,8 @@ async fn discharge_handler(
         }
         Ok(()) => {
             let payload = format!("patient={patient_id}|discharged=true");
-            let audit_seq = append_audit(
-                &state,
-                "patient_discharged",
-                &req.actor_id,
-                payload.as_bytes(),
-            );
+            let audit_seq =
+                append_audit(&state, "patient_discharged", &actor_id, payload.as_bytes());
             let _ = state.events_tx.send(WardEvent {
                 event_type: "patient_discharged".to_owned(),
                 patient_id: patient_id.clone(),
@@ -911,7 +1031,10 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
+    use ed25519_dalek::SigningKey;
     use http_body_util::BodyExt as _;
+    use rand_core::OsRng;
+    use security::{SmartJwtVerifier, mint_test_eddsa_jwt};
     use tower::ServiceExt as _;
 
     #[tokio::test]
@@ -1338,7 +1461,6 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let db_path = dir.path().join("clinical.redb");
 
-        // Boot #1: record venous compromise (opens alert, dual-signs audit #1, stores FHIR bundle)
         let first_pqc_fp: String;
         {
             let state1 =
@@ -1388,9 +1510,8 @@ mod tests {
             .expect("summary");
             assert_eq!(summary.checked_entries, 1);
             first_pqc_fp = summary.ml_dsa_65_public_key_sha256;
-        } // Boot #1 dropped completely (simulating ICU restart)
+        }
 
-        // Boot #2: re-open same redb file; verify PQC key continuity, 409 block, FHIR bundle & resolution
         {
             let state2 =
                 AppState::with_redb(Arc::new(CalibratedBaselinePort), &db_path).expect("boot 2");
@@ -1440,7 +1561,6 @@ mod tests {
             .expect("summary2");
             assert_eq!(summary2.ml_dsa_65_public_key_sha256, first_pqc_fp);
 
-            // Discharge MUST still be blocked with 409 across restart
             let blocked_res = app2
                 .clone()
                 .oneshot(
@@ -1455,7 +1575,6 @@ mod tests {
                 .expect("resp");
             assert_eq!(blocked_res.status(), StatusCode::CONFLICT);
 
-            // Persisted FHIR R4 bundle still available after restart
             let fhir_res = app2
                 .clone()
                 .oneshot(
@@ -1468,7 +1587,6 @@ mod tests {
                 .expect("resp");
             assert_eq!(fhir_res.status(), StatusCode::OK);
 
-            // Clinician resolves alerts with audit note -> discharge succeeds with 200
             let res_alerts = app2
                 .clone()
                 .oneshot(
@@ -1499,11 +1617,10 @@ mod tests {
             assert_eq!(ok_discharge.status(), StatusCode::OK);
         }
 
-        // Boot #3: verify offline tampering inside redb causes fail-closed startup rejection
         {
             let store = ClinicalStore::open(&db_path).expect("reopen store");
             let mut entries = store.load_audit_entries().expect("load entries");
-            assert_eq!(entries.len(), 4); // assess + blocked + resolve + discharge
+            assert_eq!(entries.len(), 4);
             entries[0].actor_id = "tampered-offline".to_owned();
             store
                 .persist_audit_entry(&entries[0])
@@ -1514,5 +1631,162 @@ mod tests {
             boot3.is_err(),
             "Server MUST fail closed when persisted audit entry is tampered offline"
         );
+    }
+
+    #[tokio::test]
+    async fn strict_smart_jwt_enforces_401_403_binds_audit_actor_and_enforces_cors() {
+        let sk = SigningKey::generate(&mut OsRng);
+        let verifier = SmartJwtVerifier::from_ed25519_bytes(
+            sk.verifying_key().to_bytes(),
+            "smart-auth-1",
+            "https://ehr.hospital.org",
+            "https://flapguard.hospital.org",
+        )
+        .expect("verifier");
+
+        let state = AppState::new_with_security(
+            Arc::new(CalibratedBaselinePort),
+            AuthPolicy::StrictSmartJwt(Arc::new(verifier)),
+            SecurityConfig {
+                allowed_origins: vec!["https://ward.hospital.org".to_owned()],
+            },
+        )
+        .expect("state");
+        let app = build_router(state.clone());
+
+        // 1. Public discovery + JWKS remain accessible without bearer token
+        let jwks_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/.well-known/jwks.json")
+                    .header("origin", "https://ward.hospital.org")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(jwks_res.status(), StatusCode::OK);
+        assert_eq!(
+            jwks_res
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
+            Some("https://ward.hospital.org")
+        );
+        let jwks_json: serde_json::Value = serde_json::from_slice(
+            &jwks_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("jwks");
+        assert_eq!(jwks_json["keys"].as_array().expect("keys").len(), 2);
+
+        // 2. Disallowed CORS origin receives NO Access-Control-Allow-Origin header
+        let bad_origin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .header("origin", "https://evil.example")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert!(
+            bad_origin
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none()
+        );
+
+        // 3. Missing bearer token on protected clinical endpoint -> 401
+        let eval_payload = serde_json::json!({
+            "patient_id": "SBX-SEC-1",
+            "actor_id": "spoofed-intern",
+            "hours_post_op": 12.0,
+            "flap_temp_c": 36.2,
+            "control_temp_c": 36.5,
+            "tissue_spo2_pct": 95.0,
+            "doppler_flow_cms": 19.0
+        });
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(eval_payload.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // 4. Valid JWT with insufficient SMART scope for discharge -> 403 Forbidden
+        let now = current_epoch_secs();
+        let read_only_tok = mint_test_eddsa_jwt(
+            &sk,
+            "smart-auth-1",
+            "EdDSA",
+            &serde_json::json!({
+                "iss": "https://ehr.hospital.org",
+                "aud": "https://flapguard.hospital.org",
+                "sub": "practitioner/dr-rao",
+                "exp": now + 300,
+                "scope": "patient/Observation.rs"
+            }),
+        );
+        let forbidden = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/patients/SBX-SEC-1/discharge")
+                    .header("content-type", "application/json")
+                    .header(header::AUTHORIZATION, format!("Bearer {read_only_tok}"))
+                    .body(Body::from(r#"{"actor_id":"spoofed-intern"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+        // 5. Valid clinical JWT succeeds & cryptographically binds audit actor_id to JWT `sub`
+        let clin_tok = mint_test_eddsa_jwt(
+            &sk,
+            "smart-auth-1",
+            "EdDSA",
+            &serde_json::json!({
+                "iss": "https://ehr.hospital.org",
+                "aud": "https://flapguard.hospital.org",
+                "sub": "practitioner/dr-rao",
+                "exp": now + 300,
+                "scope": "user/Observation.crus user/RiskAssessment.crus"
+            }),
+        );
+        let ok_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .header(header::AUTHORIZATION, format!("Bearer {clin_tok}"))
+                    .body(Body::from(eval_payload.to_string()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ok_res.status(), StatusCode::OK);
+
+        // Verify the PQC audit ledger recorded the cryptographically verified JWT subject, NOT "spoofed-intern"
+        let guard = state.ledger.lock().expect("ledger");
+        assert_eq!(guard.entries().len(), 1);
+        assert_eq!(guard.entries()[0].actor_id, "practitioner/dr-rao");
     }
 }
