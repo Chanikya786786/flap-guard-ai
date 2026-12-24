@@ -4,16 +4,17 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod observability;
 pub mod security;
 pub mod store;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::Path as FsPath;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -35,15 +36,18 @@ use flapguard_fhir::r4::{
 };
 use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
+use observability::{RateLimiter, ServerMetrics};
 use security::{
-    AuthError, AuthPolicy, AuthenticatedClinician, SecurityConfig, build_strict_cors_layer,
-    current_epoch_secs, ed25519_to_jwk, required_scopes_for_path,
+    AuthError, AuthPolicy, AuthenticatedClinician, KeystoreKek, SecurityConfig,
+    build_strict_cors_layer, current_epoch_secs, ed25519_to_jwk, required_scopes_for_path,
 };
 use serde::{Deserialize, Serialize};
-use store::{AtomicClinicalCommit, ClinicalStore, IdempotencyRecord};
+use store::{AtomicClinicalCommit, ClinicalStore, IdempotencyRecord, PatientAssessmentRecord};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+
+const DEFAULT_IDEMPOTENCY_TTL_SECS: u64 = 86_400;
 
 /// Runtime-agnostic inference boundary mirroring `v3/contracts/wit/flapguard.wit`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -173,6 +177,7 @@ pub struct ClinicalLedgerState {
     pub ledger: DualSignedLedger,
     pub open_alerts: HashMap<String, u32>,
     pub latest_fhir_bundles: HashMap<String, serde_json::Value>,
+    pub patient_history: HashMap<String, Vec<PatientAssessmentRecord>>,
     pub idempotency_cache: HashMap<String, IdempotencyRecord>,
 }
 
@@ -180,11 +185,23 @@ pub struct AppState {
     pub inference: Arc<dyn InferencePort>,
     pub clinical: Mutex<ClinicalLedgerState>,
     pub store: Option<ClinicalStore>,
+    pub keystore_mode: String,
     pub events_tx: broadcast::Sender<WardEvent>,
     pub mondrian_quantiles: [f64; 3],
     pub public_base_url: String,
     pub auth_policy: AuthPolicy,
     pub security_config: SecurityConfig,
+    pub idempotency_ttl_secs: u64,
+    pub rate_limiter: RateLimiter,
+    pub metrics: ServerMetrics,
+}
+
+fn idempotency_ttl_from_env() -> u64 {
+    std::env::var("FLAPGUARD_IDEMPOTENCY_TTL_SECS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(DEFAULT_IDEMPOTENCY_TTL_SECS)
 }
 
 impl AppState {
@@ -212,14 +229,19 @@ impl AppState {
                 ledger,
                 open_alerts: HashMap::new(),
                 latest_fhir_bundles: HashMap::new(),
+                patient_history: HashMap::new(),
                 idempotency_cache: HashMap::new(),
             }),
             store: None,
+            keystore_mode: "ephemeral-in-memory".to_owned(),
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
             public_base_url,
             auth_policy,
             security_config,
+            idempotency_ttl_secs: idempotency_ttl_from_env(),
+            rate_limiter: RateLimiter::from_env(),
+            metrics: ServerMetrics::default(),
         }))
     }
 
@@ -228,29 +250,70 @@ impl AppState {
         inference: Arc<dyn InferencePort>,
         db_path: impl AsRef<FsPath>,
     ) -> Result<Arc<Self>, String> {
-        Self::with_redb_and_security(
+        Self::with_redb_full(
             inference,
             db_path,
             AuthPolicy::LocalDevLoopbackOnly,
             SecurityConfig::from_env(),
+            &KeystoreKek::DevLoopbackPlaintext,
+            idempotency_ttl_from_env(),
+            RateLimiter::from_env(),
         )
     }
 
-    /// Production ACID persistent state with explicit SMART OAuth2 JWT & CORS hardening.
+    /// Backwards-compatible constructor using loopback dev keystore unless overridden via `with_redb_full`.
     pub fn with_redb_and_security(
         inference: Arc<dyn InferencePort>,
         db_path: impl AsRef<FsPath>,
         auth_policy: AuthPolicy,
         security_config: SecurityConfig,
     ) -> Result<Arc<Self>, String> {
+        Self::with_redb_full(
+            inference,
+            db_path,
+            auth_policy,
+            security_config,
+            &KeystoreKek::DevLoopbackPlaintext,
+            idempotency_ttl_from_env(),
+            RateLimiter::from_env(),
+        )
+    }
+
+    /// Full production ACID persistent state with AES-256-GCM envelope keystore sealing,
+    /// startup idempotency TTL pruning, SMART OAuth2 JWT enforcement, and bounded rate limiting.
+    pub fn with_redb_full(
+        inference: Arc<dyn InferencePort>,
+        db_path: impl AsRef<FsPath>,
+        auth_policy: AuthPolicy,
+        security_config: SecurityConfig,
+        kek: &KeystoreKek,
+        idempotency_ttl_secs: u64,
+        rate_limiter: RateLimiter,
+    ) -> Result<Arc<Self>, String> {
         let store = ClinicalStore::open(db_path)?;
-        let keys = store.load_or_create_keys()?;
+        let keys = store.load_or_create_keys(kek)?;
         let entries = store.load_audit_entries()?;
         let ledger = DualSignedLedger::from_key_material_and_entries(keys, entries)
             .map_err(|e| format!("Persisted PQC audit chain integrity failure: {e:?}"))?;
         let open_alerts = store.load_open_alerts()?;
         let latest_fhir_bundles = store.load_fhir_bundles()?;
-        let idempotency_cache = store.load_idempotency_records()?;
+        let patient_history = store.load_patient_history()?;
+        let mut idempotency_cache = store.load_idempotency_records()?;
+
+        let now_secs = current_epoch_secs();
+        let ttl = idempotency_ttl_secs.max(1);
+        let expired: Vec<String> = idempotency_cache
+            .iter()
+            .filter(|(_, r)| is_idempotency_expired(r, now_secs, ttl))
+            .map(|(k, _)| k.clone())
+            .collect();
+        if !expired.is_empty() {
+            store.prune_idempotency_keys(&expired)?;
+            for k in &expired {
+                idempotency_cache.remove(k);
+            }
+        }
+
         let (events_tx, _) = broadcast::channel(128);
         let public_base_url = std::env::var("FLAPGUARD_PUBLIC_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
@@ -261,14 +324,19 @@ impl AppState {
                 ledger,
                 open_alerts,
                 latest_fhir_bundles,
+                patient_history,
                 idempotency_cache,
             }),
             store: Some(store),
+            keystore_mode: kek.mode_label().to_owned(),
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
             public_base_url,
             auth_policy,
             security_config,
+            idempotency_ttl_secs: ttl,
+            rate_limiter,
+            metrics: ServerMetrics::default(),
         }))
     }
 
@@ -365,10 +433,55 @@ pub struct HealthResponse {
     pub safety_kernel: String,
     pub inference_port: String,
     pub persistence: String,
+    pub keystore_mode: String,
     pub auth_mode: String,
     pub pqc_audit: String,
     pub audit_entries: usize,
     pub audit_intact: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PatientRosterSummary {
+    pub patient_id: String,
+    pub open_alerts: u32,
+    pub assessment_count: usize,
+    pub latest_outcome: Option<String>,
+    pub latest_conformal_set: Vec<String>,
+    pub last_audit_seq: u64,
+    pub last_timestamp_epoch_ms: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WardRosterResponse {
+    pub total_patients: usize,
+    pub patients: Vec<PatientRosterSummary>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PatientHistoryResponse {
+    pub patient_id: String,
+    pub open_alerts: u32,
+    pub total_assessments: usize,
+    pub assessments: Vec<PatientAssessmentRecord>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditEntriesQuery {
+    #[serde(default)]
+    pub after_seq: u64,
+    #[serde(default = "default_audit_page_limit")]
+    pub limit: usize,
+}
+
+fn default_audit_page_limit() -> usize {
+    100
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AuditEntriesPageResponse {
+    pub total_entries: usize,
+    pub returned: usize,
+    pub entries: Vec<AuditEntry>,
 }
 
 pub fn build_router(state: Arc<AppState>) -> Router {
@@ -389,6 +502,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/v3/assessments/evaluate",
             post(evaluate_assessment_handler),
         )
+        .route("/v3/patients", get(ward_roster_handler))
+        .route(
+            "/v3/patients/{patient_id}/assessments",
+            get(patient_history_handler),
+        )
         .route(
             "/v3/patients/{patient_id}/alerts/resolve",
             post(resolve_alerts_handler),
@@ -398,8 +516,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             post(discharge_handler),
         )
         .route("/v3/audit/verify", get(verify_audit_handler))
+        .route("/v3/audit/entries", get(audit_entries_handler))
         .route("/v3/compliance/cbom", get(cbom_handler))
         .route("/v3/stream", get(sse_stream_handler))
+        .route("/metrics", get(metrics_handler))
         .route(
             "/fhir/Patient/{patient_id}/$perfusion-bundle",
             get(fhir_patient_bundle_handler),
@@ -411,22 +531,33 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v3/dsp/doppler", post(analyze_doppler_handler))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024));
 
-    let protected_routes =
-        clinical_protected
-            .merge(dsp_protected)
-            .route_layer(middleware::from_fn_with_state(
-                state.clone(),
-                smart_auth_middleware,
-            ));
+    let protected_routes = clinical_protected
+        .merge(dsp_protected)
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            rate_limit_middleware,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            smart_auth_middleware,
+        ));
 
     public_routes
         .merge(protected_routes)
-        .layer(middleware::from_fn(security_headers_middleware))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            telemetry_and_security_headers_middleware,
+        ))
         .layer(cors)
         .with_state(state)
 }
 
-async fn security_headers_middleware(req: Request, next: Next) -> Response {
+async fn telemetry_and_security_headers_middleware(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    state.metrics.inc_requests();
     let is_sse = req.uri().path().starts_with("/v3/stream");
     let mut res = next.run(req).await;
     let headers = res.headers_mut();
@@ -450,6 +581,42 @@ async fn security_headers_middleware(req: Request, next: Next) -> Response {
     res
 }
 
+async fn rate_limit_middleware(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let client_key = req
+        .extensions()
+        .get::<AuthenticatedClinician>()
+        .map(|c| format!("sub:{}", c.subject))
+        .or_else(|| {
+            req.headers()
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split(',').next())
+                .map(|ip| format!("ip:{}", ip.trim()))
+        })
+        .unwrap_or_else(|| "local-default".to_owned());
+
+    if let Err(retry_after) = state.rate_limiter.check(&client_key) {
+        state.metrics.inc_rate_limited();
+        let retry_val = HeaderValue::from_str(&retry_after.to_string())
+            .unwrap_or_else(|_| HeaderValue::from_static("60"));
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, retry_val)],
+            Json(serde_json::json!({
+                "error": "rate_limit_exceeded",
+                "retry_after_secs": retry_after
+            })),
+        )
+            .into_response();
+    }
+
+    next.run(req).await
+}
+
 async fn smart_auth_middleware(
     State(state): State<Arc<AppState>>,
     mut req: Request,
@@ -468,16 +635,21 @@ async fn smart_auth_middleware(
         .filter(|s| !s.is_empty());
 
     let Some(token) = bearer else {
+        state.metrics.inc_auth_rejected();
         return auth_error_response(StatusCode::UNAUTHORIZED, &AuthError::MissingBearerToken);
     };
 
     let clinician = match verifier.verify_token(token, current_epoch_secs()) {
         Ok(c) => c,
-        Err(err) => return auth_error_response(StatusCode::UNAUTHORIZED, &err),
+        Err(err) => {
+            state.metrics.inc_auth_rejected();
+            return auth_error_response(StatusCode::UNAUTHORIZED, &err);
+        }
     };
 
     let required = required_scopes_for_path(req.uri().path());
     if !clinician.has_any_scope(required) {
+        state.metrics.inc_auth_rejected();
         return auth_error_response(
             StatusCode::FORBIDDEN,
             &AuthError::InsufficientScope { required },
@@ -527,15 +699,39 @@ fn extract_scoped_idempotency_key(headers: &HeaderMap, route_scope: &str) -> Opt
         .map(|k| format!("{route_scope}:{k}"))
 }
 
+fn is_idempotency_expired(rec: &IdempotencyRecord, now_secs: u64, ttl_secs: u64) -> bool {
+    rec.created_epoch_secs > 0 && now_secs.saturating_sub(rec.created_epoch_secs) >= ttl_secs
+}
+
+fn collect_expired_idempotency_keys(
+    guard: &ClinicalLedgerState,
+    now_secs: u64,
+    ttl_secs: u64,
+) -> Vec<String> {
+    guard
+        .idempotency_cache
+        .iter()
+        .filter(|(_, r)| is_idempotency_expired(r, now_secs, ttl_secs))
+        .take(64)
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
 fn check_idempotency_hit(
     guard: &ClinicalLedgerState,
     scoped_key: Option<&str>,
     payload_fp: Option<&str>,
+    now_secs: u64,
+    ttl_secs: u64,
+    metrics: &ServerMetrics,
 ) -> Option<Response> {
     let (Some(key), Some(fp)) = (scoped_key, payload_fp) else {
         return None;
     };
     let existing = guard.idempotency_cache.get(key)?;
+    if is_idempotency_expired(existing, now_secs, ttl_secs) {
+        return None;
+    }
     if existing.payload_sha256 != fp {
         return Some(
             (
@@ -548,6 +744,7 @@ fn check_idempotency_hit(
                 .into_response(),
         );
     }
+    metrics.inc_idempotent_replays();
     let status = StatusCode::from_u16(existing.status_code).unwrap_or(StatusCode::OK);
     Some(
         (
@@ -611,16 +808,18 @@ fn assessment_fingerprint(actor_id: &str, req: &EvaluateAssessmentRequest) -> St
     sha256_hex(&bytes)
 }
 
+/// Constant-time O(1) liveness probe (zero O(N) ML-DSA-65 stalls under load).
 async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let (entries, intact) = match state.clinical.lock() {
-        Ok(guard) => match guard.ledger.verify_chain() {
-            Ok(v) => (v.checked_entries, v.intact),
-            Err(_) => (guard.ledger.entries().len(), false),
-        },
-        Err(_) => (0, false),
-    };
+    let (entries, intact) = state
+        .clinical
+        .lock()
+        .map_or((0, false), |g| g.ledger.head_integrity_o1());
     Json(HealthResponse {
-        status: "ok".to_owned(),
+        status: if intact {
+            "ok".to_owned()
+        } else {
+            "degraded".to_owned()
+        },
         safety_kernel: "flapguard-core-no_std-v3".to_owned(),
         inference_port: state.inference.model_id().to_owned(),
         persistence: if state.store.is_some() {
@@ -628,11 +827,30 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse
         } else {
             "in-memory".to_owned()
         },
+        keystore_mode: state.keystore_mode.clone(),
         auth_mode: state.auth_policy.mode_label().to_owned(),
         pqc_audit: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65".to_owned(),
         audit_entries: entries,
         audit_intact: intact,
     })
+}
+
+async fn metrics_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let (audit_entries, open_patients) = state.clinical.lock().map_or((0, 0), |g| {
+        let open = g.open_alerts.values().filter(|&&c| c > 0).count();
+        (g.ledger.entries().len(), open)
+    });
+    let body = state
+        .metrics
+        .render_prometheus(audit_entries, open_patients);
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+        )],
+        body,
+    )
 }
 
 async fn jwks_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -646,9 +864,101 @@ async fn jwks_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         }
     }
     if let AuthPolicy::StrictSmartJwt(ref verifier) = state.auth_policy {
-        keys.push(verifier.jwk());
+        keys.extend(verifier.jwks());
     }
     Json(serde_json::json!({ "keys": keys }))
+}
+
+async fn ward_roster_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let Ok(guard) = state.clinical.lock() else {
+        return internal_error_response("clinical_state_lock_poisoned");
+    };
+    let mut patient_ids: HashSet<&str> = HashSet::new();
+    for k in guard.patient_history.keys() {
+        patient_ids.insert(k.as_str());
+    }
+    for k in guard.open_alerts.keys() {
+        patient_ids.insert(k.as_str());
+    }
+
+    let mut patients: Vec<PatientRosterSummary> = patient_ids
+        .into_iter()
+        .map(|pid| {
+            let open_alerts = guard.open_alerts.get(pid).copied().unwrap_or(0);
+            let hist = guard.patient_history.get(pid);
+            let latest = hist.and_then(|v| v.last());
+            PatientRosterSummary {
+                patient_id: pid.to_owned(),
+                open_alerts,
+                assessment_count: hist.map_or(0, Vec::len),
+                latest_outcome: latest.map(|r| r.outcome.clone()),
+                latest_conformal_set: latest.map_or_else(Vec::new, |r| r.conformal_set.clone()),
+                last_audit_seq: latest.map_or(0, |r| r.audit_seq),
+                last_timestamp_epoch_ms: latest.map_or(0, |r| r.timestamp_epoch_ms),
+            }
+        })
+        .collect();
+
+    patients.sort_by(|a, b| {
+        b.open_alerts
+            .cmp(&a.open_alerts)
+            .then_with(|| b.last_audit_seq.cmp(&a.last_audit_seq))
+            .then_with(|| a.patient_id.cmp(&b.patient_id))
+    });
+
+    (
+        StatusCode::OK,
+        Json(WardRosterResponse {
+            total_patients: patients.len(),
+            patients,
+        }),
+    )
+        .into_response()
+}
+
+async fn patient_history_handler(
+    State(state): State<Arc<AppState>>,
+    Path(patient_id): Path<String>,
+) -> impl IntoResponse {
+    let Ok(guard) = state.clinical.lock() else {
+        return internal_error_response("clinical_state_lock_poisoned");
+    };
+    let assessments = guard
+        .patient_history
+        .get(&patient_id)
+        .cloned()
+        .unwrap_or_default();
+    let open_alerts = guard.open_alerts.get(&patient_id).copied().unwrap_or(0);
+    (
+        StatusCode::OK,
+        Json(PatientHistoryResponse {
+            patient_id,
+            open_alerts,
+            total_assessments: assessments.len(),
+            assessments,
+        }),
+    )
+        .into_response()
+}
+
+async fn audit_entries_handler(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<AuditEntriesQuery>,
+) -> impl IntoResponse {
+    let Ok(guard) = state.clinical.lock() else {
+        return internal_error_response("clinical_state_lock_poisoned");
+    };
+    let total_entries = guard.ledger.entries().len();
+    let entries = guard.ledger.entries_page(q.after_seq, q.limit);
+    (
+        StatusCode::OK,
+        Json(AuditEntriesPageResponse {
+            total_entries,
+            returned: entries.len(),
+            entries,
+        }),
+    )
+        .into_response()
 }
 
 async fn evaluate_assessment_handler(
@@ -662,16 +972,21 @@ async fn evaluate_assessment_handler(
     let payload_fp = scoped_key
         .as_ref()
         .map(|_| assessment_fingerprint(&actor_id, &req));
+    let now_secs = current_epoch_secs();
 
-    // Fast pre-check before running neural network inference
     if let Ok(guard) = state.clinical.lock()
-        && let Some(replay) =
-            check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
+        && let Some(replay) = check_idempotency_hit(
+            &guard,
+            scoped_key.as_deref(),
+            payload_fp.as_deref(),
+            now_secs,
+            state.idempotency_ttl_secs,
+            &state.metrics,
+        )
     {
         return replay;
     }
 
-    // Pure CPU evaluation + ONNX inference outside the state lock (zero lock contention)
     let gate = evaluate_physiological_gate(RawVitals {
         flap_temp_c: req.flap_temp_c,
         control_temp_c: req.control_temp_c,
@@ -707,175 +1022,240 @@ async fn evaluate_assessment_handler(
         }
     };
 
-    // Single critical section: re-check idempotency (zero TOCTOU), prepare PQC audit entry,
-    // commit ALL tables in ONE atomic redb transaction, then commit memory & fan out SSE.
     let mut guard = match state.clinical.lock() {
         Ok(g) => g,
         Err(_) => return internal_error_response("clinical_state_lock_poisoned"),
     };
 
-    if let Some(replay) =
-        check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
-    {
+    if let Some(replay) = check_idempotency_hit(
+        &guard,
+        scoped_key.as_deref(),
+        payload_fp.as_deref(),
+        now_secs,
+        state.idempotency_ttl_secs,
+        &state.metrics,
+    ) {
         return replay;
     }
 
-    let (status, body_json, prepared_entry, next_alerts, fhir_bundle, ward_event) =
-        match precomputed {
-            Err(code) => {
-                let code_str = artifact_label(code).to_owned();
-                let payload = format!("patient={}|artifact={code_str}", req.patient_id);
-                let Ok(entry) = guard.ledger.prepare_entry(
-                    "sensor_artifact_suppressed",
-                    &actor_id,
-                    payload.as_bytes(),
-                ) else {
-                    return internal_error_response("audit_signing_failed");
-                };
-                let open_alerts = guard.open_alerts.get(&req.patient_id).copied().unwrap_or(0);
-                let audit_seq = entry.seq;
-                let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
-                    patient_id: req.patient_id.clone(),
-                    actor_id: actor_id.clone(),
-                    assessment_id: format!("{}-{audit_seq}", req.patient_id),
-                    effective_epoch_ms: now_epoch_ms(),
-                    validated_vitals: None,
-                    flap_temp_c: req.flap_temp_c,
-                    control_temp_c: req.control_temp_c,
-                    artifact_code: Some(code_str.clone()),
-                    conformal_set: Vec::new(),
-                    ambiguous: false,
-                    abstained_ood: false,
-                    next_best_check: None,
-                    model_id: None,
-                    audit_seq,
-                });
-                let resp = EvaluateAssessmentResponse {
-                    outcome: "artifact".to_owned(),
-                    alarm_suppressed: true,
-                    artifact_code: Some(code_str.clone()),
-                    model_id: None,
-                    conformal_set: Vec::new(),
-                    ambiguous: false,
-                    abstained_ood: false,
-                    next_best_check: None,
-                    open_alerts_for_patient: open_alerts,
-                    audit_seq,
-                };
-                let body = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
-                let ev = WardEvent {
-                    event_type: "sensor_artifact".to_owned(),
-                    patient_id: req.patient_id.clone(),
-                    summary: format!("Artifact suppressed: {code_str}"),
-                    audit_seq,
-                };
-                (StatusCode::OK, body, entry, None, bundle, ev)
+    let effective_ms = now_epoch_ms();
+    let (
+        status,
+        body_json,
+        prepared_entry,
+        next_alerts,
+        fhir_bundle,
+        history_rec,
+        ward_event,
+        was_artifact,
+    ) = match precomputed {
+        Err(code) => {
+            let code_str = artifact_label(code).to_owned();
+            let payload = format!("patient={}|artifact={code_str}", req.patient_id);
+            let Ok(entry) = guard.ledger.prepare_entry(
+                "sensor_artifact_suppressed",
+                &actor_id,
+                payload.as_bytes(),
+            ) else {
+                return internal_error_response("audit_signing_failed");
+            };
+            let open_alerts = guard.open_alerts.get(&req.patient_id).copied().unwrap_or(0);
+            let audit_seq = entry.seq;
+            let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+                patient_id: req.patient_id.clone(),
+                actor_id: actor_id.clone(),
+                assessment_id: format!("{}-{audit_seq}", req.patient_id),
+                effective_epoch_ms: effective_ms,
+                validated_vitals: None,
+                flap_temp_c: req.flap_temp_c,
+                control_temp_c: req.control_temp_c,
+                artifact_code: Some(code_str.clone()),
+                conformal_set: Vec::new(),
+                ambiguous: false,
+                abstained_ood: false,
+                next_best_check: None,
+                model_id: None,
+                audit_seq,
+            });
+            let hist = PatientAssessmentRecord {
+                audit_seq,
+                timestamp_epoch_ms: effective_ms,
+                patient_id: req.patient_id.clone(),
+                actor_id: actor_id.clone(),
+                hours_post_op: req.hours_post_op,
+                flap_temp_c: req.flap_temp_c,
+                control_temp_c: req.control_temp_c,
+                temp_delta_c: None,
+                tissue_spo2_pct: req.tissue_spo2_pct,
+                doppler_flow_cms: req.doppler_flow_cms,
+                outcome: "artifact".to_owned(),
+                artifact_code: Some(code_str.clone()),
+                model_id: None,
+                conformal_set: Vec::new(),
+                ambiguous: false,
+                abstained_ood: false,
+                next_best_check: None,
+                open_alerts_after: open_alerts,
+            };
+            let resp = EvaluateAssessmentResponse {
+                outcome: "artifact".to_owned(),
+                alarm_suppressed: true,
+                artifact_code: Some(code_str.clone()),
+                model_id: None,
+                conformal_set: Vec::new(),
+                ambiguous: false,
+                abstained_ood: false,
+                next_best_check: None,
+                open_alerts_for_patient: open_alerts,
+                audit_seq,
+            };
+            let body = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+            let ev = WardEvent {
+                event_type: "sensor_artifact".to_owned(),
+                patient_id: req.patient_id.clone(),
+                summary: format!("Artifact suppressed: {code_str}"),
+                audit_seq,
+            };
+            (StatusCode::OK, body, entry, None, bundle, hist, ev, true)
+        }
+
+        Ok((validated, scores, conf)) => {
+            let mut avail_bits = 0_u8;
+            if validated.temp_delta_c.is_some() {
+                avail_bits |= modality_bits::BILATERAL_TEMP;
+            }
+            if validated.tissue_spo2_pct.is_some() {
+                avail_bits |= modality_bits::TISSUE_SPO2;
+            }
+            if validated.doppler_flow_cms.is_some() {
+                avail_bits |= modality_bits::DOPPLER_FLOW;
+            }
+            if req.has_raw_photo {
+                avail_bits |= modality_bits::RAW_PHOTO;
+            }
+            if req.has_video_rppg || req.rppg_features.is_some() {
+                avail_bits |= modality_bits::VIDEO_RPPG;
+            }
+            if req.has_doppler_audio || req.audio_features.is_some() {
+                avail_bits |= modality_bits::DOPPLER_AUDIO;
             }
 
-            Ok((validated, scores, conf)) => {
-                let mut avail_bits = 0_u8;
-                if validated.temp_delta_c.is_some() {
-                    avail_bits |= modality_bits::BILATERAL_TEMP;
+            let (cset_labels, ambiguous, abstained_ood, next_check, should_alert) = match conf {
+                ConformalDecision::Calibrated { mask, ambiguous } => {
+                    let labels = mask_labels(mask);
+                    let rec = recommend_next_best_check(mask, avail_bits).map(check_label);
+                    let alert =
+                        mask.contains(ClassMask::VENOUS) || mask.contains(ClassMask::ARTERIAL);
+                    (labels, ambiguous, false, rec, alert)
                 }
-                if validated.tissue_spo2_pct.is_some() {
-                    avail_bits |= modality_bits::TISSUE_SPO2;
-                }
-                if validated.doppler_flow_cms.is_some() {
-                    avail_bits |= modality_bits::DOPPLER_FLOW;
-                }
-                if req.has_raw_photo {
-                    avail_bits |= modality_bits::RAW_PHOTO;
-                }
-                if req.has_video_rppg || req.rppg_features.is_some() {
-                    avail_bits |= modality_bits::VIDEO_RPPG;
-                }
-                if req.has_doppler_audio || req.audio_features.is_some() {
-                    avail_bits |= modality_bits::DOPPLER_AUDIO;
-                }
+                ConformalDecision::AbstainOutOfDistribution => (
+                    Vec::new(),
+                    true,
+                    true,
+                    Some("urgent_bedside_surgeon_exam".to_owned()),
+                    true,
+                ),
+            };
 
-                let (cset_labels, ambiguous, abstained_ood, next_check, should_alert) = match conf {
-                    ConformalDecision::Calibrated { mask, ambiguous } => {
-                        let labels = mask_labels(mask);
-                        let rec = recommend_next_best_check(mask, avail_bits).map(check_label);
-                        let alert =
-                            mask.contains(ClassMask::VENOUS) || mask.contains(ClassMask::ARTERIAL);
-                        (labels, ambiguous, false, rec, alert)
-                    }
-                    ConformalDecision::AbstainOutOfDistribution => (
-                        Vec::new(),
-                        true,
-                        true,
-                        Some("urgent_bedside_surgeon_exam".to_owned()),
-                        true,
-                    ),
-                };
+            let current_alerts = guard.open_alerts.get(&req.patient_id).copied().unwrap_or(0);
+            let next_count = if should_alert {
+                current_alerts.saturating_add(1)
+            } else {
+                current_alerts
+            };
+            let alert_write = if should_alert { Some(next_count) } else { None };
 
-                let current_alerts = guard.open_alerts.get(&req.patient_id).copied().unwrap_or(0);
-                let next_count = if should_alert {
-                    current_alerts.saturating_add(1)
-                } else {
-                    current_alerts
-                };
-                let alert_write = if should_alert { Some(next_count) } else { None };
+            let payload = format!(
+                "patient={}|model={}|cset={:?}|ood={:.3}|alert={should_alert}",
+                req.patient_id,
+                state.inference.model_id(),
+                cset_labels,
+                scores.ood_distance
+            );
+            let Ok(entry) =
+                guard
+                    .ledger
+                    .prepare_entry("clinical_assessment", &actor_id, payload.as_bytes())
+            else {
+                return internal_error_response("audit_signing_failed");
+            };
+            let audit_seq = entry.seq;
+            let outcome_str = if abstained_ood {
+                "abstained_ood".to_owned()
+            } else {
+                "evaluated".to_owned()
+            };
+            let model_tag = state.inference.model_id().to_owned();
+            let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+                patient_id: req.patient_id.clone(),
+                actor_id: actor_id.clone(),
+                assessment_id: format!("{}-{audit_seq}", req.patient_id),
+                effective_epoch_ms: effective_ms,
+                validated_vitals: Some(validated),
+                flap_temp_c: req.flap_temp_c,
+                control_temp_c: req.control_temp_c,
+                artifact_code: None,
+                conformal_set: cset_labels.clone(),
+                ambiguous,
+                abstained_ood,
+                next_best_check: next_check.clone(),
+                model_id: Some(model_tag.clone()),
+                audit_seq,
+            });
+            let hist = PatientAssessmentRecord {
+                audit_seq,
+                timestamp_epoch_ms: effective_ms,
+                patient_id: req.patient_id.clone(),
+                actor_id: actor_id.clone(),
+                hours_post_op: req.hours_post_op,
+                flap_temp_c: req.flap_temp_c,
+                control_temp_c: req.control_temp_c,
+                temp_delta_c: validated.temp_delta_c,
+                tissue_spo2_pct: validated.tissue_spo2_pct,
+                doppler_flow_cms: validated.doppler_flow_cms,
+                outcome: outcome_str.clone(),
+                artifact_code: None,
+                model_id: Some(model_tag.clone()),
+                conformal_set: cset_labels.clone(),
+                ambiguous,
+                abstained_ood,
+                next_best_check: next_check.clone(),
+                open_alerts_after: next_count,
+            };
+            let resp = EvaluateAssessmentResponse {
+                outcome: outcome_str,
+                alarm_suppressed: false,
+                artifact_code: None,
+                model_id: Some(model_tag),
+                conformal_set: cset_labels.clone(),
+                ambiguous,
+                abstained_ood,
+                next_best_check: next_check,
+                open_alerts_for_patient: next_count,
+                audit_seq,
+            };
+            let body = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+            let ev = WardEvent {
+                event_type: "assessment_evaluated".to_owned(),
+                patient_id: req.patient_id.clone(),
+                summary: format!("Set={cset_labels:?} open_alerts={next_count}"),
+                audit_seq,
+            };
+            (
+                StatusCode::OK,
+                body,
+                entry,
+                alert_write,
+                bundle,
+                hist,
+                ev,
+                false,
+            )
+        }
+    };
 
-                let payload = format!(
-                    "patient={}|model={}|cset={:?}|ood={:.3}|alert={should_alert}",
-                    req.patient_id,
-                    state.inference.model_id(),
-                    cset_labels,
-                    scores.ood_distance
-                );
-                let Ok(entry) = guard.ledger.prepare_entry(
-                    "clinical_assessment",
-                    &actor_id,
-                    payload.as_bytes(),
-                ) else {
-                    return internal_error_response("audit_signing_failed");
-                };
-                let audit_seq = entry.seq;
-                let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
-                    patient_id: req.patient_id.clone(),
-                    actor_id: actor_id.clone(),
-                    assessment_id: format!("{}-{audit_seq}", req.patient_id),
-                    effective_epoch_ms: now_epoch_ms(),
-                    validated_vitals: Some(validated),
-                    flap_temp_c: req.flap_temp_c,
-                    control_temp_c: req.control_temp_c,
-                    artifact_code: None,
-                    conformal_set: cset_labels.clone(),
-                    ambiguous,
-                    abstained_ood,
-                    next_best_check: next_check.clone(),
-                    model_id: Some(state.inference.model_id().to_owned()),
-                    audit_seq,
-                });
-                let resp = EvaluateAssessmentResponse {
-                    outcome: if abstained_ood {
-                        "abstained_ood".to_owned()
-                    } else {
-                        "evaluated".to_owned()
-                    },
-                    alarm_suppressed: false,
-                    artifact_code: None,
-                    model_id: Some(state.inference.model_id().to_owned()),
-                    conformal_set: cset_labels.clone(),
-                    ambiguous,
-                    abstained_ood,
-                    next_best_check: next_check,
-                    open_alerts_for_patient: next_count,
-                    audit_seq,
-                };
-                let body = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
-                let ev = WardEvent {
-                    event_type: "assessment_evaluated".to_owned(),
-                    patient_id: req.patient_id.clone(),
-                    summary: format!("Set={cset_labels:?} open_alerts={next_count}"),
-                    audit_seq,
-                };
-                (StatusCode::OK, body, entry, alert_write, bundle, ev)
-            }
-        };
-
+    let expired_keys =
+        collect_expired_idempotency_keys(&guard, now_secs, state.idempotency_ttl_secs);
     let idemp_record = match (&scoped_key, &payload_fp) {
         (Some(k), Some(fp)) => Some((
             k.clone(),
@@ -883,18 +1263,20 @@ async fn evaluate_assessment_handler(
                 payload_sha256: fp.clone(),
                 status_code: status.as_u16(),
                 response_json: body_json.clone(),
+                created_epoch_secs: now_secs,
             },
         )),
         _ => None,
     };
 
-    // Atomic single-transaction persistence BEFORE mutating in-memory state (fail-closed)
     if let Some(store) = &state.store {
         let batch = AtomicClinicalCommit {
             audit_entry: Some(&prepared_entry),
             open_alerts: next_alerts.map(|c| (req.patient_id.as_str(), c)),
             fhir_bundle: Some((req.patient_id.as_str(), &fhir_bundle)),
+            history_record: Some(&history_rec),
             idempotency: idemp_record.as_ref().map(|(k, r)| (k.as_str(), r)),
+            expired_idempotency_keys: &expired_keys,
         };
         if let Err(err) = store.commit_atomic(batch) {
             return internal_error_response(&format!("acid_persistence_failed: {err}"));
@@ -910,12 +1292,25 @@ async fn evaluate_assessment_handler(
     guard
         .latest_fhir_bundles
         .insert(req.patient_id.clone(), fhir_bundle);
+    guard
+        .patient_history
+        .entry(req.patient_id.clone())
+        .or_default()
+        .push(history_rec);
+    for exp_k in &expired_keys {
+        guard.idempotency_cache.remove(exp_k);
+    }
     if let Some((k, r)) = idemp_record {
         guard.idempotency_cache.insert(k, r);
     }
     drop(guard);
 
+    state.metrics.inc_assessments();
+    if was_artifact {
+        state.metrics.inc_artifacts_suppressed();
+    }
     let _ = state.events_tx.send(ward_event);
+
     (
         status,
         [(
@@ -948,14 +1343,20 @@ async fn resolve_alerts_handler(
     let payload_fp = scoped_key.as_ref().map(|_| {
         sha256_hex(format!("{actor_id}|{patient_id}|{}", req.clinical_note.trim()).as_bytes())
     });
+    let now_secs = current_epoch_secs();
 
     let mut guard = match state.clinical.lock() {
         Ok(g) => g,
         Err(_) => return internal_error_response("clinical_state_lock_poisoned"),
     };
-    if let Some(replay) =
-        check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
-    {
+    if let Some(replay) = check_idempotency_hit(
+        &guard,
+        scoped_key.as_deref(),
+        payload_fp.as_deref(),
+        now_secs,
+        state.idempotency_ttl_secs,
+        &state.metrics,
+    ) {
         return replay;
     }
 
@@ -978,6 +1379,8 @@ async fn resolve_alerts_handler(
         audit_seq,
     };
     let body_json = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+    let expired_keys =
+        collect_expired_idempotency_keys(&guard, now_secs, state.idempotency_ttl_secs);
     let idemp_record = match (&scoped_key, &payload_fp) {
         (Some(k), Some(fp)) => Some((
             k.clone(),
@@ -985,6 +1388,7 @@ async fn resolve_alerts_handler(
                 payload_sha256: fp.clone(),
                 status_code: StatusCode::OK.as_u16(),
                 response_json: body_json.clone(),
+                created_epoch_secs: now_secs,
             },
         )),
         _ => None,
@@ -995,7 +1399,9 @@ async fn resolve_alerts_handler(
             audit_entry: Some(&entry),
             open_alerts: Some((patient_id.as_str(), 0)),
             fhir_bundle: None,
+            history_record: None,
             idempotency: idemp_record.as_ref().map(|(k, r)| (k.as_str(), r)),
+            expired_idempotency_keys: &expired_keys,
         };
         if let Err(err) = store.commit_atomic(batch) {
             return internal_error_response(&format!("acid_persistence_failed: {err}"));
@@ -1006,6 +1412,9 @@ async fn resolve_alerts_handler(
         return internal_error_response("audit_commit_failed");
     }
     guard.open_alerts.insert(patient_id.clone(), 0);
+    for exp_k in &expired_keys {
+        guard.idempotency_cache.remove(exp_k);
+    }
     if let Some((k, r)) = idemp_record {
         guard.idempotency_cache.insert(k, r);
     }
@@ -1041,14 +1450,20 @@ async fn discharge_handler(
     let payload_fp = scoped_key
         .as_ref()
         .map(|_| sha256_hex(format!("{actor_id}|{patient_id}|discharge").as_bytes()));
+    let now_secs = current_epoch_secs();
 
     let mut guard = match state.clinical.lock() {
         Ok(g) => g,
         Err(_) => return internal_error_response("clinical_state_lock_poisoned"),
     };
-    if let Some(replay) =
-        check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
-    {
+    if let Some(replay) = check_idempotency_hit(
+        &guard,
+        scoped_key.as_deref(),
+        payload_fp.as_deref(),
+        now_secs,
+        state.idempotency_ttl_secs,
+        &state.metrics,
+    ) {
         return replay;
     }
 
@@ -1093,6 +1508,8 @@ async fn discharge_handler(
         audit_seq,
     };
     let body_json = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+    let expired_keys =
+        collect_expired_idempotency_keys(&guard, now_secs, state.idempotency_ttl_secs);
     let idemp_record = match (&scoped_key, &payload_fp) {
         (Some(k), Some(fp)) => Some((
             k.clone(),
@@ -1100,6 +1517,7 @@ async fn discharge_handler(
                 payload_sha256: fp.clone(),
                 status_code: status.as_u16(),
                 response_json: body_json.clone(),
+                created_epoch_secs: now_secs,
             },
         )),
         _ => None,
@@ -1110,7 +1528,9 @@ async fn discharge_handler(
             audit_entry: Some(&entry),
             open_alerts: None,
             fhir_bundle: None,
+            history_record: None,
             idempotency: idemp_record.as_ref().map(|(k, r)| (k.as_str(), r)),
+            expired_idempotency_keys: &expired_keys,
         };
         if let Err(err) = store.commit_atomic(batch) {
             return internal_error_response(&format!("acid_persistence_failed: {err}"));
@@ -1120,11 +1540,17 @@ async fn discharge_handler(
     if guard.ledger.commit_prepared(entry).is_err() {
         return internal_error_response("audit_commit_failed");
     }
+    for exp_k in &expired_keys {
+        guard.idempotency_cache.remove(exp_k);
+    }
     if let Some((k, r)) = idemp_record {
         guard.idempotency_cache.insert(k, r);
     }
     drop(guard);
 
+    if status == StatusCode::CONFLICT {
+        state.metrics.inc_discharge_blocked();
+    }
     if emit_sse {
         let _ = state.events_tx.send(WardEvent {
             event_type: "patient_discharged".to_owned(),
@@ -1341,12 +1767,20 @@ pub fn verify_summary_ok(s: &VerificationSummary) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
     use axum::body::Body;
     use axum::http::Request;
     use ed25519_dalek::SigningKey;
     use http_body_util::BodyExt as _;
     use security::{SmartJwtVerifier, mint_test_eddsa_jwt};
     use tower::ServiceExt as _;
+
+    fn random_signing_key() -> SigningKey {
+        let mut seed = [0_u8; 32];
+        getrandom::fill(&mut seed).expect("os csprng");
+        SigningKey::from_bytes(&seed)
+    }
 
     #[tokio::test]
     async fn detached_probe_suppressed_and_logged_in_pqc_audit() {
@@ -1768,6 +2202,385 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn aes256_gcm_sealed_keystore_survives_restart_and_fails_closed_on_wrong_kek_or_tamper() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("sealed.redb");
+        let kek_a = KeystoreKek::from_hex(
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        )
+        .expect("kek A");
+        let kek_b = KeystoreKek::from_hex(
+            "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+        )
+        .expect("kek B");
+
+        let fp_1: String;
+        {
+            let state1 = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek_a,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot 1 sealed");
+            assert_eq!(state1.keystore_mode, "aes-256-gcm-sealed");
+            let app1 = build_router(state1);
+            let res = app1
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "patient_id": "SBX-SEAL-1",
+                                "actor_id": "dr-alden",
+                                "hours_post_op": 6.0,
+                                "flap_temp_c": 36.1,
+                                "control_temp_c": 36.5,
+                                "tissue_spo2_pct": 95.0,
+                                "doppler_flow_cms": 19.0
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(res.status(), StatusCode::OK);
+            let aud = app1
+                .oneshot(
+                    Request::builder()
+                        .uri("/v3/audit/verify")
+                        .body(Body::empty())
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            let summary: VerificationSummary =
+                serde_json::from_slice(&aud.into_body().collect().await.expect("body").to_bytes())
+                    .expect("summary");
+            fp_1 = summary.ml_dsa_65_public_key_sha256;
+        }
+
+        // Reboot with correct KEK succeeds & preserves exact PQC public key
+        {
+            let state2 = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek_a,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot 2 sealed");
+            let app2 = build_router(state2);
+            let aud = app2
+                .oneshot(
+                    Request::builder()
+                        .uri("/v3/audit/verify")
+                        .body(Body::empty())
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            let summary: VerificationSummary =
+                serde_json::from_slice(&aud.into_body().collect().await.expect("body").to_bytes())
+                    .expect("summary");
+            assert_eq!(summary.ml_dsa_65_public_key_sha256, fp_1);
+            assert_eq!(summary.checked_entries, 1);
+        }
+
+        // Wrong KEK fails closed
+        assert!(
+            AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek_b,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .is_err()
+        );
+
+        // Missing KEK (dev plaintext mode) on a sealed DB fails closed
+        assert!(AppState::with_redb(Arc::new(CalibratedBaselinePort), &db_path).is_err());
+
+        // 1-byte ciphertext/tag tamper fails closed even with correct KEK
+        {
+            let store = ClinicalStore::open(&db_path).expect("open");
+            store.tamper_sealed_keystore_for_test().expect("tamper");
+        }
+        assert!(
+            AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek_a,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn ward_roster_longitudinal_history_paginated_audit_and_ttl_pruning_survive_restart() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("longitudinal.redb");
+
+        {
+            let state = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &KeystoreKek::DevLoopbackPlaintext,
+                60,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot 1");
+            let app = build_router(state.clone());
+
+            // Patient A: normal at 6h
+            let _ = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "patient_id": "BED-01",
+                                "actor_id": "dr-alden",
+                                "hours_post_op": 6.0,
+                                "flap_temp_c": 36.2,
+                                "control_temp_c": 36.5,
+                                "tissue_spo2_pct": 95.0,
+                                "doppler_flow_cms": 19.0
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+
+            // Patient B: two assessments (normal at 6h, venous compromise at 18h)
+            for (hrs, ft, spo2, dopp) in [(6.0, 36.1, 94.0, 18.5), (18.0, 33.9, 75.0, 8.8)] {
+                let _ = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/v3/assessments/evaluate")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "patient_id": "BED-02",
+                                    "actor_id": "dr-alden",
+                                    "hours_post_op": hrs,
+                                    "flap_temp_c": ft,
+                                    "control_temp_c": 36.5,
+                                    "tissue_spo2_pct": spo2,
+                                    "doppler_flow_cms": dopp
+                                })
+                                .to_string(),
+                            ))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+            }
+
+            // Inject an expired idempotency key directly to prove startup TTL pruning
+            if let Some(store) = &state.store {
+                let old_rec = IdempotencyRecord {
+                    payload_sha256: "old".to_owned(),
+                    status_code: 200,
+                    response_json: "{}".to_owned(),
+                    created_epoch_secs: current_epoch_secs().saturating_sub(3600),
+                };
+                store
+                    .commit_atomic(AtomicClinicalCommit {
+                        idempotency: Some(("POST:/v3/assessments/evaluate:expired-key", &old_rec)),
+                        ..AtomicClinicalCommit::default()
+                    })
+                    .expect("insert expired key");
+            }
+        }
+
+        // Reboot: expired key pruned, ward roster sorted (BED-02 alert first), longitudinal history intact
+        let state2 = AppState::with_redb_full(
+            Arc::new(CalibratedBaselinePort),
+            &db_path,
+            AuthPolicy::LocalDevLoopbackOnly,
+            SecurityConfig::default(),
+            &KeystoreKek::DevLoopbackPlaintext,
+            60,
+            RateLimiter::new(100, Duration::from_secs(60)),
+        )
+        .expect("boot 2");
+        assert!(
+            state2
+                .clinical
+                .lock()
+                .expect("lock")
+                .idempotency_cache
+                .is_empty(),
+            "Expired idempotency keys must be pruned at boot"
+        );
+        let app2 = build_router(state2);
+
+        let roster_res = app2
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v3/patients")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(roster_res.status(), StatusCode::OK);
+        let roster: WardRosterResponse = serde_json::from_slice(
+            &roster_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("roster");
+        assert_eq!(roster.total_patients, 2);
+        assert_eq!(roster.patients[0].patient_id, "BED-02");
+        assert_eq!(roster.patients[0].open_alerts, 1);
+        assert_eq!(roster.patients[0].assessment_count, 2);
+
+        let hist_res = app2
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v3/patients/BED-02/assessments")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(hist_res.status(), StatusCode::OK);
+        let hist: PatientHistoryResponse = serde_json::from_slice(
+            &hist_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("hist");
+        assert_eq!(hist.total_assessments, 2);
+        assert_eq!(hist.assessments[0].hours_post_op, 6.0);
+        assert_eq!(hist.assessments[1].hours_post_op, 18.0);
+
+        let page_res = app2
+            .oneshot(
+                Request::builder()
+                    .uri("/v3/audit/entries?after_seq=1&limit=2")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(page_res.status(), StatusCode::OK);
+        let page: AuditEntriesPageResponse = serde_json::from_slice(
+            &page_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("page");
+        assert_eq!(page.total_entries, 3);
+        assert_eq!(page.returned, 2);
+        assert_eq!(page.entries[0].seq, 2);
+        assert_eq!(page.entries[1].seq, 3);
+    }
+
+    #[tokio::test]
+    async fn rate_limiter_enforces_429_and_prometheus_metrics_export_counters() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("rl.redb");
+        let state = AppState::with_redb_full(
+            Arc::new(CalibratedBaselinePort),
+            &db_path,
+            AuthPolicy::LocalDevLoopbackOnly,
+            SecurityConfig::default(),
+            &KeystoreKek::DevLoopbackPlaintext,
+            3600,
+            RateLimiter::new(2, Duration::from_secs(60)),
+        )
+        .expect("state");
+        let app = build_router(state);
+
+        // First 2 protected requests succeed; 3rd hits HTTP 429 with Retry-After
+        for expected in [
+            StatusCode::OK,
+            StatusCode::OK,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/v3/patients")
+                        .header("x-forwarded-for", "10.0.0.42")
+                        .body(Body::empty())
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(res.status(), expected);
+            if expected == StatusCode::TOO_MANY_REQUESTS {
+                assert!(res.headers().get(header::RETRY_AFTER).is_some());
+            }
+        }
+
+        // Different client fetches /metrics and observes rate_limited_total == 1
+        let m_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/metrics")
+                    .header("x-forwarded-for", "10.0.0.99")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(m_res.status(), StatusCode::OK);
+        let text = String::from_utf8(
+            m_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes()
+                .to_vec(),
+        )
+        .expect("utf8");
+        assert!(text.contains("flapguard_rate_limited_total 1"));
+        assert!(text.contains("flapguard_requests_total 4"));
+    }
+
+    #[tokio::test]
     async fn redb_acid_persistence_survives_restart_and_resolves_alerts_cleanly() {
         let dir = tempfile::tempdir().expect("tempdir");
         let db_path = dir.path().join("clinical.redb");
@@ -2066,9 +2879,7 @@ mod tests {
 
     #[tokio::test]
     async fn strict_smart_jwt_enforces_401_403_binds_audit_actor_and_enforces_cors() {
-        let mut seed = [0_u8; 32];
-        getrandom::fill(&mut seed).expect("os csprng");
-        let sk = SigningKey::from_bytes(&seed);
+        let sk = random_signing_key();
         let verifier = SmartJwtVerifier::from_ed25519_bytes(
             sk.verifying_key().to_bytes(),
             "smart-auth-1",
@@ -2222,7 +3033,6 @@ mod tests {
         let state = AppState::new(Arc::new(CalibratedBaselinePort)).expect("state");
         let app = build_router(state);
 
-        // 1. PHI defense-in-depth headers present directly on Axum responses
         let health_res = app
             .clone()
             .oneshot(
@@ -2256,7 +3066,6 @@ mod tests {
             Some("no-store")
         );
 
-        // 2. Clinical JSON route rejects > 256 KiB payload with HTTP 413 Payload Too Large
         let oversized_clinical = format!("{}{}", " ".repeat(300 * 1024), "{}");
         let res_413 = app
             .clone()
@@ -2272,7 +3081,6 @@ mod tests {
             .expect("resp");
         assert_eq!(res_413.status(), StatusCode::PAYLOAD_TOO_LARGE);
 
-        // 3. DSP route accepts > 2 MiB payload (exceeding Axum's default 2 MiB cap, within 8 MiB DSP limit)
         let pcm: Vec<f32> = (0..1024)
             .map(|i| {
                 (0.5 * (2.0 * std::f64::consts::PI * 900.0 * (i as f64) / 16_000.0).sin()) as f32

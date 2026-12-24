@@ -28,7 +28,7 @@ pub fn generate_cyclonedx_1_7_cbom(ctx: &CbomContext) -> Value {
                 "properties": [
                     { "name": "flapguard:safety_kernel", "value": "flapguard-core (no_std, forbid(unsafe_code), Kani CaDiCaL verified)" },
                     { "name": "flapguard:inference_model_id", "value": ctx.inference_model_id },
-                    { "name": "flapguard:pqc_policy", "value": "Dual-signed classical + NIST FIPS 204 ML-DSA-65 (NIST IR 8547 & CERT-In v2.0 Table 9 aligned)" }
+                    { "name": "flapguard:pqc_policy", "value": "Dual-signed classical + NIST FIPS 204 ML-DSA-65 + AES-256-GCM sealed keystore (NIST IR 8547 & CERT-In v2.0 Table 9 aligned)" }
                 ]
             }
         },
@@ -60,6 +60,13 @@ pub fn generate_cyclonedx_1_7_cbom(ctx: &CbomContext) -> Value {
                 "name": "ed25519-dalek",
                 "version": "3",
                 "purl": "pkg:cargo/ed25519-dalek@3"
+            },
+            {
+                "type": "library",
+                "bom-ref": "crate-aes-gcm",
+                "name": "aes-gcm",
+                "version": "0.11",
+                "purl": "pkg:cargo/aes-gcm@0.11"
             },
             {
                 "type": "library",
@@ -104,6 +111,24 @@ pub fn generate_cyclonedx_1_7_cbom(ctx: &CbomContext) -> Value {
                         "nistQuantumSecurityLevel": 0
                     },
                     "oid": "1.3.101.112"
+                }
+            },
+            {
+                "type": "cryptographic-asset",
+                "bom-ref": "crypto-algo-aes-256-gcm",
+                "name": "AES-256-GCM",
+                "cryptoProperties": {
+                    "assetType": "algorithm",
+                    "algorithmProperties": {
+                        "primitive": "ae",
+                        "algorithmFamily": "AES",
+                        "parameterSetIdentifier": "256",
+                        "mode": "gcm",
+                        "cryptoFunctions": ["encrypt", "decrypt", "tag"],
+                        "classicalSecurityLevel": 256,
+                        "nistQuantumSecurityLevel": 1
+                    },
+                    "oid": "2.16.840.1.101.3.4.1.46"
                 }
             },
             {
@@ -174,7 +199,7 @@ pub fn generate_cyclonedx_1_7_cbom(ctx: &CbomContext) -> Value {
         "dependencies": [
             {
                 "ref": "app-flapguard-v3",
-                "dependsOn": ["crate-flapguard-core", "crate-flapguard-audit"]
+                "dependsOn": ["crate-flapguard-core", "crate-flapguard-audit", "crate-aes-gcm", "crypto-algo-aes-256-gcm"]
             },
             {
                 "ref": "crate-flapguard-audit",
@@ -198,6 +223,10 @@ pub fn generate_cyclonedx_1_7_cbom(ctx: &CbomContext) -> Value {
                 "provides": ["crypto-algo-ed25519"]
             },
             {
+                "ref": "crate-aes-gcm",
+                "provides": ["crypto-algo-aes-256-gcm"]
+            },
+            {
                 "ref": "crate-sha2",
                 "provides": ["crypto-algo-sha256"]
             }
@@ -210,7 +239,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cyclonedx_1_7_cbom_reports_pqc_levels_and_active_key_ids() {
+    fn cyclonedx_1_7_cbom_reports_pqc_levels_aes_gcm_and_active_key_ids() {
         let bom = generate_cyclonedx_1_7_cbom(&CbomContext {
             app_version: "3.0.0-alpha.1".to_owned(),
             inference_model_id: "ort-multimodal-fp32:d21c121dc77c".to_owned(),
@@ -228,13 +257,13 @@ mod tests {
             mldsa["cryptoProperties"]["algorithmProperties"]["nistQuantumSecurityLevel"],
             3
         );
-        let ed = components
+        let aes = components
             .iter()
-            .find(|c| c["bom-ref"] == "crypto-algo-ed25519")
-            .expect("Ed25519 entry");
+            .find(|c| c["bom-ref"] == "crypto-algo-aes-256-gcm")
+            .expect("AES-256-GCM entry");
         assert_eq!(
-            ed["cryptoProperties"]["algorithmProperties"]["nistQuantumSecurityLevel"],
-            0
+            aes["cryptoProperties"]["algorithmProperties"]["classicalSecurityLevel"],
+            256
         );
         let pqc_key = components
             .iter()

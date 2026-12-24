@@ -256,3 +256,29 @@ async fn live_tcp_strict_jwt_authenticated_sse_and_atomic_idempotency_e2e() {
 
     server_task.abort();
 }
+
+#[test]
+fn real_server_binary_refuses_lan_bind_without_keystore_kek() {
+    let mut seed = [0_u8; 32];
+    getrandom::fill(&mut seed).expect("os csprng");
+    let sk = SigningKey::from_bytes(&seed);
+    let pub_hex = hex::encode(sk.verifying_key().to_bytes());
+
+    let bin = env!("CARGO_BIN_EXE_flapguard-server");
+    let output = Command::new(bin)
+        .env("FLAPGUARD_BIND", "0.0.0.0:18098")
+        .env("FLAPGUARD_JWT_ED25519_PUB_HEX", pub_hex)
+        .env_remove("FLAPGUARD_KEY_KEK_HEX")
+        .output()
+        .expect("spawn flapguard-server");
+
+    assert!(
+        !output.status.success(),
+        "flapguard-server MUST fail closed on 0.0.0.0 when FLAPGUARD_KEY_KEK_HEX is unset"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Refusing to boot unsealed keystore"),
+        "Unexpected stderr: {stderr}"
+    );
+}

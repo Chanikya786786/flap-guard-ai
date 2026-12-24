@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+use std::fs;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::http::{HeaderName, HeaderValue, Method, header};
@@ -9,20 +11,24 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower_http::cors::{AllowOrigin, CorsLayer};
+use zeroize::Zeroizing;
 
 const CLOCK_SKEW_SECS: u64 = 30;
+const MAX_REVOKED_JTIS: usize = 50_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthError {
     MissingBearerToken,
     MalformedJwt,
     UnsupportedAlgorithm(String),
+    UnknownKeyId,
     InvalidSignature,
     InvalidIssuer,
     InvalidAudience,
     MissingSubject,
     TokenExpired,
     TokenNotYetValid,
+    TokenRevoked,
     InsufficientScope { required: &'static [&'static str] },
 }
 
@@ -32,12 +38,14 @@ impl AuthError {
             Self::MissingBearerToken => "missing_bearer_token",
             Self::MalformedJwt => "malformed_jwt",
             Self::UnsupportedAlgorithm(_) => "unsupported_algorithm",
+            Self::UnknownKeyId => "unknown_key_id",
             Self::InvalidSignature => "invalid_signature",
             Self::InvalidIssuer => "invalid_issuer",
             Self::InvalidAudience => "invalid_audience",
             Self::MissingSubject => "missing_subject",
             Self::TokenExpired => "token_expired",
             Self::TokenNotYetValid => "token_not_yet_valid",
+            Self::TokenRevoked => "token_revoked",
             Self::InsufficientScope { .. } => "insufficient_scope",
         }
     }
@@ -47,6 +55,7 @@ impl AuthError {
 pub struct AuthenticatedClinician {
     pub subject: String,
     pub scopes: Vec<String>,
+    pub jti: Option<String>,
 }
 
 impl AuthenticatedClinician {
@@ -92,16 +101,35 @@ struct SmartJwtClaims {
     #[serde(default)]
     nbf: Option<u64>,
     #[serde(default)]
+    jti: Option<String>,
+    #[serde(default)]
     scope: String,
 }
 
-/// Pure-Rust RFC 8037 EdDSA (Ed25519) SMART on FHIR v2.2 JWT verifier.
-#[derive(Debug, Clone)]
+#[derive(Debug, Deserialize)]
+struct JwksDocument {
+    keys: Vec<JwkEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct JwkEntry {
+    kty: String,
+    #[serde(default)]
+    crv: Option<String>,
+    #[serde(default)]
+    kid: Option<String>,
+    #[serde(default)]
+    x: Option<String>,
+}
+
+/// Pure-Rust RFC 8037 EdDSA (Ed25519) SMART on FHIR v2.2 JWT verifier supporting
+/// multi-`kid` overlapping key rotation and `jti` token revocation.
+#[derive(Debug)]
 pub struct SmartJwtVerifier {
-    verifying_key: VerifyingKey,
-    key_id: String,
+    keys: HashMap<String, VerifyingKey>,
     expected_issuer: String,
     expected_audience: String,
+    revoked_jtis: Mutex<HashMap<String, u64>>,
 }
 
 impl SmartJwtVerifier {
@@ -113,11 +141,53 @@ impl SmartJwtVerifier {
     ) -> Result<Self, String> {
         let verifying_key = VerifyingKey::from_bytes(&key_bytes)
             .map_err(|e| format!("Invalid Ed25519 verifying key: {e}"))?;
+        let mut keys = HashMap::new();
+        keys.insert(key_id.into(), verifying_key);
         Ok(Self {
-            verifying_key,
-            key_id: key_id.into(),
+            keys,
             expected_issuer: expected_issuer.into(),
             expected_audience: expected_audience.into(),
+            revoked_jtis: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// Parses an RFC 7517 / RFC 8037 JWKS document containing one or more Ed25519 OKP keys.
+    pub fn from_jwks_json(
+        jwks_json: &str,
+        expected_issuer: impl Into<String>,
+        expected_audience: impl Into<String>,
+    ) -> Result<Self, String> {
+        let doc: JwksDocument =
+            serde_json::from_str(jwks_json).map_err(|e| format!("Invalid JWKS JSON: {e}"))?;
+        let mut keys = HashMap::new();
+        for entry in doc.keys {
+            if entry.kty != "OKP" || entry.crv.as_deref() != Some("Ed25519") {
+                continue;
+            }
+            let Some(kid) = entry.kid.filter(|k| !k.trim().is_empty()) else {
+                continue;
+            };
+            let Some(x_b64) = entry.x else {
+                continue;
+            };
+            let raw = URL_SAFE_NO_PAD
+                .decode(x_b64.trim())
+                .map_err(|e| format!("Invalid JWKS key '{kid}' base64url: {e}"))?;
+            let arr: [u8; 32] = raw
+                .try_into()
+                .map_err(|_| format!("JWKS key '{kid}' must be 32 bytes"))?;
+            let vk = VerifyingKey::from_bytes(&arr)
+                .map_err(|e| format!("Invalid Ed25519 point in JWKS key '{kid}': {e}"))?;
+            keys.insert(kid, vk);
+        }
+        if keys.is_empty() {
+            return Err("JWKS document contained zero usable Ed25519 OKP keys".to_owned());
+        }
+        Ok(Self {
+            keys,
+            expected_issuer: expected_issuer.into(),
+            expected_audience: expected_audience.into(),
+            revoked_jtis: Mutex::new(HashMap::new()),
         })
     }
 
@@ -150,8 +220,24 @@ impl SmartJwtVerifier {
         Self::from_ed25519_bytes(arr, key_id, expected_issuer, expected_audience)
     }
 
-    pub fn jwk(&self) -> Value {
-        ed25519_to_jwk(&self.verifying_key.to_bytes(), &self.key_id)
+    /// Revokes a specific JWT ID (`jti`) until `expires_epoch_secs` (pruning expired entries).
+    pub fn revoke_jti(&self, jti: impl Into<String>, expires_epoch_secs: u64) {
+        let now = current_epoch_secs();
+        if let Ok(mut guard) = self.revoked_jtis.lock() {
+            guard.retain(|_, exp| *exp > now);
+            if guard.len() < MAX_REVOKED_JTIS {
+                guard.insert(jti.into(), expires_epoch_secs);
+            }
+        }
+    }
+
+    pub fn jwks(&self) -> Vec<Value> {
+        let mut entries: Vec<(&String, &VerifyingKey)> = self.keys.iter().collect();
+        entries.sort_by(|a, b| a.0.cmp(b.0));
+        entries
+            .into_iter()
+            .map(|(kid, vk)| ed25519_to_jwk(&vk.to_bytes(), kid))
+            .collect()
     }
 
     pub fn verify_token(
@@ -174,11 +260,14 @@ impl SmartJwtVerifier {
         if header.alg != "EdDSA" {
             return Err(AuthError::UnsupportedAlgorithm(header.alg));
         }
-        if let Some(ref kid) = header.kid
-            && kid != &self.key_id
-        {
-            return Err(AuthError::InvalidSignature);
-        }
+
+        let verifying_key = match header.kid.as_deref() {
+            Some(kid) => self.keys.get(kid).ok_or(AuthError::UnknownKeyId)?,
+            None if self.keys.len() == 1 => {
+                self.keys.values().next().ok_or(AuthError::UnknownKeyId)?
+            }
+            None => return Err(AuthError::UnknownKeyId),
+        };
 
         let sig_bytes = URL_SAFE_NO_PAD
             .decode(sig_b64)
@@ -186,7 +275,7 @@ impl SmartJwtVerifier {
         let sig =
             Signature::try_from(sig_bytes.as_slice()).map_err(|_| AuthError::InvalidSignature)?;
         let signing_input = format!("{header_b64}.{payload_b64}");
-        self.verifying_key
+        verifying_key
             .verify_strict(signing_input.as_bytes(), &sig)
             .map_err(|_| AuthError::InvalidSignature)?;
 
@@ -213,6 +302,12 @@ impl SmartJwtVerifier {
         {
             return Err(AuthError::TokenNotYetValid);
         }
+        if let Some(ref jti) = claims.jti
+            && let Ok(guard) = self.revoked_jtis.lock()
+            && guard.contains_key(jti)
+        {
+            return Err(AuthError::TokenRevoked);
+        }
 
         let scopes: Vec<String> = claims
             .scope
@@ -223,6 +318,7 @@ impl SmartJwtVerifier {
         Ok(AuthenticatedClinician {
             subject: claims.sub,
             scopes,
+            jti: claims.jti,
         })
     }
 }
@@ -242,6 +338,51 @@ impl AuthPolicy {
             Self::StrictSmartJwt(_) => "strict-smart-eddsa-jwt",
         }
     }
+}
+
+/// Key Encryption Key (KEK) policy for sealing the Ed25519 + ML-DSA-65 signing keys inside `redb`.
+#[derive(Clone)]
+pub enum KeystoreKek {
+    /// Loopback local development only; refused on non-loopback LAN interfaces.
+    DevLoopbackPlaintext,
+    /// Production AES-256-GCM envelope sealing with external 256-bit KEK (wiped on drop).
+    SealedAes256Gcm(Zeroizing<[u8; 32]>),
+}
+
+impl KeystoreKek {
+    pub fn from_hex(hex_str: &str) -> Result<Self, String> {
+        let raw = hex::decode(hex_str.trim())
+            .map_err(|e| format!("Invalid FLAPGUARD_KEY_KEK_HEX encoding: {e}"))?;
+        let arr: [u8; 32] = raw.try_into().map_err(|_| {
+            "FLAPGUARD_KEY_KEK_HEX must be exactly 64 hex chars (32 bytes)".to_owned()
+        })?;
+        Ok(Self::SealedAes256Gcm(Zeroizing::new(arr)))
+    }
+
+    pub fn mode_label(&self) -> &'static str {
+        match self {
+            Self::DevLoopbackPlaintext => "dev-loopback-plaintext",
+            Self::SealedAes256Gcm(_) => "aes-256-gcm-sealed",
+        }
+    }
+}
+
+/// Fail-closed KEK loader: non-loopback LAN bindings MUST supply a 256-bit `FLAPGUARD_KEY_KEK_HEX`.
+pub fn resolve_keystore_kek_for_bind(bind_addr: &str) -> Result<KeystoreKek, String> {
+    if let Ok(hex_kek) = std::env::var("FLAPGUARD_KEY_KEK_HEX")
+        && !hex_kek.trim().is_empty()
+    {
+        return KeystoreKek::from_hex(&hex_kek);
+    }
+    let force_strict = std::env::var("FLAPGUARD_AUTH_MODE")
+        .map(|v| v.eq_ignore_ascii_case("strict"))
+        .unwrap_or(false);
+    if force_strict || !is_loopback_bind(bind_addr) {
+        return Err(format!(
+            "Refusing to boot unsealed keystore on '{bind_addr}': set 64-hex-char FLAPGUARD_KEY_KEK_HEX for AES-256-GCM envelope encryption."
+        ));
+    }
+    Ok(KeystoreKek::DevLoopbackPlaintext)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -295,8 +436,7 @@ pub fn is_loopback_bind(bind_addr: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
 }
 
-/// Fail-closed policy loader: binding to any non-loopback LAN interface requires an explicit
-/// Ed25519 SMART JWT public key (`FLAPGUARD_JWT_ED25519_PUB_HEX` or `FLAPGUARD_JWT_ED25519_PUB_B64U`).
+/// Fail-closed auth policy loader supporting multi-`kid` JWKS or single Ed25519 public key.
 pub fn resolve_auth_policy_for_bind(
     bind_addr: &str,
     public_base_url: &str,
@@ -312,6 +452,20 @@ pub fn resolve_auth_policy_for_bind(
         .unwrap_or_else(|_| public_base_url.trim_end_matches('/').to_owned());
     let kid = std::env::var("FLAPGUARD_JWT_KID").unwrap_or_else(|_| "smart-auth-1".to_owned());
 
+    if let Ok(jwks_path) = std::env::var("FLAPGUARD_JWT_JWKS_PATH")
+        && !jwks_path.trim().is_empty()
+    {
+        let content = fs::read_to_string(jwks_path.trim())
+            .map_err(|e| format!("Failed reading FLAPGUARD_JWT_JWKS_PATH: {e}"))?;
+        let verifier = SmartJwtVerifier::from_jwks_json(&content, issuer, audience)?;
+        return Ok(AuthPolicy::StrictSmartJwt(Arc::new(verifier)));
+    }
+    if let Ok(jwks_json) = std::env::var("FLAPGUARD_JWT_JWKS_JSON")
+        && !jwks_json.trim().is_empty()
+    {
+        let verifier = SmartJwtVerifier::from_jwks_json(&jwks_json, issuer, audience)?;
+        return Ok(AuthPolicy::StrictSmartJwt(Arc::new(verifier)));
+    }
     if let Ok(hex_key) = std::env::var("FLAPGUARD_JWT_ED25519_PUB_HEX")
         && !hex_key.trim().is_empty()
     {
@@ -327,7 +481,7 @@ pub fn resolve_auth_policy_for_bind(
 
     if force_strict || non_loopback {
         return Err(format!(
-            "Refusing to bind unauthenticated server on '{bind_addr}': set FLAPGUARD_JWT_ED25519_PUB_HEX or FLAPGUARD_JWT_ED25519_PUB_B64U for strict SMART OAuth2 JWT enforcement."
+            "Refusing to bind unauthenticated server on '{bind_addr}': set FLAPGUARD_JWT_JWKS_PATH, FLAPGUARD_JWT_JWKS_JSON, FLAPGUARD_JWT_ED25519_PUB_HEX, or FLAPGUARD_JWT_ED25519_PUB_B64U for strict SMART OAuth2 JWT enforcement."
         ));
     }
 
@@ -352,7 +506,10 @@ pub fn build_strict_cors_layer(origins: &[String]) -> CorsLayer {
             HeaderName::from_static("idempotency-key"),
             HeaderName::from_static("last-event-id"),
         ])
-        .expose_headers([HeaderName::from_static("x-idempotent-replay")])
+        .expose_headers([
+            HeaderName::from_static("x-idempotent-replay"),
+            header::RETRY_AFTER,
+        ])
         .max_age(Duration::from_secs(600))
 }
 
@@ -374,8 +531,17 @@ pub fn required_scopes_for_path(path: &str) -> &'static [&'static str] {
         &["user/Observation.crus", "user/RiskAssessment.crus"]
     } else if path.contains("/alerts/resolve") || path.ends_with("/discharge") {
         &["user/RiskAssessment.crus"]
-    } else if path.starts_with("/v3/audit/verify") || path.starts_with("/v3/compliance/cbom") {
+    } else if path.starts_with("/v3/audit/")
+        || path.starts_with("/v3/compliance/cbom")
+        || path == "/metrics"
+    {
         &["user/AuditEvent.rs", "user/RiskAssessment.crus"]
+    } else if path.starts_with("/v3/patients") {
+        &[
+            "patient/Observation.rs",
+            "user/Observation.crus",
+            "user/RiskAssessment.crus",
+        ]
     } else if path.starts_with("/v3/dsp/") {
         &["user/Observation.crus"]
     } else if path.starts_with("/v3/stream") {
@@ -415,27 +581,84 @@ mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
 
+    fn random_signing_key() -> SigningKey {
+        let mut seed = [0_u8; 32];
+        getrandom::fill(&mut seed).expect("os csprng");
+        SigningKey::from_bytes(&seed)
+    }
+
     #[test]
-    fn loopback_guard_allows_localhost_and_blocks_lan_without_jwt_key() {
+    fn loopback_guard_allows_localhost_and_blocks_lan_without_jwt_or_kek() {
         assert!(is_loopback_bind("127.0.0.1:8080"));
         assert!(is_loopback_bind("[::1]:8080"));
         assert!(is_loopback_bind("localhost:8080"));
         assert!(!is_loopback_bind("0.0.0.0:8080"));
         assert!(!is_loopback_bind("10.24.0.15:8080"));
 
-        // Non-loopback bind MUST fail closed when no JWT public key env is set
-        let err = resolve_auth_policy_for_bind("0.0.0.0:8080", "https://icu.hospital.org");
-        assert!(err.is_err());
+        assert!(resolve_auth_policy_for_bind("0.0.0.0:8080", "https://icu.hospital.org").is_err());
+        assert!(resolve_keystore_kek_for_bind("0.0.0.0:8080").is_err());
+    }
+
+    #[test]
+    fn multi_kid_jwks_rotation_and_jti_revocation_work() {
+        let sk1 = random_signing_key();
+        let sk2 = random_signing_key();
+        let jwks = json!({
+            "keys": [
+                ed25519_to_jwk(&sk1.verifying_key().to_bytes(), "rot-2026-q3"),
+                ed25519_to_jwk(&sk2.verifying_key().to_bytes(), "rot-2026-q4"),
+            ]
+        })
+        .to_string();
+
+        let verifier = SmartJwtVerifier::from_jwks_json(
+            &jwks,
+            "https://ehr.hospital.org",
+            "https://flapguard.hospital.org",
+        )
+        .expect("jwks parse");
+        assert_eq!(verifier.jwks().len(), 2);
+
+        let now = current_epoch_secs();
+        let claims = json!({
+            "iss": "https://ehr.hospital.org",
+            "aud": "https://flapguard.hospital.org",
+            "sub": "practitioner/dr-patel",
+            "jti": "tok-rev-001",
+            "exp": now + 600,
+            "scope": "user/Observation.crus"
+        });
+        let tok1 = mint_test_eddsa_jwt(&sk1, "rot-2026-q3", "EdDSA", &claims);
+        let tok2 = mint_test_eddsa_jwt(&sk2, "rot-2026-q4", "EdDSA", &claims);
+        assert_eq!(
+            verifier.verify_token(&tok1, now).expect("kid1").subject,
+            "practitioner/dr-patel"
+        );
+        assert_eq!(
+            verifier.verify_token(&tok2, now).expect("kid2").subject,
+            "practitioner/dr-patel"
+        );
+
+        // Unknown kid rejected
+        let bad_kid = mint_test_eddsa_jwt(&sk1, "unknown-kid", "EdDSA", &claims);
+        assert_eq!(
+            verifier.verify_token(&bad_kid, now),
+            Err(AuthError::UnknownKeyId)
+        );
+
+        // Revoked jti rejected immediately
+        verifier.revoke_jti("tok-rev-001", now + 600);
+        assert_eq!(
+            verifier.verify_token(&tok2, now),
+            Err(AuthError::TokenRevoked)
+        );
     }
 
     #[test]
     fn eddsa_jwt_verifier_accepts_valid_and_rejects_alg_none_and_expired() {
-        let mut seed = [0_u8; 32];
-        getrandom::fill(&mut seed).expect("os csprng");
-        let sk = SigningKey::from_bytes(&seed);
-        let pk_bytes = sk.verifying_key().to_bytes();
+        let sk = random_signing_key();
         let verifier = SmartJwtVerifier::from_ed25519_bytes(
-            pk_bytes,
+            sk.verifying_key().to_bytes(),
             "smart-auth-1",
             "https://ehr.hospital.org",
             "https://flapguard.hospital.org",
@@ -455,14 +678,12 @@ mod tests {
         assert_eq!(auth.subject, "practitioner/dr-patel");
         assert!(auth.has_any_scope(&["user/RiskAssessment.crus"]));
 
-        // Reject alg: none downgrade
         let alg_none = mint_test_eddsa_jwt(&sk, "smart-auth-1", "none", &valid_claims);
         assert_eq!(
             verifier.verify_token(&alg_none, now),
             Err(AuthError::UnsupportedAlgorithm("none".to_owned()))
         );
 
-        // Reject expired token
         let expired_claims = json!({
             "iss": "https://ehr.hospital.org",
             "aud": "https://flapguard.hospital.org",

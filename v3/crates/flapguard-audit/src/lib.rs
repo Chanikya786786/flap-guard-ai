@@ -11,6 +11,7 @@ use fips204::ml_dsa_65;
 use fips204::traits::{SerDes as _, Signer as _, Verifier as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 const PQC_AUDIT_CONTEXT: &[u8] = b"flapguard-v3-clinical-audit";
@@ -27,10 +28,19 @@ pub enum AuditError {
     MlDsa65SignatureInvalid { seq: u64 },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct AuditKeyMaterial {
     pub ed25519_sk_bytes: Vec<u8>,
     pub ml_dsa_65_sk_bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for AuditKeyMaterial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuditKeyMaterial")
+            .field("ed25519_sk_len", &self.ed25519_sk_bytes.len())
+            .field("ml_dsa_65_sk_len", &self.ml_dsa_65_sk_bytes.len())
+            .finish()
+    }
 }
 
 impl AuditKeyMaterial {
@@ -38,6 +48,7 @@ impl AuditKeyMaterial {
         let mut seed = [0_u8; 32];
         getrandom::fill(&mut seed).map_err(|_| AuditError::KeyGenerationFailed)?;
         let ed_sk = SigningKey::from_bytes(&seed);
+        seed.zeroize();
         let (_pqc_pk, pqc_sk) =
             ml_dsa_65::try_keygen().map_err(|_| AuditError::KeyGenerationFailed)?;
         Ok(Self {
@@ -91,19 +102,23 @@ impl DualSignedLedger {
         keys: AuditKeyMaterial,
         entries: Vec<AuditEntry>,
     ) -> Result<Self, AuditError> {
-        let ed_arr: [u8; 32] = keys
+        let mut ed_arr: [u8; 32] = keys
             .ed25519_sk_bytes
+            .as_slice()
             .try_into()
             .map_err(|_| AuditError::KeyGenerationFailed)?;
         let ed_sk = SigningKey::from_bytes(&ed_arr);
+        ed_arr.zeroize();
         let ed_pk = ed_sk.verifying_key();
 
-        let pqc_arr: [u8; ml_dsa_65::SK_LEN] = keys
+        let mut pqc_arr: [u8; ml_dsa_65::SK_LEN] = keys
             .ml_dsa_65_sk_bytes
+            .as_slice()
             .try_into()
             .map_err(|_| AuditError::KeyGenerationFailed)?;
         let pqc_sk = ml_dsa_65::PrivateKey::try_from_bytes(pqc_arr)
             .map_err(|_| AuditError::KeyGenerationFailed)?;
+        pqc_arr.zeroize();
         let pqc_pk_sha256 = sha256_hex(&pqc_sk.get_public_key().into_bytes());
         let pqc_pk = pqc_sk.get_public_key();
 
@@ -201,6 +216,50 @@ impl DualSignedLedger {
 
     pub fn entries(&self) -> &[AuditEntry] {
         &self.entries
+    }
+
+    /// Returns a bounded page of audit entries with `seq > after_seq`.
+    pub fn entries_page(&self, after_seq: u64, limit: usize) -> Vec<AuditEntry> {
+        let capped = limit.clamp(1, 500);
+        let start_idx = usize::try_from(after_seq).unwrap_or(usize::MAX);
+        if start_idx >= self.entries.len() {
+            return Vec::new();
+        }
+        self.entries[start_idx..]
+            .iter()
+            .take(capped)
+            .cloned()
+            .collect()
+    }
+
+    /// Constant-time O(1) head integrity check suitable for high-frequency `/health` probes.
+    /// Because the entire historical chain is verified cryptographically at boot and every new
+    /// entry is signed and sequence-checked on commit, `/health` avoids O(N) ML-DSA-65 stalls.
+    pub fn head_integrity_o1(&self) -> (usize, bool) {
+        let len = self.entries.len();
+        let Some(head) = self.entries.last() else {
+            return (0, true);
+        };
+        if head.seq != len as u64 {
+            return (len, false);
+        }
+        let expected_prev = if len >= 2 {
+            self.entries[len - 2].entry_sha256.as_str()
+        } else {
+            GENESIS_HASH
+        };
+        if head.prev_entry_sha256 != expected_prev {
+            return (len, false);
+        }
+        let digest = compute_entry_digest(
+            head.seq,
+            head.timestamp_epoch_ms,
+            &head.event_type,
+            &head.actor_id,
+            &head.payload_sha256,
+            &head.prev_entry_sha256,
+        );
+        (len, hex::encode(digest) == head.entry_sha256)
     }
 
     pub fn public_key_metadata(&self) -> (String, String) {
@@ -309,8 +368,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dual_signed_chain_verifies_intact() {
+    fn dual_signed_chain_verifies_intact_and_o1_head_matches() {
         let mut ledger = DualSignedLedger::new().expect("keygen");
+        assert_eq!(ledger.head_integrity_o1(), (0, true));
         ledger
             .append("assessment_evaluated", "dr-alden", br#"{"mrn":"SBX-102"}"#)
             .expect("entry 1");
@@ -320,6 +380,10 @@ mod tests {
         ledger
             .append("discharge_blocked", "dr-alden", br#"{"open_alerts":1}"#)
             .expect("entry 3");
+
+        assert_eq!(ledger.head_integrity_o1(), (3, true));
+        assert_eq!(ledger.entries_page(1, 2).len(), 2);
+        assert_eq!(ledger.entries_page(1, 2)[0].seq, 2);
 
         let summary = ledger.verify_chain().expect("chain must verify");
         assert!(summary.intact);
@@ -338,12 +402,10 @@ mod tests {
         ledger.append("assessment", "dr-alden", b"ok").expect("e1");
         let mut saved = ledger.entries().to_vec();
 
-        // Intact restore succeeds
         let restored = DualSignedLedger::from_key_material_and_entries(keys.clone(), saved.clone())
             .expect("valid restore");
         assert_eq!(restored.entries().len(), 1);
 
-        // Tampered offline entry fails closed on restore
         saved[0].actor_id = "attacker".to_owned();
         assert_eq!(
             DualSignedLedger::from_key_material_and_entries(keys, saved).err(),
@@ -358,6 +420,7 @@ mod tests {
             .append("assessment", "dr-alden", b"ok")
             .expect("entry");
         ledger.entries_mut()[0].event_type = "forged".to_owned();
+        assert_eq!(ledger.head_integrity_o1(), (1, false));
         assert_eq!(
             ledger.verify_chain(),
             Err(AuditError::HashMismatch { seq: 1 })

@@ -4,7 +4,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use flapguard_server::security::{SecurityConfig, resolve_auth_policy_for_bind};
+use flapguard_server::observability::RateLimiter;
+use flapguard_server::security::{
+    SecurityConfig, resolve_auth_policy_for_bind, resolve_keystore_kek_for_bind,
+};
 use flapguard_server::{
     AppState, CalibratedBaselinePort, InferencePort, OnnxInferencePort, build_router,
 };
@@ -21,10 +24,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(128);
+    let idempotency_ttl_secs: u64 = std::env::var("FLAPGUARD_IDEMPOTENCY_TTL_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(86_400);
 
-    // Fail closed if binding to any non-loopback LAN interface without a SMART JWT verifying key
+    // Fail closed if binding to any non-loopback LAN interface without SMART JWT + AES-256-GCM KEK
     let auth_policy = resolve_auth_policy_for_bind(&bind_addr, &public_base_url)?;
+    let keystore_kek = resolve_keystore_kek_for_bind(&bind_addr)?;
     let security_config = SecurityConfig::from_env();
+    let rate_limiter = RateLimiter::from_env();
 
     let candidate_model = std::env::var("FLAPGUARD_ONNX_MODEL")
         .map(PathBuf::from)
@@ -46,21 +56,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(CalibratedBaselinePort)
     };
 
-    let state = AppState::with_redb_and_security(
+    let state = AppState::with_redb_full(
         inference,
         &db_path,
         auth_policy.clone(),
         security_config.clone(),
+        &keystore_kek,
+        idempotency_ttl_secs,
+        rate_limiter,
     )?;
     let restored_entries = state.audit_entry_count();
     println!(
-        "Opened verified redb 5.0 ACID clinical ledger at {} ({restored_entries} verified entries)",
-        db_path.display()
+        "Opened verified redb 5.0 ACID clinical ledger at {} ({restored_entries} verified entries, keystore={})",
+        db_path.display(),
+        state.keystore_mode
     );
     println!(
-        "Security posture: auth={} | cors_origins={:?}",
+        "Security posture: auth={} | cors_origins={:?} | idempotency_ttl={}s",
         auth_policy.mode_label(),
-        security_config.allowed_origins
+        security_config.allowed_origins,
+        idempotency_ttl_secs
     );
 
     let app = build_router(state);

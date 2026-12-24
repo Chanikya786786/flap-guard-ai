@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Dual-signed (Ed25519 + NIST FIPS 204 ML-DSA-65) SHA-256 tamper-evident clinical audit ledger"
+description = "Dual-signed SHA-256 + Ed25519 + NIST FIPS 204 ML-DSA-65 post-quantum clinical audit ledger"
 
 [lints]
 workspace = true
@@ -12,7 +12,8 @@ workspace = true
 [dependencies]
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 fips204 = "0.5"
-hex = "0.4"
 getrandom = "0.4"
+hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
+zeroize = { version = "1", features = ["derive"] }

@@ -2,12 +2,12 @@ name: FlapGuard v3 Zenith Gates
 
 on:
   push:
-    branches: [v3-zenith, main]
+    branches: [v3-zenith, "v3-zenith-*", main]
     paths:
       - "v3/**"
       - ".github/workflows/v3-zenith-gates.yml"
   pull_request:
-    branches: [v3-zenith, main]
+    branches: [v3-zenith, "v3-zenith-*", main]
     paths:
       - "v3/**"
 
