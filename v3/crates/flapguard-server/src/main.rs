@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         auth_policy.clone(),
         security_config.clone(),
     )?;
-    let restored_entries = state.ledger.lock().map_or(0, |g| g.entries().len());
+    let restored_entries = state.audit_entry_count();
     println!(
         "Opened verified redb 5.0 ACID clinical ledger at {} ({restored_entries} verified entries)",
         db_path.display()

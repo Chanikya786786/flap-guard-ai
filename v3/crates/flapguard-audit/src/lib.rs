@@ -119,8 +119,10 @@ impl DualSignedLedger {
         Ok(ledger)
     }
 
-    pub fn append(
-        &mut self,
+    /// Signs the next hash-chained audit entry WITHOUT mutating in-memory state yet,
+    /// enabling atomic external ACID persistence (`redb`) before committing in memory.
+    pub fn prepare_entry(
+        &self,
         event_type: impl Into<String>,
         actor_id: impl Into<String>,
         canonical_payload: &[u8],
@@ -153,7 +155,7 @@ impl DualSignedLedger {
             .try_sign(&digest_bytes, PQC_AUDIT_CONTEXT)
             .map_err(|_| AuditError::SigningFailed)?;
 
-        let entry = AuditEntry {
+        Ok(AuditEntry {
             seq,
             timestamp_epoch_ms,
             event_type,
@@ -163,8 +165,37 @@ impl DualSignedLedger {
             entry_sha256,
             ed25519_sig_hex: hex::encode(ed_sig.to_bytes()),
             ml_dsa_65_sig_hex: hex::encode(pqc_sig),
-        };
-        self.entries.push(entry.clone());
+        })
+    }
+
+    /// Commits a previously prepared entry after verifying sequence and chain-link continuity.
+    pub fn commit_prepared(&mut self, entry: AuditEntry) -> Result<(), AuditError> {
+        let expected_seq = (self.entries.len() as u64).saturating_add(1);
+        if entry.seq != expected_seq {
+            return Err(AuditError::SequenceGap {
+                expected: expected_seq,
+                found: entry.seq,
+            });
+        }
+        let expected_prev = self
+            .entries
+            .last()
+            .map_or_else(|| GENESIS_HASH.to_owned(), |e| e.entry_sha256.clone());
+        if entry.prev_entry_sha256 != expected_prev {
+            return Err(AuditError::BrokenHashChain { seq: entry.seq });
+        }
+        self.entries.push(entry);
+        Ok(())
+    }
+
+    pub fn append(
+        &mut self,
+        event_type: impl Into<String>,
+        actor_id: impl Into<String>,
+        canonical_payload: &[u8],
+    ) -> Result<AuditEntry, AuditError> {
+        let entry = self.prepare_entry(event_type, actor_id, canonical_payload)?;
+        self.commit_prepared(entry.clone())?;
         Ok(entry)
     }
 

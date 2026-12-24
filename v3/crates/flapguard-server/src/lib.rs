@@ -20,7 +20,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use flapguard_audit::{DualSignedLedger, VerificationSummary, sha256_hex};
+use flapguard_audit::{AuditEntry, DualSignedLedger, VerificationSummary, sha256_hex};
 use flapguard_core::{
     ArtifactCode, ClassMask, ConformalDecision, GateDecision, RawVitals, RecommendedCheck,
     ValidatedVitals, build_mondrian_set, can_discharge, evaluate_physiological_gate, modality_bits,
@@ -40,7 +40,7 @@ use security::{
     current_epoch_secs, ed25519_to_jwk, required_scopes_for_path,
 };
 use serde::{Deserialize, Serialize};
-use store::{ClinicalStore, IdempotencyRecord};
+use store::{AtomicClinicalCommit, ClinicalStore, IdempotencyRecord};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
@@ -167,12 +167,18 @@ pub struct WardEvent {
     pub audit_seq: u64,
 }
 
+/// Single coordinated state struct guarded by one mutex to eliminate TOCTOU
+/// idempotency races, lock-ordering deadlocks, and memory/disk split-brain.
+pub struct ClinicalLedgerState {
+    pub ledger: DualSignedLedger,
+    pub open_alerts: HashMap<String, u32>,
+    pub latest_fhir_bundles: HashMap<String, serde_json::Value>,
+    pub idempotency_cache: HashMap<String, IdempotencyRecord>,
+}
+
 pub struct AppState {
     pub inference: Arc<dyn InferencePort>,
-    pub ledger: Mutex<DualSignedLedger>,
-    pub open_alerts: Mutex<HashMap<String, u32>>,
-    pub latest_fhir_bundles: Mutex<HashMap<String, serde_json::Value>>,
-    pub idempotency_cache: Mutex<HashMap<String, IdempotencyRecord>>,
+    pub clinical: Mutex<ClinicalLedgerState>,
     pub store: Option<ClinicalStore>,
     pub events_tx: broadcast::Sender<WardEvent>,
     pub mondrian_quantiles: [f64; 3],
@@ -202,10 +208,12 @@ impl AppState {
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
         Ok(Arc::new(Self {
             inference,
-            ledger: Mutex::new(ledger),
-            open_alerts: Mutex::new(HashMap::new()),
-            latest_fhir_bundles: Mutex::new(HashMap::new()),
-            idempotency_cache: Mutex::new(HashMap::new()),
+            clinical: Mutex::new(ClinicalLedgerState {
+                ledger,
+                open_alerts: HashMap::new(),
+                latest_fhir_bundles: HashMap::new(),
+                idempotency_cache: HashMap::new(),
+            }),
             store: None,
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
@@ -249,10 +257,12 @@ impl AppState {
 
         Ok(Arc::new(Self {
             inference,
-            ledger: Mutex::new(ledger),
-            open_alerts: Mutex::new(open_alerts),
-            latest_fhir_bundles: Mutex::new(latest_fhir_bundles),
-            idempotency_cache: Mutex::new(idempotency_cache),
+            clinical: Mutex::new(ClinicalLedgerState {
+                ledger,
+                open_alerts,
+                latest_fhir_bundles,
+                idempotency_cache,
+            }),
             store: Some(store),
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
@@ -260,6 +270,16 @@ impl AppState {
             auth_policy,
             security_config,
         }))
+    }
+
+    pub fn audit_entry_count(&self) -> usize {
+        self.clinical.lock().map_or(0, |g| g.ledger.entries().len())
+    }
+
+    pub fn audit_entries_snapshot(&self) -> Vec<AuditEntry> {
+        self.clinical
+            .lock()
+            .map_or_else(|_| Vec::new(), |g| g.ledger.entries().to_vec())
     }
 }
 
@@ -449,6 +469,14 @@ fn auth_error_response(status: StatusCode, err: &AuthError) -> Response {
         .into_response()
 }
 
+fn internal_error_response(msg: &str) -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({ "error": msg })),
+    )
+        .into_response()
+}
+
 fn effective_actor_id(
     verified: Option<&AuthenticatedClinician>,
     requested_actor_id: &str,
@@ -456,13 +484,54 @@ fn effective_actor_id(
     verified.map_or_else(|| requested_actor_id.to_owned(), |c| c.subject.clone())
 }
 
-fn extract_idempotency_key(headers: &HeaderMap) -> Option<String> {
+fn extract_scoped_idempotency_key(headers: &HeaderMap, route_scope: &str) -> Option<String> {
     headers
         .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
         .map(|raw| raw.trim().trim_matches('"').trim())
         .filter(|s| !s.is_empty() && s.len() <= 128)
-        .map(ToOwned::to_owned)
+        .map(|k| format!("{route_scope}:{k}"))
+}
+
+fn check_idempotency_hit(
+    guard: &ClinicalLedgerState,
+    scoped_key: Option<&str>,
+    payload_fp: Option<&str>,
+) -> Option<Response> {
+    let (Some(key), Some(fp)) = (scoped_key, payload_fp) else {
+        return None;
+    };
+    let existing = guard.idempotency_cache.get(key)?;
+    if existing.payload_sha256 != fp {
+        return Some(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({
+                    "error": "idempotency_key_payload_mismatch",
+                    "detail": "Idempotency-Key was previously used with a different clinical payload."
+                })),
+            )
+                .into_response(),
+        );
+    }
+    let status = StatusCode::from_u16(existing.status_code).unwrap_or(StatusCode::OK);
+    Some(
+        (
+            status,
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                ),
+                (
+                    HeaderName::from_static("x-idempotent-replay"),
+                    HeaderValue::from_static("true"),
+                ),
+            ],
+            existing.response_json.clone(),
+        )
+            .into_response(),
+    )
 }
 
 fn assessment_fingerprint(actor_id: &str, req: &EvaluateAssessmentRequest) -> String {
@@ -509,10 +578,10 @@ fn assessment_fingerprint(actor_id: &str, req: &EvaluateAssessmentRequest) -> St
 }
 
 async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let (entries, intact) = match state.ledger.lock() {
-        Ok(guard) => match guard.verify_chain() {
+    let (entries, intact) = match state.clinical.lock() {
+        Ok(guard) => match guard.ledger.verify_chain() {
             Ok(v) => (v.checked_entries, v.intact),
-            Err(_) => (guard.entries().len(), false),
+            Err(_) => (guard.ledger.entries().len(), false),
         },
         Err(_) => (0, false),
     };
@@ -534,8 +603,8 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse
 
 async fn jwks_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let mut keys = Vec::new();
-    if let Ok(guard) = state.ledger.lock() {
-        let (ed_hex, _) = guard.public_key_metadata();
+    if let Ok(guard) = state.clinical.lock() {
+        let (ed_hex, _) = guard.ledger.public_key_metadata();
         if let Ok(bytes) = hex::decode(ed_hex)
             && let Ok(arr) = <[u8; 32]>::try_from(bytes.as_slice())
         {
@@ -555,44 +624,20 @@ async fn evaluate_assessment_handler(
     Json(req): Json<EvaluateAssessmentRequest>,
 ) -> Response {
     let actor_id = effective_actor_id(auth.as_ref().map(|e| &e.0), &req.actor_id);
-    let idempotency_key = extract_idempotency_key(&headers);
-    let payload_fp = idempotency_key
+    let scoped_key = extract_scoped_idempotency_key(&headers, "POST:/v3/assessments/evaluate");
+    let payload_fp = scoped_key
         .as_ref()
         .map(|_| assessment_fingerprint(&actor_id, &req));
 
-    // Enforce IETF draft-ietf-httpapi-idempotency-key-header-09 before any side effects
-    if let (Some(key), Some(fp)) = (&idempotency_key, &payload_fp)
-        && let Ok(guard) = state.idempotency_cache.lock()
-        && let Some(existing) = guard.get(key)
+    // Fast pre-check before running neural network inference
+    if let Ok(guard) = state.clinical.lock()
+        && let Some(replay) =
+            check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
     {
-        if existing.payload_sha256 != *fp {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({
-                    "error": "idempotency_key_payload_mismatch",
-                    "detail": "Idempotency-Key was previously used with a different clinical payload."
-                })),
-            )
-                .into_response();
-        }
-        let status = StatusCode::from_u16(existing.status_code).unwrap_or(StatusCode::OK);
-        return (
-            status,
-            [
-                (
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/json"),
-                ),
-                (
-                    HeaderName::from_static("x-idempotent-replay"),
-                    HeaderValue::from_static("true"),
-                ),
-            ],
-            existing.response_json.clone(),
-        )
-            .into_response();
+        return replay;
     }
 
+    // Pure CPU evaluation + ONNX inference outside the state lock (zero lock contention)
     let gate = evaluate_physiological_gate(RawVitals {
         flap_temp_c: req.flap_temp_c,
         control_temp_c: req.control_temp_c,
@@ -600,70 +645,19 @@ async fn evaluate_assessment_handler(
         doppler_flow_cms: req.doppler_flow_cms,
     });
 
-    let (status, body_json) = match gate {
-        GateDecision::InsufficientModalities { provided } => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            serde_json::json!({
-                "error": "insufficient_modalities",
-                "provided": provided,
-                "required": 2
-            })
-            .to_string(),
-        ),
-
-        GateDecision::Artifact(code) => {
-            let code_str = artifact_label(code).to_owned();
-            let payload = format!("patient={}|artifact={code_str}", req.patient_id);
-            let audit_seq = append_audit(
-                &state,
-                "sensor_artifact_suppressed",
-                &actor_id,
-                payload.as_bytes(),
-            );
-            let open_alerts = current_open_alerts(&state, &req.patient_id);
-
-            let fhir_bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
-                patient_id: req.patient_id.clone(),
-                actor_id: actor_id.clone(),
-                assessment_id: format!("{}-{audit_seq}", req.patient_id),
-                effective_epoch_ms: now_epoch_ms(),
-                validated_vitals: None,
-                flap_temp_c: req.flap_temp_c,
-                control_temp_c: req.control_temp_c,
-                artifact_code: Some(code_str.clone()),
-                conformal_set: Vec::new(),
-                ambiguous: false,
-                abstained_ood: false,
-                next_best_check: None,
-                model_id: None,
-                audit_seq,
-            });
-            store_fhir_bundle(&state, &req.patient_id, fhir_bundle);
-
-            let _ = state.events_tx.send(WardEvent {
-                event_type: "sensor_artifact".to_owned(),
-                patient_id: req.patient_id.clone(),
-                summary: format!("Artifact suppressed: {code_str}"),
-                audit_seq,
-            });
-            let resp = EvaluateAssessmentResponse {
-                outcome: "artifact".to_owned(),
-                alarm_suppressed: true,
-                artifact_code: Some(code_str),
-                model_id: None,
-                conformal_set: Vec::new(),
-                ambiguous: false,
-                abstained_ood: false,
-                next_best_check: None,
-                open_alerts_for_patient: open_alerts,
-                audit_seq,
-            };
-            (
-                StatusCode::OK,
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned()),
+    let precomputed = match gate {
+        GateDecision::InsufficientModalities { provided } => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({
+                    "error": "insufficient_modalities",
+                    "provided": provided,
+                    "required": 2
+                })),
             )
+                .into_response();
         }
-
+        GateDecision::Artifact(code) => Err(code),
         GateDecision::Valid(validated) => {
             let scores = state.inference.score_multimodal(
                 validated,
@@ -675,117 +669,219 @@ async fn evaluate_assessment_handler(
                 [scores.p_normal, scores.p_venous, scores.p_arterial],
                 state.mondrian_quantiles,
             );
-
-            let mut avail_bits = 0_u8;
-            if validated.temp_delta_c.is_some() {
-                avail_bits |= modality_bits::BILATERAL_TEMP;
-            }
-            if validated.tissue_spo2_pct.is_some() {
-                avail_bits |= modality_bits::TISSUE_SPO2;
-            }
-            if validated.doppler_flow_cms.is_some() {
-                avail_bits |= modality_bits::DOPPLER_FLOW;
-            }
-            if req.has_raw_photo {
-                avail_bits |= modality_bits::RAW_PHOTO;
-            }
-            if req.has_video_rppg || req.rppg_features.is_some() {
-                avail_bits |= modality_bits::VIDEO_RPPG;
-            }
-            if req.has_doppler_audio || req.audio_features.is_some() {
-                avail_bits |= modality_bits::DOPPLER_AUDIO;
-            }
-
-            let (cset_labels, ambiguous, abstained_ood, next_check, should_alert) = match conf {
-                ConformalDecision::Calibrated { mask, ambiguous } => {
-                    let labels = mask_labels(mask);
-                    let rec = recommend_next_best_check(mask, avail_bits).map(check_label);
-                    let alert =
-                        mask.contains(ClassMask::VENOUS) || mask.contains(ClassMask::ARTERIAL);
-                    (labels, ambiguous, false, rec, alert)
-                }
-                ConformalDecision::AbstainOutOfDistribution => (
-                    Vec::new(),
-                    true,
-                    true,
-                    Some("urgent_bedside_surgeon_exam".to_owned()),
-                    true,
-                ),
-            };
-
-            let open_alerts = if should_alert {
-                increment_open_alerts(&state, &req.patient_id)
-            } else {
-                current_open_alerts(&state, &req.patient_id)
-            };
-
-            let payload = format!(
-                "patient={}|model={}|cset={:?}|ood={:.3}|alert={should_alert}",
-                req.patient_id,
-                state.inference.model_id(),
-                cset_labels,
-                scores.ood_distance
-            );
-            let audit_seq =
-                append_audit(&state, "clinical_assessment", &actor_id, payload.as_bytes());
-
-            let fhir_bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
-                patient_id: req.patient_id.clone(),
-                actor_id,
-                assessment_id: format!("{}-{audit_seq}", req.patient_id),
-                effective_epoch_ms: now_epoch_ms(),
-                validated_vitals: Some(validated),
-                flap_temp_c: req.flap_temp_c,
-                control_temp_c: req.control_temp_c,
-                artifact_code: None,
-                conformal_set: cset_labels.clone(),
-                ambiguous,
-                abstained_ood,
-                next_best_check: next_check.clone(),
-                model_id: Some(state.inference.model_id().to_owned()),
-                audit_seq,
-            });
-            store_fhir_bundle(&state, &req.patient_id, fhir_bundle);
-
-            let _ = state.events_tx.send(WardEvent {
-                event_type: "assessment_evaluated".to_owned(),
-                patient_id: req.patient_id.clone(),
-                summary: format!("Set={cset_labels:?} open_alerts={open_alerts}"),
-                audit_seq,
-            });
-
-            let resp = EvaluateAssessmentResponse {
-                outcome: if abstained_ood {
-                    "abstained_ood".to_owned()
-                } else {
-                    "evaluated".to_owned()
-                },
-                alarm_suppressed: false,
-                artifact_code: None,
-                model_id: Some(state.inference.model_id().to_owned()),
-                conformal_set: cset_labels,
-                ambiguous,
-                abstained_ood,
-                next_best_check: next_check,
-                open_alerts_for_patient: open_alerts,
-                audit_seq,
-            };
-            (
-                StatusCode::OK,
-                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned()),
-            )
+            Ok((validated, scores, conf))
         }
     };
 
-    if let (Some(key), Some(fp)) = (idempotency_key, payload_fp) {
-        let rec = IdempotencyRecord {
-            payload_sha256: fp,
-            status_code: status.as_u16(),
-            response_json: body_json.clone(),
-        };
-        store_idempotency_record(&state, &key, rec);
+    // Single critical section: re-check idempotency (zero TOCTOU), prepare PQC audit entry,
+    // commit ALL tables in ONE atomic redb transaction, then commit memory & fan out SSE.
+    let mut guard = match state.clinical.lock() {
+        Ok(g) => g,
+        Err(_) => return internal_error_response("clinical_state_lock_poisoned"),
+    };
+
+    if let Some(replay) =
+        check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
+    {
+        return replay;
     }
 
+    let (status, body_json, prepared_entry, next_alerts, fhir_bundle, ward_event) =
+        match precomputed {
+            Err(code) => {
+                let code_str = artifact_label(code).to_owned();
+                let payload = format!("patient={}|artifact={code_str}", req.patient_id);
+                let Ok(entry) = guard.ledger.prepare_entry(
+                    "sensor_artifact_suppressed",
+                    &actor_id,
+                    payload.as_bytes(),
+                ) else {
+                    return internal_error_response("audit_signing_failed");
+                };
+                let open_alerts = guard.open_alerts.get(&req.patient_id).copied().unwrap_or(0);
+                let audit_seq = entry.seq;
+                let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+                    patient_id: req.patient_id.clone(),
+                    actor_id: actor_id.clone(),
+                    assessment_id: format!("{}-{audit_seq}", req.patient_id),
+                    effective_epoch_ms: now_epoch_ms(),
+                    validated_vitals: None,
+                    flap_temp_c: req.flap_temp_c,
+                    control_temp_c: req.control_temp_c,
+                    artifact_code: Some(code_str.clone()),
+                    conformal_set: Vec::new(),
+                    ambiguous: false,
+                    abstained_ood: false,
+                    next_best_check: None,
+                    model_id: None,
+                    audit_seq,
+                });
+                let resp = EvaluateAssessmentResponse {
+                    outcome: "artifact".to_owned(),
+                    alarm_suppressed: true,
+                    artifact_code: Some(code_str.clone()),
+                    model_id: None,
+                    conformal_set: Vec::new(),
+                    ambiguous: false,
+                    abstained_ood: false,
+                    next_best_check: None,
+                    open_alerts_for_patient: open_alerts,
+                    audit_seq,
+                };
+                let body = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+                let ev = WardEvent {
+                    event_type: "sensor_artifact".to_owned(),
+                    patient_id: req.patient_id.clone(),
+                    summary: format!("Artifact suppressed: {code_str}"),
+                    audit_seq,
+                };
+                (StatusCode::OK, body, entry, None, bundle, ev)
+            }
+
+            Ok((validated, scores, conf)) => {
+                let mut avail_bits = 0_u8;
+                if validated.temp_delta_c.is_some() {
+                    avail_bits |= modality_bits::BILATERAL_TEMP;
+                }
+                if validated.tissue_spo2_pct.is_some() {
+                    avail_bits |= modality_bits::TISSUE_SPO2;
+                }
+                if validated.doppler_flow_cms.is_some() {
+                    avail_bits |= modality_bits::DOPPLER_FLOW;
+                }
+                if req.has_raw_photo {
+                    avail_bits |= modality_bits::RAW_PHOTO;
+                }
+                if req.has_video_rppg || req.rppg_features.is_some() {
+                    avail_bits |= modality_bits::VIDEO_RPPG;
+                }
+                if req.has_doppler_audio || req.audio_features.is_some() {
+                    avail_bits |= modality_bits::DOPPLER_AUDIO;
+                }
+
+                let (cset_labels, ambiguous, abstained_ood, next_check, should_alert) = match conf {
+                    ConformalDecision::Calibrated { mask, ambiguous } => {
+                        let labels = mask_labels(mask);
+                        let rec = recommend_next_best_check(mask, avail_bits).map(check_label);
+                        let alert =
+                            mask.contains(ClassMask::VENOUS) || mask.contains(ClassMask::ARTERIAL);
+                        (labels, ambiguous, false, rec, alert)
+                    }
+                    ConformalDecision::AbstainOutOfDistribution => (
+                        Vec::new(),
+                        true,
+                        true,
+                        Some("urgent_bedside_surgeon_exam".to_owned()),
+                        true,
+                    ),
+                };
+
+                let current_alerts = guard.open_alerts.get(&req.patient_id).copied().unwrap_or(0);
+                let next_count = if should_alert {
+                    current_alerts.saturating_add(1)
+                } else {
+                    current_alerts
+                };
+                let alert_write = if should_alert { Some(next_count) } else { None };
+
+                let payload = format!(
+                    "patient={}|model={}|cset={:?}|ood={:.3}|alert={should_alert}",
+                    req.patient_id,
+                    state.inference.model_id(),
+                    cset_labels,
+                    scores.ood_distance
+                );
+                let Ok(entry) = guard.ledger.prepare_entry(
+                    "clinical_assessment",
+                    &actor_id,
+                    payload.as_bytes(),
+                ) else {
+                    return internal_error_response("audit_signing_failed");
+                };
+                let audit_seq = entry.seq;
+                let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+                    patient_id: req.patient_id.clone(),
+                    actor_id: actor_id.clone(),
+                    assessment_id: format!("{}-{audit_seq}", req.patient_id),
+                    effective_epoch_ms: now_epoch_ms(),
+                    validated_vitals: Some(validated),
+                    flap_temp_c: req.flap_temp_c,
+                    control_temp_c: req.control_temp_c,
+                    artifact_code: None,
+                    conformal_set: cset_labels.clone(),
+                    ambiguous,
+                    abstained_ood,
+                    next_best_check: next_check.clone(),
+                    model_id: Some(state.inference.model_id().to_owned()),
+                    audit_seq,
+                });
+                let resp = EvaluateAssessmentResponse {
+                    outcome: if abstained_ood {
+                        "abstained_ood".to_owned()
+                    } else {
+                        "evaluated".to_owned()
+                    },
+                    alarm_suppressed: false,
+                    artifact_code: None,
+                    model_id: Some(state.inference.model_id().to_owned()),
+                    conformal_set: cset_labels.clone(),
+                    ambiguous,
+                    abstained_ood,
+                    next_best_check: next_check,
+                    open_alerts_for_patient: next_count,
+                    audit_seq,
+                };
+                let body = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+                let ev = WardEvent {
+                    event_type: "assessment_evaluated".to_owned(),
+                    patient_id: req.patient_id.clone(),
+                    summary: format!("Set={cset_labels:?} open_alerts={next_count}"),
+                    audit_seq,
+                };
+                (StatusCode::OK, body, entry, alert_write, bundle, ev)
+            }
+        };
+
+    let idemp_record = match (&scoped_key, &payload_fp) {
+        (Some(k), Some(fp)) => Some((
+            k.clone(),
+            IdempotencyRecord {
+                payload_sha256: fp.clone(),
+                status_code: status.as_u16(),
+                response_json: body_json.clone(),
+            },
+        )),
+        _ => None,
+    };
+
+    // Atomic single-transaction persistence BEFORE mutating in-memory state (fail-closed)
+    if let Some(store) = &state.store {
+        let batch = AtomicClinicalCommit {
+            audit_entry: Some(&prepared_entry),
+            open_alerts: next_alerts.map(|c| (req.patient_id.as_str(), c)),
+            fhir_bundle: Some((req.patient_id.as_str(), &fhir_bundle)),
+            idempotency: idemp_record.as_ref().map(|(k, r)| (k.as_str(), r)),
+        };
+        if let Err(err) = store.commit_atomic(batch) {
+            return internal_error_response(&format!("acid_persistence_failed: {err}"));
+        }
+    }
+
+    if guard.ledger.commit_prepared(prepared_entry).is_err() {
+        return internal_error_response("audit_commit_failed");
+    }
+    if let Some(count) = next_alerts {
+        guard.open_alerts.insert(req.patient_id.clone(), count);
+    }
+    guard
+        .latest_fhir_bundles
+        .insert(req.patient_id.clone(), fhir_bundle);
+    if let Some((k, r)) = idemp_record {
+        guard.idempotency_cache.insert(k, r);
+    }
+    drop(guard);
+
+    let _ = state.events_tx.send(ward_event);
     (
         status,
         [(
@@ -800,9 +896,10 @@ async fn evaluate_assessment_handler(
 async fn resolve_alerts_handler(
     State(state): State<Arc<AppState>>,
     Path(patient_id): Path<String>,
+    headers: HeaderMap,
     auth: Option<Extension<AuthenticatedClinician>>,
     Json(req): Json<ResolveAlertsRequest>,
-) -> impl IntoResponse {
+) -> Response {
     let actor_id = effective_actor_id(auth.as_ref().map(|e| &e.0), &req.actor_id);
     if req.clinical_note.trim().is_empty() {
         return (
@@ -811,26 +908,88 @@ async fn resolve_alerts_handler(
         )
             .into_response();
     }
-    let previous = set_open_alerts(&state, &patient_id, 0);
+
+    let route_scope = format!("POST:/v3/patients/{patient_id}/alerts/resolve");
+    let scoped_key = extract_scoped_idempotency_key(&headers, &route_scope);
+    let payload_fp = scoped_key.as_ref().map(|_| {
+        sha256_hex(format!("{actor_id}|{patient_id}|{}", req.clinical_note.trim()).as_bytes())
+    });
+
+    let mut guard = match state.clinical.lock() {
+        Ok(g) => g,
+        Err(_) => return internal_error_response("clinical_state_lock_poisoned"),
+    };
+    if let Some(replay) =
+        check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
+    {
+        return replay;
+    }
+
+    let previous = guard.open_alerts.get(&patient_id).copied().unwrap_or(0);
     let payload = format!(
         "patient={patient_id}|resolved_previous={previous}|note={}",
         req.clinical_note.trim()
     );
-    let audit_seq = append_audit(&state, "alerts_resolved", &actor_id, payload.as_bytes());
+    let Ok(entry) = guard
+        .ledger
+        .prepare_entry("alerts_resolved", &actor_id, payload.as_bytes())
+    else {
+        return internal_error_response("audit_signing_failed");
+    };
+    let audit_seq = entry.seq;
+    let resp = ResolveAlertsResponse {
+        patient_id: patient_id.clone(),
+        previous_open_alerts: previous,
+        open_alerts: 0,
+        audit_seq,
+    };
+    let body_json = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+    let idemp_record = match (&scoped_key, &payload_fp) {
+        (Some(k), Some(fp)) => Some((
+            k.clone(),
+            IdempotencyRecord {
+                payload_sha256: fp.clone(),
+                status_code: StatusCode::OK.as_u16(),
+                response_json: body_json.clone(),
+            },
+        )),
+        _ => None,
+    };
+
+    if let Some(store) = &state.store {
+        let batch = AtomicClinicalCommit {
+            audit_entry: Some(&entry),
+            open_alerts: Some((patient_id.as_str(), 0)),
+            fhir_bundle: None,
+            idempotency: idemp_record.as_ref().map(|(k, r)| (k.as_str(), r)),
+        };
+        if let Err(err) = store.commit_atomic(batch) {
+            return internal_error_response(&format!("acid_persistence_failed: {err}"));
+        }
+    }
+
+    if guard.ledger.commit_prepared(entry).is_err() {
+        return internal_error_response("audit_commit_failed");
+    }
+    guard.open_alerts.insert(patient_id.clone(), 0);
+    if let Some((k, r)) = idemp_record {
+        guard.idempotency_cache.insert(k, r);
+    }
+    drop(guard);
+
     let _ = state.events_tx.send(WardEvent {
         event_type: "alerts_resolved".to_owned(),
-        patient_id: patient_id.clone(),
+        patient_id,
         summary: format!("Clinician resolved {previous} alert(s)"),
         audit_seq,
     });
     (
         StatusCode::OK,
-        Json(ResolveAlertsResponse {
-            patient_id,
-            previous_open_alerts: previous,
-            open_alerts: 0,
-            audit_seq,
-        }),
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        body_json,
     )
         .into_response()
 }
@@ -838,60 +997,123 @@ async fn resolve_alerts_handler(
 async fn discharge_handler(
     State(state): State<Arc<AppState>>,
     Path(patient_id): Path<String>,
+    headers: HeaderMap,
     auth: Option<Extension<AuthenticatedClinician>>,
     Json(req): Json<DischargeRequest>,
-) -> impl IntoResponse {
+) -> Response {
     let actor_id = effective_actor_id(auth.as_ref().map(|e| &e.0), &req.actor_id);
-    let open = current_open_alerts(&state, &patient_id);
-    match can_discharge(open) {
-        Err(blocked) => {
-            let payload = format!(
+    let route_scope = format!("POST:/v3/patients/{patient_id}/discharge");
+    let scoped_key = extract_scoped_idempotency_key(&headers, &route_scope);
+    let payload_fp = scoped_key
+        .as_ref()
+        .map(|_| sha256_hex(format!("{actor_id}|{patient_id}|discharge").as_bytes()));
+
+    let mut guard = match state.clinical.lock() {
+        Ok(g) => g,
+        Err(_) => return internal_error_response("clinical_state_lock_poisoned"),
+    };
+    if let Some(replay) =
+        check_idempotency_hit(&guard, scoped_key.as_deref(), payload_fp.as_deref())
+    {
+        return replay;
+    }
+
+    let open = guard.open_alerts.get(&patient_id).copied().unwrap_or(0);
+    let (status, event_type, payload, discharged, message, emit_sse) = match can_discharge(open) {
+        Err(blocked) => (
+            StatusCode::CONFLICT,
+            "discharge_blocked",
+            format!(
                 "patient={patient_id}|blocked_open_alerts={}",
                 blocked.open_alerts
-            );
-            let audit_seq =
-                append_audit(&state, "discharge_blocked", &actor_id, payload.as_bytes());
-            (
-                StatusCode::CONFLICT,
-                Json(DischargeResponse {
-                    patient_id,
-                    discharged: false,
-                    open_alerts: blocked.open_alerts,
-                    message: format!(
-                        "Discharge blocked: {} unresolved clinical alert(s) remain open.",
-                        blocked.open_alerts
-                    ),
-                    audit_seq,
-                }),
-            )
-        }
-        Ok(()) => {
-            let payload = format!("patient={patient_id}|discharged=true");
-            let audit_seq =
-                append_audit(&state, "patient_discharged", &actor_id, payload.as_bytes());
-            let _ = state.events_tx.send(WardEvent {
-                event_type: "patient_discharged".to_owned(),
-                patient_id: patient_id.clone(),
-                summary: "Patient discharged with zero open alerts".to_owned(),
-                audit_seq,
-            });
-            (
-                StatusCode::OK,
-                Json(DischargeResponse {
-                    patient_id,
-                    discharged: true,
-                    open_alerts: 0,
-                    message: "Patient discharged cleanly.".to_owned(),
-                    audit_seq,
-                }),
-            )
+            ),
+            false,
+            format!(
+                "Discharge blocked: {} unresolved clinical alert(s) remain open.",
+                blocked.open_alerts
+            ),
+            false,
+        ),
+        Ok(()) => (
+            StatusCode::OK,
+            "patient_discharged",
+            format!("patient={patient_id}|discharged=true"),
+            true,
+            "Patient discharged cleanly.".to_owned(),
+            true,
+        ),
+    };
+
+    let Ok(entry) = guard
+        .ledger
+        .prepare_entry(event_type, &actor_id, payload.as_bytes())
+    else {
+        return internal_error_response("audit_signing_failed");
+    };
+    let audit_seq = entry.seq;
+    let resp = DischargeResponse {
+        patient_id: patient_id.clone(),
+        discharged,
+        open_alerts: open,
+        message,
+        audit_seq,
+    };
+    let body_json = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+    let idemp_record = match (&scoped_key, &payload_fp) {
+        (Some(k), Some(fp)) => Some((
+            k.clone(),
+            IdempotencyRecord {
+                payload_sha256: fp.clone(),
+                status_code: status.as_u16(),
+                response_json: body_json.clone(),
+            },
+        )),
+        _ => None,
+    };
+
+    if let Some(store) = &state.store {
+        let batch = AtomicClinicalCommit {
+            audit_entry: Some(&entry),
+            open_alerts: None,
+            fhir_bundle: None,
+            idempotency: idemp_record.as_ref().map(|(k, r)| (k.as_str(), r)),
+        };
+        if let Err(err) = store.commit_atomic(batch) {
+            return internal_error_response(&format!("acid_persistence_failed: {err}"));
         }
     }
+
+    if guard.ledger.commit_prepared(entry).is_err() {
+        return internal_error_response("audit_commit_failed");
+    }
+    if let Some((k, r)) = idemp_record {
+        guard.idempotency_cache.insert(k, r);
+    }
+    drop(guard);
+
+    if emit_sse {
+        let _ = state.events_tx.send(WardEvent {
+            event_type: "patient_discharged".to_owned(),
+            patient_id,
+            summary: "Patient discharged with zero open alerts".to_owned(),
+            audit_seq,
+        });
+    }
+
+    (
+        status,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        body_json,
+    )
+        .into_response()
 }
 
 async fn verify_audit_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    match state.ledger.lock() {
-        Ok(guard) => match guard.verify_chain() {
+    match state.clinical.lock() {
+        Ok(guard) => match guard.ledger.verify_chain() {
             Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
             Err(err) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -908,9 +1130,9 @@ async fn verify_audit_handler(State(state): State<Arc<AppState>>) -> impl IntoRe
 }
 
 async fn cbom_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let (ed_pk, pqc_pk_sha256) = state.ledger.lock().ok().map_or_else(
+    let (ed_pk, pqc_pk_sha256) = state.clinical.lock().ok().map_or_else(
         || (String::new(), String::new()),
-        |g| g.public_key_metadata(),
+        |g| g.ledger.public_key_metadata(),
     );
 
     let bom = generate_cyclonedx_1_7_cbom(&CbomContext {
@@ -952,10 +1174,10 @@ async fn fhir_patient_bundle_handler(
     Path(patient_id): Path<String>,
 ) -> impl IntoResponse {
     let maybe_bundle = state
-        .latest_fhir_bundles
+        .clinical
         .lock()
         .ok()
-        .and_then(|g| g.get(&patient_id).cloned());
+        .and_then(|g| g.latest_fhir_bundles.get(&patient_id).cloned());
     match maybe_bundle {
         Some(bundle) => {
             let body = serde_json::to_string(&bundle).unwrap_or_else(|_| "{}".to_owned());
@@ -1037,73 +1259,6 @@ fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
-
-fn store_idempotency_record(state: &AppState, key: &str, rec: IdempotencyRecord) {
-    if let Some(store) = &state.store {
-        let _ = store.persist_idempotency_record(key, &rec);
-    }
-    if let Ok(mut g) = state.idempotency_cache.lock() {
-        g.insert(key.to_owned(), rec);
-    }
-}
-
-fn store_fhir_bundle(state: &AppState, patient_id: &str, bundle: serde_json::Value) {
-    if let Some(store) = &state.store {
-        let _ = store.persist_fhir_bundle(patient_id, &bundle);
-    }
-    if let Ok(mut g) = state.latest_fhir_bundles.lock() {
-        g.insert(patient_id.to_owned(), bundle);
-    }
-}
-
-fn append_audit(state: &AppState, event_type: &str, actor_id: &str, payload: &[u8]) -> u64 {
-    let entry_opt = state
-        .ledger
-        .lock()
-        .ok()
-        .and_then(|mut g| g.append(event_type, actor_id, payload).ok());
-    if let Some(entry) = entry_opt {
-        if let Some(store) = &state.store {
-            let _ = store.persist_audit_entry(&entry);
-        }
-        entry.seq
-    } else {
-        0
-    }
-}
-
-fn current_open_alerts(state: &AppState, patient_id: &str) -> u32 {
-    state
-        .open_alerts
-        .lock()
-        .ok()
-        .and_then(|g| g.get(patient_id).copied())
-        .unwrap_or(0)
-}
-
-fn increment_open_alerts(state: &AppState, patient_id: &str) -> u32 {
-    let next = state.open_alerts.lock().ok().map_or(0, |mut g| {
-        let counter = g.entry(patient_id.to_owned()).or_insert(0);
-        *counter = counter.saturating_add(1);
-        *counter
-    });
-    if let Some(store) = &state.store {
-        let _ = store.persist_open_alerts(patient_id, next);
-    }
-    next
-}
-
-fn set_open_alerts(state: &AppState, patient_id: &str, new_val: u32) -> u32 {
-    let prev = state.open_alerts.lock().ok().map_or(0, |mut g| {
-        let old = g.get(patient_id).copied().unwrap_or(0);
-        g.insert(patient_id.to_owned(), new_val);
-        old
-    });
-    if let Some(store) = &state.store {
-        let _ = store.persist_open_alerts(patient_id, new_val);
-    }
-    prev
 }
 
 fn artifact_label(code: ArtifactCode) -> &'static str {
@@ -1771,7 +1926,6 @@ mod tests {
             "doppler_flow_cms": 9.0
         });
 
-        // First submission + immediate retry in Boot #1
         {
             let state1 =
                 AppState::with_redb(Arc::new(CalibratedBaselinePort), &db_path).expect("boot 1");
@@ -1824,7 +1978,6 @@ mod tests {
             assert_eq!(r2.open_alerts_for_patient, 1);
         }
 
-        // Reboot #2: replay across restart returns cached seq #1 AND altered payload fails with 422
         {
             let state2 =
                 AppState::with_redb(Arc::new(CalibratedBaselinePort), &db_path).expect("boot 2");
@@ -1874,8 +2027,7 @@ mod tests {
                 .expect("resp");
             assert_eq!(mismatch.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
-            let guard = state2.ledger.lock().expect("ledger");
-            assert_eq!(guard.entries().len(), 1);
+            assert_eq!(state2.audit_entry_count(), 1);
         }
     }
 
@@ -2025,8 +2177,8 @@ mod tests {
             .expect("resp");
         assert_eq!(ok_res.status(), StatusCode::OK);
 
-        let guard = state.ledger.lock().expect("ledger");
-        assert_eq!(guard.entries().len(), 1);
-        assert_eq!(guard.entries()[0].actor_id, "practitioner/dr-rao");
+        let snap = state.audit_entries_snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].actor_id, "practitioner/dr-rao");
     }
 }

@@ -21,6 +21,15 @@ pub struct IdempotencyRecord {
     pub response_json: String,
 }
 
+/// All-or-nothing clinical mutation persisted in a single redb 5.0 ACID transaction.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AtomicClinicalCommit<'a> {
+    pub audit_entry: Option<&'a AuditEntry>,
+    pub open_alerts: Option<(&'a str, u32)>,
+    pub fhir_bundle: Option<(&'a str, &'a Value)>,
+    pub idempotency: Option<(&'a str, &'a IdempotencyRecord)>,
+}
+
 pub struct ClinicalStore {
     db: Database,
 }
@@ -61,6 +70,75 @@ impl ClinicalStore {
             .map_err(|e| format!("redb init commit failed: {e}"))?;
 
         Ok(Self { db })
+    }
+
+    /// Commits audit entry, open alert count, FHIR R4 bundle, and idempotency record
+    /// in ONE atomic copy-on-write B+tree transaction (zero torn-write window).
+    pub fn commit_atomic(&self, batch: AtomicClinicalCommit<'_>) -> Result<(), String> {
+        let audit_json = batch
+            .audit_entry
+            .map(|e| {
+                serde_json::to_string(e).map_err(|err| format!("Audit serialize failed: {err}"))
+            })
+            .transpose()?;
+        let fhir_json = batch
+            .fhir_bundle
+            .map(|(_, b)| {
+                serde_json::to_string(b).map_err(|err| format!("FHIR serialize failed: {err}"))
+            })
+            .transpose()?;
+        let idemp_json = batch
+            .idempotency
+            .map(|(_, r)| {
+                serde_json::to_string(r)
+                    .map_err(|err| format!("Idempotency serialize failed: {err}"))
+            })
+            .transpose()?;
+
+        let write_txn = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb atomic begin_write failed: {e}"))?;
+        {
+            if let (Some(entry), Some(encoded)) = (batch.audit_entry, audit_json.as_deref()) {
+                let mut table = write_txn
+                    .open_table(AUDIT_TABLE)
+                    .map_err(|e| format!("redb open audit write failed: {e}"))?;
+                table
+                    .insert(entry.seq, encoded)
+                    .map_err(|e| format!("redb insert audit failed: {e}"))?;
+            }
+            if let Some((patient_id, count)) = batch.open_alerts {
+                let mut table = write_txn
+                    .open_table(ALERTS_TABLE)
+                    .map_err(|e| format!("redb open alerts write failed: {e}"))?;
+                table
+                    .insert(patient_id, count)
+                    .map_err(|e| format!("redb insert alerts failed: {e}"))?;
+            }
+            if let (Some((patient_id, _)), Some(encoded)) =
+                (batch.fhir_bundle, fhir_json.as_deref())
+            {
+                let mut table = write_txn
+                    .open_table(FHIR_TABLE)
+                    .map_err(|e| format!("redb open fhir write failed: {e}"))?;
+                table
+                    .insert(patient_id, encoded)
+                    .map_err(|e| format!("redb insert fhir failed: {e}"))?;
+            }
+            if let (Some((key, _)), Some(encoded)) = (batch.idempotency, idemp_json.as_deref()) {
+                let mut table = write_txn
+                    .open_table(IDEMPOTENCY_TABLE)
+                    .map_err(|e| format!("redb open idempotency write failed: {e}"))?;
+                table
+                    .insert(key, encoded)
+                    .map_err(|e| format!("redb insert idempotency failed: {e}"))?;
+            }
+        }
+        write_txn
+            .commit()
+            .map_err(|e| format!("redb atomic commit failed: {e}"))?;
+        Ok(())
     }
 
     pub fn load_or_create_keys(&self) -> Result<AuditKeyMaterial, String> {
@@ -126,24 +204,10 @@ impl ClinicalStore {
     }
 
     pub fn persist_audit_entry(&self, entry: &AuditEntry) -> Result<(), String> {
-        let encoded = serde_json::to_string(entry)
-            .map_err(|e| format!("Audit entry serialize failed: {e}"))?;
-        let write_txn = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write audit txn failed: {e}"))?;
-        {
-            let mut table = write_txn
-                .open_table(AUDIT_TABLE)
-                .map_err(|e| format!("redb open audit write failed: {e}"))?;
-            table
-                .insert(entry.seq, encoded.as_str())
-                .map_err(|e| format!("redb insert audit failed: {e}"))?;
-        }
-        write_txn
-            .commit()
-            .map_err(|e| format!("redb commit audit failed: {e}"))?;
-        Ok(())
+        self.commit_atomic(AtomicClinicalCommit {
+            audit_entry: Some(entry),
+            ..AtomicClinicalCommit::default()
+        })
     }
 
     pub fn load_open_alerts(&self) -> Result<HashMap<String, u32>, String> {
@@ -163,25 +227,6 @@ impl ClinicalStore {
             out.insert(k.value().to_owned(), v.value());
         }
         Ok(out)
-    }
-
-    pub fn persist_open_alerts(&self, patient_id: &str, count: u32) -> Result<(), String> {
-        let write_txn = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write alerts txn failed: {e}"))?;
-        {
-            let mut table = write_txn
-                .open_table(ALERTS_TABLE)
-                .map_err(|e| format!("redb open alerts write failed: {e}"))?;
-            table
-                .insert(patient_id, count)
-                .map_err(|e| format!("redb insert alerts failed: {e}"))?;
-        }
-        write_txn
-            .commit()
-            .map_err(|e| format!("redb commit alerts failed: {e}"))?;
-        Ok(())
     }
 
     pub fn load_fhir_bundles(&self) -> Result<HashMap<String, Value>, String> {
@@ -205,27 +250,6 @@ impl ClinicalStore {
         Ok(out)
     }
 
-    pub fn persist_fhir_bundle(&self, patient_id: &str, bundle: &Value) -> Result<(), String> {
-        let encoded = serde_json::to_string(bundle)
-            .map_err(|e| format!("FHIR bundle serialize failed: {e}"))?;
-        let write_txn = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write fhir txn failed: {e}"))?;
-        {
-            let mut table = write_txn
-                .open_table(FHIR_TABLE)
-                .map_err(|e| format!("redb open fhir write failed: {e}"))?;
-            table
-                .insert(patient_id, encoded.as_str())
-                .map_err(|e| format!("redb insert fhir failed: {e}"))?;
-        }
-        write_txn
-            .commit()
-            .map_err(|e| format!("redb commit fhir failed: {e}"))?;
-        Ok(())
-    }
-
     pub fn load_idempotency_records(&self) -> Result<HashMap<String, IdempotencyRecord>, String> {
         let read_txn = self
             .db
@@ -245,30 +269,5 @@ impl ClinicalStore {
             out.insert(k.value().to_owned(), rec);
         }
         Ok(out)
-    }
-
-    pub fn persist_idempotency_record(
-        &self,
-        key: &str,
-        record: &IdempotencyRecord,
-    ) -> Result<(), String> {
-        let encoded = serde_json::to_string(record)
-            .map_err(|e| format!("Idempotency serialize failed: {e}"))?;
-        let write_txn = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write idempotency txn failed: {e}"))?;
-        {
-            let mut table = write_txn
-                .open_table(IDEMPOTENCY_TABLE)
-                .map_err(|e| format!("redb open idempotency write failed: {e}"))?;
-            table
-                .insert(key, encoded.as_str())
-                .map_err(|e| format!("redb insert idempotency failed: {e}"))?;
-        }
-        write_txn
-            .commit()
-            .map_err(|e| format!("redb commit idempotency failed: {e}"))?;
-        Ok(())
     }
 }
