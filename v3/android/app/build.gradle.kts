@@ -13,6 +13,11 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "3.0.0-alpha.1"
+
+        // Ship only 64-bit ABIs matched by our compiled Rust libflapguard_mobile.so
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -28,6 +33,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    packaging {
+        jniLibs {
+            // Store .so files uncompressed and 16 KB zip-aligned for direct mmap on Android 15-17+
+            useLegacyPackaging = false
+        }
     }
 
     testOptions {
@@ -59,7 +71,7 @@ dependencies {
     implementation("androidx.camera:camera-video:$cameraXVersion")
     implementation("androidx.camera:camera-view:$cameraXVersion")
 
-    // JNA 5.19.1: Android AAR for APK + full desktop JVM JAR for real Rust UniFFI unit tests
+    // JNA 5.19.1: 16 KB-aligned Android AAR for APK + desktop JVM JAR for real Rust UniFFI unit tests
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     testImplementation("net.java.dev.jna:jna:5.19.1")
     testImplementation("junit:junit:4.13.2")
