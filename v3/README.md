@@ -2,7 +2,7 @@
 
 FlapGuard v3 is a cross-platform (Rust Server, Browser WebAssembly, Android Native) microvascular free-flap perfusion monitoring system combining formal verification, post-quantum cryptographic auditing, multimodal deep learning, contactless signal processing, and HL7 FHIR R4 interoperability.
 
-> **Clinical Governance Notice:** The architecture, inference parity (2.384e-7 PyTorch <-> Rust ONNX FP32), safety invariants, and compliance gates are verified end-to-end. Neural weights remain marked clinical_deployment_eligible: false in v3/governance/pccp_gates.json until trained and externally validated on an IRB-approved free-flap cohort.
+> **Clinical Governance Notice:** The architecture, inference parity (2.384e-7 PyTorch <-> Rust ONNX FP32), safety invariants, and compliance gates are verified end-to-end. Neural weights are gated to clinical_deployment_eligible: false by v3/ml/src/flapguard_ml/pccp_gate.py (enforcing v3/governance/pccp_gates.json thresholds, data_provenance == "irb_clinical_cohort", and require_human_cryptographic_signoff: true) until trained and externally validated on an IRB-approved free-flap cohort.
 
 ## Architecture (8 Rust Crates + ML Lab + Web + Android)
 
