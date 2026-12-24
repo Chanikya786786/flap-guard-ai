@@ -14,7 +14,7 @@ android {
         versionCode = 1
         versionName = "3.0.0-alpha.1"
 
-        // Ship only 64-bit ABIs matched by our compiled Rust libflapguard_mobile.so
+        // Ship only 64-bit ABIs matched by our compiled Rust libflapguard_mobile.so & ORT 1.31.1
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -67,14 +67,25 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
-    // CameraX 1.6.1 with native Adobe DNG RAW + 60fps video perfusion capture support
+    // CameraX 1.6.1 with native Adobe DNG RAW + real-time YUV420 rPPG frame analysis
     val cameraXVersion = "1.6.1"
     implementation("androidx.camera:camera-core:$cameraXVersion")
     implementation("androidx.camera:camera-camera2:$cameraXVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
     implementation("androidx.camera:camera-video:$cameraXVersion")
     implementation("androidx.camera:camera-view:$cameraXVersion")
+
+    // Modern encrypted offline outbox: Jetpack DataStore 1.3.0 + Google Tink 1.24.0 (AES-256-GCM + Android Keystore)
+    implementation("androidx.datastore:datastore:1.3.0")
+    implementation("com.google.crypto.tink:tink-android:1.24.0")
+
+    // Authenticated TLS 1.3 HTTP sync client
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+
+    // On-device ONNX Runtime Android 1.31.1 (16 KB ELF page-size compliant)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.1")
 
     // JNA 5.19.1: 16 KB-aligned Android AAR for APK + desktop JVM JAR for real Rust UniFFI unit tests
     implementation("net.java.dev.jna:jna:5.19.1@aar")
