@@ -9,12 +9,13 @@ pub mod manifest;
 
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use flapguard_core::ValidatedVitals;
 use image_prep::decode_rgb_nchw;
 use manifest::ModelReleaseManifest;
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
@@ -146,6 +147,24 @@ pub struct MultimodalOutput {
     pub latency_ms: f64,
 }
 
+static ORT_ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
+
+/// Returns the single process-wide ONNX Runtime `Environment` (thread-safe across
+/// concurrent sessions, hot-reloads, and parallel test threads) with telemetry disabled.
+fn shared_ort_env() -> Result<&'static Environment, InferenceError> {
+    let res = ORT_ENV.get_or_init(|| {
+        ort::init()
+            .with_name("flapguard-v3")
+            .with_telemetry(false)
+            .build()
+            .map_err(|e| e.to_string())
+    });
+    match res {
+        Ok(env) => Ok(env),
+        Err(msg) => Err(InferenceError::Runtime(msg.clone())),
+    }
+}
+
 /// Thread-safe Rust ONNX Runtime engine holding the compiled session, SHA-256 provenance,
 /// and optional verified release manifest metadata.
 pub struct OnnxMultimodalEngine {
@@ -211,10 +230,8 @@ impl OnnxMultimodalEngine {
         let short_hash = model_sha256.get(0..12).unwrap_or(&model_sha256);
         let model_tag = format!("ort-multimodal-fp32:{short_hash}");
 
-        let env = ort::init()
-            .build()
-            .map_err(|e| InferenceError::Runtime(e.to_string()))?;
-        let session = Session::builder(&env)
+        let env = shared_ort_env()?;
+        let session = Session::builder(env)
             .map_err(|e| InferenceError::Runtime(e.to_string()))?
             .with_optimization_level(GraphOptimizationLevel::Level3)
             .map_err(|e| InferenceError::Runtime(e.to_string()))?
@@ -558,5 +575,41 @@ mod tests {
                 || (out_img.p_venous - out_zero.p_venous).abs() > 1e-5,
             "Real image bytes must materially influence multimodal ONNX output"
         );
+    }
+
+    #[test]
+    fn concurrent_sessions_share_single_process_ort_environment() {
+        let onnx_path = artifacts_dir().join("flapguard_multimodal_fp32.onnx");
+        if !onnx_path.exists() {
+            if std::env::var("FLAPGUARD_REQUIRE_ONNX_PARITY").as_deref() == Ok("1") {
+                panic!("Missing ONNX artifact at {}", onnx_path.display());
+            }
+            return;
+        }
+
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let p = onnx_path.clone();
+                std::thread::spawn(move || {
+                    let engine = OnnxMultimodalEngine::from_file(&p, 128)
+                        .expect("concurrent OnnxMultimodalEngine load must share one OrtEnv");
+                    let vitals = ValidatedVitals {
+                        temp_delta_c: Some(1.8),
+                        tissue_spo2_pct: Some(84.0),
+                        doppler_flow_cms: Some(12.0),
+                        modality_count: 3,
+                    };
+                    let out = engine
+                        .infer(MultimodalTensors::from_validated_vitals(vitals, 12.0, 128))
+                        .expect("concurrent infer");
+                    assert!(out.p_normal.is_finite());
+                    assert!(out.ood_distance.is_finite());
+                })
+            })
+            .collect();
+
+        for h in handles {
+            h.join().expect("worker thread panicked");
+        }
     }
 }
