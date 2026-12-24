@@ -4,13 +4,22 @@ use std::path::Path;
 
 use flapguard_audit::{AuditEntry, AuditKeyMaterial};
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const KEYSTORE_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("keystore");
 const AUDIT_TABLE: TableDefinition<u64, &str> = TableDefinition::new("audit_entries");
 const ALERTS_TABLE: TableDefinition<&str, u32> = TableDefinition::new("open_alerts");
 const FHIR_TABLE: TableDefinition<&str, &str> = TableDefinition::new("fhir_bundles");
+const IDEMPOTENCY_TABLE: TableDefinition<&str, &str> = TableDefinition::new("idempotency_keys");
 const AUDIT_KEYS_KEY: &str = "audit_keys_v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IdempotencyRecord {
+    pub payload_sha256: String,
+    pub status_code: u16,
+    pub response_json: String,
+}
 
 pub struct ClinicalStore {
     db: Database,
@@ -27,7 +36,6 @@ impl ClinicalStore {
         }
 
         let db = Database::create(p).map_err(|e| format!("redb open failed: {e}"))?;
-        // Ensure all 4 ACID tables exist before any read transaction runs
         let write_txn = db
             .begin_write()
             .map_err(|e| format!("redb init write_txn failed: {e}"))?;
@@ -44,6 +52,9 @@ impl ClinicalStore {
             let _ = write_txn
                 .open_table(FHIR_TABLE)
                 .map_err(|e| format!("redb init fhir table failed: {e}"))?;
+            let _ = write_txn
+                .open_table(IDEMPOTENCY_TABLE)
+                .map_err(|e| format!("redb init idempotency table failed: {e}"))?;
         }
         write_txn
             .commit()
@@ -212,6 +223,52 @@ impl ClinicalStore {
         write_txn
             .commit()
             .map_err(|e| format!("redb commit fhir failed: {e}"))?;
+        Ok(())
+    }
+
+    pub fn load_idempotency_records(&self) -> Result<HashMap<String, IdempotencyRecord>, String> {
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb read idempotency failed: {e}"))?;
+        let table = read_txn
+            .open_table(IDEMPOTENCY_TABLE)
+            .map_err(|e| format!("redb open idempotency failed: {e}"))?;
+        let mut out = HashMap::new();
+        for item in table
+            .iter()
+            .map_err(|e| format!("redb idempotency iter failed: {e}"))?
+        {
+            let (k, v) = item.map_err(|e| format!("redb idempotency row failed: {e}"))?;
+            let rec: IdempotencyRecord = serde_json::from_str(v.value())
+                .map_err(|e| format!("Corrupted idempotency JSON: {e}"))?;
+            out.insert(k.value().to_owned(), rec);
+        }
+        Ok(out)
+    }
+
+    pub fn persist_idempotency_record(
+        &self,
+        key: &str,
+        record: &IdempotencyRecord,
+    ) -> Result<(), String> {
+        let encoded = serde_json::to_string(record)
+            .map_err(|e| format!("Idempotency serialize failed: {e}"))?;
+        let write_txn = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb write idempotency txn failed: {e}"))?;
+        {
+            let mut table = write_txn
+                .open_table(IDEMPOTENCY_TABLE)
+                .map_err(|e| format!("redb open idempotency write failed: {e}"))?;
+            table
+                .insert(key, encoded.as_str())
+                .map_err(|e| format!("redb insert idempotency failed: {e}"))?;
+        }
+        write_txn
+            .commit()
+            .map_err(|e| format!("redb commit idempotency failed: {e}"))?;
         Ok(())
     }
 }

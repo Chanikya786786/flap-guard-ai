@@ -51,6 +51,8 @@ export function App() {
   const [feed, setFeed] = useState<WardStreamEvent[]>([]);
   const [queuedCount, setQueuedCount] = useState<number>(0);
 
+  // Kept strictly in React session memory (never persisted to localStorage)
+  const [smartBearerToken, setSmartBearerToken] = useState("");
   const [patientId, setPatientId] = useState("SBX-102");
   const [actorId, setActorId] = useState("dr-alden");
   const [flapTemp, setFlapTemp] = useState("34.2");
@@ -94,12 +96,6 @@ export function App() {
         if (active) setWasmError(err instanceof Error ? err.message : "WASM init failed");
       });
 
-    const unsub = subscribeWardStream(
-      "/v3/stream",
-      (ev) => setFeed((prev) => [ev, ...prev].slice(0, 12)),
-      (status) => setStreamStatus(status),
-    );
-
     outboxRef.current
       ?.list()
       .then((items) => {
@@ -109,9 +105,18 @@ export function App() {
 
     return () => {
       active = false;
-      unsub();
     };
   }, []);
+
+  useEffect(() => {
+    const unsub = subscribeWardStream(
+      "/v3/stream",
+      (ev) => setFeed((prev) => [ev, ...prev].slice(0, 12)),
+      (status) => setStreamStatus(status),
+      { bearerToken: smartBearerToken },
+    );
+    return unsub;
+  }, [smartBearerToken]);
 
   const applyPreset = (preset: "normal" | "venous" | "detached") => {
     if (preset === "normal") {
@@ -189,9 +194,9 @@ export function App() {
     try {
       const [health, audit, bundle, cbom] = await Promise.all([
         fetchServerHealth(),
-        fetchAuditVerification(),
-        fetchPatientFhirBundle(patientId),
-        fetchCycloneDxCbom(),
+        fetchAuditVerification(smartBearerToken),
+        fetchPatientFhirBundle(patientId, smartBearerToken),
+        fetchCycloneDxCbom(smartBearerToken),
       ]);
       setServerHealth(health);
       setAuditSummary(audit);
@@ -208,7 +213,7 @@ export function App() {
     let lastResp: ServerEvaluateResponse | null = null;
     const result = await outboxRef.current.flush(async (item) => {
       try {
-        lastResp = await postServerAssessment(item.payload, item.idempotencyKey);
+        lastResp = await postServerAssessment(item.payload, item.idempotencyKey, smartBearerToken);
         return true;
       } catch {
         return false;
@@ -224,7 +229,7 @@ export function App() {
       );
       await refreshCompliancePanel();
     } else if (result.remaining > 0) {
-      setSyncMessage(`Server offline — kept ${result.remaining} UUIDv7 item(s) queued locally.`);
+      setSyncMessage(`Server offline or unauthorized — kept ${result.remaining} UUIDv7 item(s) queued locally.`);
     } else {
       setSyncMessage("Offline outbox is already empty.");
     }
@@ -238,13 +243,13 @@ export function App() {
   const resolveAlertsOnServer = async () => {
     setComplianceError(null);
     try {
-      const res = await postResolvePatientAlerts(patientId, actorId, resolveNote);
+      const res = await postResolvePatientAlerts(patientId, actorId, resolveNote, smartBearerToken);
       setOpenAlerts(res.open_alerts);
       setDischargeResult(canDischargeWasm(res.open_alerts));
       setSyncMessage(
         `Resolved ${res.previous_open_alerts} open alert(s) on server (PQC audit #${res.audit_seq})`,
       );
-      const dis = await postServerDischarge(patientId, actorId);
+      const dis = await postServerDischarge(patientId, actorId, smartBearerToken);
       setServerDischarge(dis.body);
       await refreshCompliancePanel();
     } catch (err: unknown) {
@@ -282,14 +287,19 @@ export function App() {
         <div>
           <h1>FlapGuard v3 Clinical Station</h1>
           <p className="subtitle">
-            Formally Verified Rust WASM Safety Kernel · Mondrian Conformal · AETHER rPPG · PQC Audit &amp; FHIR R4
+            Formally Verified Rust WASM Safety Kernel · Mondrian Conformal · AETHER rPPG · SMART JWT · PQC Audit &amp; FHIR R4
           </p>
         </div>
         <div className="status-row">
           <span className={`badge ${wasmLoaded ? "badge-ok" : "badge-warn"}`} data-testid="wasm-status">
             {wasmLoaded ? "Rust WASM Kernel: LIVE" : wasmError ? `WASM Error: ${wasmError}` : "WASM Loading..."}
           </span>
-          <span className={`badge ${streamStatus === "live" ? "badge-ok" : ""}`} data-testid="sse-status">
+          <span
+            className={`badge ${
+              streamStatus === "live" ? "badge-ok" : streamStatus === "unauthorized" ? "badge-danger" : ""
+            }`}
+            data-testid="sse-status"
+          >
             SSE Stream: {streamStatus.toUpperCase()}
           </span>
           <span className="badge" data-testid="outbox-count">
@@ -391,6 +401,7 @@ export function App() {
                 <p data-testid="server-eval-result">
                   Server ONNX Eval: <strong>{serverLastEval.model_id ?? "artifact-gate"}</strong> · Audit{" "}
                   <strong>#{serverLastEval.audit_seq}</strong>
+                  {serverLastEval.idempotent_replay ? " (Idempotent Replay)" : ""}
                 </p>
               )}
               {syncMessage && <p data-testid="sync-status">{syncMessage}</p>}
@@ -446,10 +457,22 @@ export function App() {
         </section>
 
         <section className="card" aria-labelledby="compliance-heading">
-          <h2 id="compliance-heading">PQC Audit · HL7 FHIR R4 · CycloneDX 1.7 CBOM</h2>
+          <h2 id="compliance-heading">SMART JWT Auth · PQC Audit · HL7 FHIR R4 · CBOM</h2>
           <p className="subtitle">
-            Inspects live Rust server integrity (<code>redb 5.0</code> ACID ledger, Ed25519 + ML-DSA-65, FHIR R4 bundle &amp; CBOM).
+            Session-memory SMART EdDSA Bearer token (required on LAN) plus live <code>redb 5.0</code> PQC Audit, FHIR R4 &amp; CycloneDX 1.7 CBOM.
           </p>
+          <div className="field-grid">
+            <label>
+              SMART OAuth2 Bearer Token
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder="Optional on localhost; required on LAN"
+                value={smartBearerToken}
+                onChange={(e) => setSmartBearerToken(e.target.value)}
+              />
+            </label>
+          </div>
           <div className="btn-row">
             <button type="button" className="primary" onClick={refreshCompliancePanel}>
               Inspect Live Compliance &amp; EHR
@@ -513,7 +536,7 @@ export function App() {
         </section>
 
         <section className="card" aria-labelledby="feed-heading">
-          <h2 id="feed-heading">Live Ward Push Feed (SSE)</h2>
+          <h2 id="feed-heading">Live Ward Push Feed (Authenticated SSE)</h2>
           {feed.length === 0 ? (
             <p className="subtitle">Waiting for live events from Rust Axum server (/v3/stream)...</p>
           ) : (

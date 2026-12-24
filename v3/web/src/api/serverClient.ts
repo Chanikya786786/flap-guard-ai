@@ -5,6 +5,7 @@ export interface ServerHealthResponse {
   safety_kernel: string;
   inference_port: string;
   persistence: string;
+  auth_mode?: string;
   pqc_audit: string;
   audit_entries: number;
   audit_intact: boolean;
@@ -21,6 +22,7 @@ export interface ServerEvaluateResponse {
   next_best_check: string | null;
   open_alerts_for_patient: number;
   audit_seq: number;
+  idempotent_replay?: boolean;
 }
 
 export interface ServerResolveAlertsResponse {
@@ -59,6 +61,18 @@ export interface CycloneDxCbomSummary {
   components?: Array<{ type?: string; name?: string }>;
 }
 
+function authHeaders(
+  bearerToken?: string,
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const trimmed = bearerToken?.trim();
+  if (trimmed) {
+    headers.Authorization = `Bearer ${trimmed}`;
+  }
+  return headers;
+}
+
 export async function fetchServerHealth(baseUrl = ""): Promise<ServerHealthResponse> {
   const res = await fetch(`${baseUrl}/health`);
   if (!res.ok) throw new Error(`Health check failed (HTTP ${res.status})`);
@@ -68,29 +82,35 @@ export async function fetchServerHealth(baseUrl = ""): Promise<ServerHealthRespo
 export async function postServerAssessment(
   payload: OutboxAssessmentPayload,
   idempotencyKey: string,
+  bearerToken?: string,
   baseUrl = "",
 ): Promise<ServerEvaluateResponse> {
   const res = await fetch(`${baseUrl}/v3/assessments/evaluate`, {
     method: "POST",
-    headers: {
+    headers: authHeaders(bearerToken, {
       "Content-Type": "application/json",
       "Idempotency-Key": idempotencyKey,
-    },
+    }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw new Error(`Server evaluation failed (HTTP ${res.status})`);
-  return (await res.json()) as ServerEvaluateResponse;
+  const parsed = (await res.json()) as ServerEvaluateResponse;
+  return {
+    ...parsed,
+    idempotent_replay: res.headers.get("x-idempotent-replay") === "true",
+  };
 }
 
 export async function postResolvePatientAlerts(
   patientId: string,
   actorId: string,
   clinicalNote: string,
+  bearerToken?: string,
   baseUrl = "",
 ): Promise<ServerResolveAlertsResponse> {
   const res = await fetch(`${baseUrl}/v3/patients/${encodeURIComponent(patientId)}/alerts/resolve`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(bearerToken, { "Content-Type": "application/json" }),
     body: JSON.stringify({ actor_id: actorId, clinical_note: clinicalNote }),
   });
   if (!res.ok) throw new Error(`Resolve alerts failed (HTTP ${res.status})`);
@@ -100,35 +120,50 @@ export async function postResolvePatientAlerts(
 export async function postServerDischarge(
   patientId: string,
   actorId: string,
+  bearerToken?: string,
   baseUrl = "",
 ): Promise<{ status: number; body: ServerDischargeResponse }> {
   const res = await fetch(`${baseUrl}/v3/patients/${encodeURIComponent(patientId)}/discharge`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(bearerToken, { "Content-Type": "application/json" }),
     body: JSON.stringify({ actor_id: actorId }),
   });
   const body = (await res.json()) as ServerDischargeResponse;
   return { status: res.status, body };
 }
 
-export async function fetchAuditVerification(baseUrl = ""): Promise<ServerAuditVerification> {
-  const res = await fetch(`${baseUrl}/v3/audit/verify`);
+export async function fetchAuditVerification(
+  bearerToken?: string,
+  baseUrl = "",
+): Promise<ServerAuditVerification> {
+  const res = await fetch(`${baseUrl}/v3/audit/verify`, {
+    headers: authHeaders(bearerToken),
+  });
   if (!res.ok) throw new Error(`Audit verify failed (HTTP ${res.status})`);
   return (await res.json()) as ServerAuditVerification;
 }
 
 export async function fetchPatientFhirBundle(
   patientId: string,
+  bearerToken?: string,
   baseUrl = "",
 ): Promise<FhirBundleSummary | null> {
-  const res = await fetch(`${baseUrl}/fhir/Patient/${encodeURIComponent(patientId)}/$perfusion-bundle`);
+  const res = await fetch(
+    `${baseUrl}/fhir/Patient/${encodeURIComponent(patientId)}/$perfusion-bundle`,
+    { headers: authHeaders(bearerToken) },
+  );
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`FHIR bundle fetch failed (HTTP ${res.status})`);
   return (await res.json()) as FhirBundleSummary;
 }
 
-export async function fetchCycloneDxCbom(baseUrl = ""): Promise<CycloneDxCbomSummary> {
-  const res = await fetch(`${baseUrl}/v3/compliance/cbom`);
+export async function fetchCycloneDxCbom(
+  bearerToken?: string,
+  baseUrl = "",
+): Promise<CycloneDxCbomSummary> {
+  const res = await fetch(`${baseUrl}/v3/compliance/cbom`, {
+    headers: authHeaders(bearerToken),
+  });
   if (!res.ok) throw new Error(`CBOM fetch failed (HTTP ${res.status})`);
   return (await res.json()) as CycloneDxCbomSummary;
 }

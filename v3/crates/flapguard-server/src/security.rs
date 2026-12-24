@@ -350,7 +350,9 @@ pub fn build_strict_cors_layer(origins: &[String]) -> CorsLayer {
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
             HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static("last-event-id"),
         ])
+        .expose_headers([HeaderName::from_static("x-idempotent-replay")])
         .max_age(Duration::from_secs(600))
 }
 

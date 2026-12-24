@@ -5,6 +5,7 @@ import axe from "axe-core";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ClinicalOutbox, generateUuidV7 } from "./offline/outbox";
+import { subscribeWardStream, type StreamStatus, type WardStreamEvent } from "./realtime/sseClient";
 import {
   analyzeAetherRppgWasm,
   analyzeDopplerAudioWasm,
@@ -309,5 +310,102 @@ describe("Offline UUIDv7 Outbox, Live Rust Server Sync & WCAG 2.2 AA UI", () => 
       expect(screen.getByTestId("outbox-count").textContent).toContain("1");
       expect(screen.getByTestId("sync-status").textContent).toContain("Server offline");
     });
+  });
+});
+
+
+describe("Authenticated fetch() ReadableStream SSE & SMART Bearer Forwarding", () => {
+  it("streams chunked SSE frames with Authorization Bearer header and dispatches resync events", async () => {
+    const encoder = new TextEncoder();
+    const chunk1 = encoder.encode('event: assessment_evaluated\nid: 7\ndata: {"event_type":"assessment_evaluated",');
+    const chunk2 = encoder.encode('"patient_id":"SBX-SSE-1","summary":"Set=[Normal]","audit_seq":7}\n\nevent: resync\ndata: {"skipped":3}\n\n');
+
+    let capturedAuth: string | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const hdrs = (init?.headers ?? {}) as Record<string, string>;
+        capturedAuth = hdrs.Authorization ?? null;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(chunk1);
+            controller.enqueue(chunk2);
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const events: WardStreamEvent[] = [];
+    const statuses: StreamStatus[] = [];
+    let resyncSkipped = 0;
+
+    const unsub = subscribeWardStream(
+      "http://127.0.0.1:8080/v3/stream",
+      (ev) => events.push(ev),
+      (st) => statuses.push(st),
+      {
+        bearerToken: "eyJ-smart-eddsa-demo",
+        reconnectDelayMs: 0,
+        onResync: (s) => {
+          resyncSkipped = s;
+        },
+      },
+    );
+
+    await waitFor(() => {
+      expect(events.length).toBe(1);
+      expect(resyncSkipped).toBe(3);
+    });
+
+    expect(capturedAuth).toBe("Bearer eyJ-smart-eddsa-demo");
+    expect(statuses).toContain("live");
+    expect(events[0]?.patient_id).toBe("SBX-SSE-1");
+    expect(events[0]?.audit_seq).toBe(7);
+    unsub();
+  });
+
+  it("forwards session SMART Bearer token on protected REST calls & flags 401 SSE as unauthorized", async () => {
+    const seenAuthHeaders: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const hdrs = (init?.headers ?? {}) as Record<string, string>;
+        if (hdrs.Authorization) seenAuthHeaders.push(`${url}|${hdrs.Authorization}`);
+        if (url.endsWith("/v3/stream")) {
+          return new Response("Unauthorized", { status: 401 });
+        }
+        return new Response(
+          JSON.stringify(
+            url.endsWith("/health")
+              ? { status: "ok", safety_kernel: "core", inference_port: "ort", persistence: "redb", pqc_audit: "pqc", audit_entries: 1, audit_intact: true }
+              : url.endsWith("/v3/audit/verify")
+                ? { intact: true, checked_entries: 1, algorithms: "SHA-256 + Ed25519 + ML-DSA-65", ed25519_public_key_hex: "aa", ml_dsa_65_public_key_sha256: "bb" }
+                : url.endsWith("/v3/compliance/cbom")
+                  ? { bomFormat: "CycloneDX", specVersion: "1.7", components: [{}] }
+                  : { resourceType: "Bundle", entry: [{}] },
+          ),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    render(<App />);
+    const tokenInput = screen.getByLabelText(/SMART OAuth2 Bearer Token/i);
+    fireEvent.change(tokenInput, { target: { value: "smart-jwt-token-xyz" } });
+    fireEvent.click(screen.getByRole("button", { name: /Inspect Live Compliance & EHR/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sse-status").textContent).toContain("UNAUTHORIZED");
+      expect(screen.getByTestId("compliance-result").textContent).toContain("CycloneDX v1.7");
+    });
+
+    expect(seenAuthHeaders.some((h) => h.includes("/v3/audit/verify|Bearer smart-jwt-token-xyz"))).toBe(true);
+    expect(seenAuthHeaders.some((h) => h.includes("/v3/compliance/cbom|Bearer smart-jwt-token-xyz"))).toBe(true);
   });
 });

@@ -14,13 +14,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, Request, State};
-use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use flapguard_audit::{DualSignedLedger, VerificationSummary};
+use flapguard_audit::{DualSignedLedger, VerificationSummary, sha256_hex};
 use flapguard_core::{
     ArtifactCode, ClassMask, ConformalDecision, GateDecision, RawVitals, RecommendedCheck,
     ValidatedVitals, build_mondrian_set, can_discharge, evaluate_physiological_gate, modality_bits,
@@ -40,7 +40,7 @@ use security::{
     current_epoch_secs, ed25519_to_jwk, required_scopes_for_path,
 };
 use serde::{Deserialize, Serialize};
-use store::ClinicalStore;
+use store::{ClinicalStore, IdempotencyRecord};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
@@ -172,6 +172,7 @@ pub struct AppState {
     pub ledger: Mutex<DualSignedLedger>,
     pub open_alerts: Mutex<HashMap<String, u32>>,
     pub latest_fhir_bundles: Mutex<HashMap<String, serde_json::Value>>,
+    pub idempotency_cache: Mutex<HashMap<String, IdempotencyRecord>>,
     pub store: Option<ClinicalStore>,
     pub events_tx: broadcast::Sender<WardEvent>,
     pub mondrian_quantiles: [f64; 3],
@@ -204,6 +205,7 @@ impl AppState {
             ledger: Mutex::new(ledger),
             open_alerts: Mutex::new(HashMap::new()),
             latest_fhir_bundles: Mutex::new(HashMap::new()),
+            idempotency_cache: Mutex::new(HashMap::new()),
             store: None,
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
@@ -240,6 +242,7 @@ impl AppState {
             .map_err(|e| format!("Persisted PQC audit chain integrity failure: {e:?}"))?;
         let open_alerts = store.load_open_alerts()?;
         let latest_fhir_bundles = store.load_fhir_bundles()?;
+        let idempotency_cache = store.load_idempotency_records()?;
         let (events_tx, _) = broadcast::channel(128);
         let public_base_url = std::env::var("FLAPGUARD_PUBLIC_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
@@ -249,6 +252,7 @@ impl AppState {
             ledger: Mutex::new(ledger),
             open_alerts: Mutex::new(open_alerts),
             latest_fhir_bundles: Mutex::new(latest_fhir_bundles),
+            idempotency_cache: Mutex::new(idempotency_cache),
             store: Some(store),
             events_tx,
             mondrian_quantiles: [0.85, 0.85, 0.85],
@@ -452,6 +456,58 @@ fn effective_actor_id(
     verified.map_or_else(|| requested_actor_id.to_owned(), |c| c.subject.clone())
 }
 
+fn extract_idempotency_key(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(|raw| raw.trim().trim_matches('"').trim())
+        .filter(|s| !s.is_empty() && s.len() <= 128)
+        .map(ToOwned::to_owned)
+}
+
+fn assessment_fingerprint(actor_id: &str, req: &EvaluateAssessmentRequest) -> String {
+    let mut bytes = Vec::with_capacity(256);
+    bytes.extend_from_slice(actor_id.as_bytes());
+    bytes.push(b'|');
+    bytes.extend_from_slice(req.patient_id.as_bytes());
+    bytes.push(b'|');
+    bytes.extend_from_slice(&req.hours_post_op.to_bits().to_be_bytes());
+    for opt in [
+        req.flap_temp_c,
+        req.control_temp_c,
+        req.tissue_spo2_pct,
+        req.doppler_flow_cms,
+    ] {
+        match opt {
+            Some(v) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&v.to_bits().to_be_bytes());
+            }
+            None => bytes.push(0),
+        }
+    }
+    bytes.push(u8::from(req.has_raw_photo));
+    bytes.push(u8::from(req.has_video_rppg));
+    bytes.push(u8::from(req.has_doppler_audio));
+    if let Some(arr) = req.rppg_features {
+        bytes.push(1);
+        for v in arr {
+            bytes.extend_from_slice(&v.to_bits().to_be_bytes());
+        }
+    } else {
+        bytes.push(0);
+    }
+    if let Some(arr) = req.audio_features {
+        bytes.push(1);
+        for v in arr {
+            bytes.extend_from_slice(&v.to_bits().to_be_bytes());
+        }
+    } else {
+        bytes.push(0);
+    }
+    sha256_hex(&bytes)
+}
+
 async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let (entries, intact) = match state.ledger.lock() {
         Ok(guard) => match guard.verify_chain() {
@@ -494,10 +550,49 @@ async fn jwks_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 
 async fn evaluate_assessment_handler(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     auth: Option<Extension<AuthenticatedClinician>>,
     Json(req): Json<EvaluateAssessmentRequest>,
-) -> impl IntoResponse {
+) -> Response {
     let actor_id = effective_actor_id(auth.as_ref().map(|e| &e.0), &req.actor_id);
+    let idempotency_key = extract_idempotency_key(&headers);
+    let payload_fp = idempotency_key
+        .as_ref()
+        .map(|_| assessment_fingerprint(&actor_id, &req));
+
+    // Enforce IETF draft-ietf-httpapi-idempotency-key-header-09 before any side effects
+    if let (Some(key), Some(fp)) = (&idempotency_key, &payload_fp)
+        && let Ok(guard) = state.idempotency_cache.lock()
+        && let Some(existing) = guard.get(key)
+    {
+        if existing.payload_sha256 != *fp {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({
+                    "error": "idempotency_key_payload_mismatch",
+                    "detail": "Idempotency-Key was previously used with a different clinical payload."
+                })),
+            )
+                .into_response();
+        }
+        let status = StatusCode::from_u16(existing.status_code).unwrap_or(StatusCode::OK);
+        return (
+            status,
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                ),
+                (
+                    HeaderName::from_static("x-idempotent-replay"),
+                    HeaderValue::from_static("true"),
+                ),
+            ],
+            existing.response_json.clone(),
+        )
+            .into_response();
+    }
+
     let gate = evaluate_physiological_gate(RawVitals {
         flap_temp_c: req.flap_temp_c,
         control_temp_c: req.control_temp_c,
@@ -505,16 +600,16 @@ async fn evaluate_assessment_handler(
         doppler_flow_cms: req.doppler_flow_cms,
     });
 
-    match gate {
+    let (status, body_json) = match gate {
         GateDecision::InsufficientModalities { provided } => (
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({
+            serde_json::json!({
                 "error": "insufficient_modalities",
                 "provided": provided,
                 "required": 2
-            })),
-        )
-            .into_response(),
+            })
+            .to_string(),
+        ),
 
         GateDecision::Artifact(code) => {
             let code_str = artifact_label(code).to_owned();
@@ -551,22 +646,22 @@ async fn evaluate_assessment_handler(
                 summary: format!("Artifact suppressed: {code_str}"),
                 audit_seq,
             });
+            let resp = EvaluateAssessmentResponse {
+                outcome: "artifact".to_owned(),
+                alarm_suppressed: true,
+                artifact_code: Some(code_str),
+                model_id: None,
+                conformal_set: Vec::new(),
+                ambiguous: false,
+                abstained_ood: false,
+                next_best_check: None,
+                open_alerts_for_patient: open_alerts,
+                audit_seq,
+            };
             (
                 StatusCode::OK,
-                Json(EvaluateAssessmentResponse {
-                    outcome: "artifact".to_owned(),
-                    alarm_suppressed: true,
-                    artifact_code: Some(code_str),
-                    model_id: None,
-                    conformal_set: Vec::new(),
-                    ambiguous: false,
-                    abstained_ood: false,
-                    next_best_check: None,
-                    open_alerts_for_patient: open_alerts,
-                    audit_seq,
-                }),
+                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned()),
             )
-                .into_response()
         }
 
         GateDecision::Valid(validated) => {
@@ -659,28 +754,47 @@ async fn evaluate_assessment_handler(
                 audit_seq,
             });
 
+            let resp = EvaluateAssessmentResponse {
+                outcome: if abstained_ood {
+                    "abstained_ood".to_owned()
+                } else {
+                    "evaluated".to_owned()
+                },
+                alarm_suppressed: false,
+                artifact_code: None,
+                model_id: Some(state.inference.model_id().to_owned()),
+                conformal_set: cset_labels,
+                ambiguous,
+                abstained_ood,
+                next_best_check: next_check,
+                open_alerts_for_patient: open_alerts,
+                audit_seq,
+            };
             (
                 StatusCode::OK,
-                Json(EvaluateAssessmentResponse {
-                    outcome: if abstained_ood {
-                        "abstained_ood".to_owned()
-                    } else {
-                        "evaluated".to_owned()
-                    },
-                    alarm_suppressed: false,
-                    artifact_code: None,
-                    model_id: Some(state.inference.model_id().to_owned()),
-                    conformal_set: cset_labels,
-                    ambiguous,
-                    abstained_ood,
-                    next_best_check: next_check,
-                    open_alerts_for_patient: open_alerts,
-                    audit_seq,
-                }),
+                serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned()),
             )
-                .into_response()
         }
+    };
+
+    if let (Some(key), Some(fp)) = (idempotency_key, payload_fp) {
+        let rec = IdempotencyRecord {
+            payload_sha256: fp,
+            status_code: status.as_u16(),
+            response_json: body_json.clone(),
+        };
+        store_idempotency_record(&state, &key, rec);
     }
+
+    (
+        status,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        body_json,
+    )
+        .into_response()
 }
 
 async fn resolve_alerts_handler(
@@ -923,6 +1037,15 @@ fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn store_idempotency_record(state: &AppState, key: &str, rec: IdempotencyRecord) {
+    if let Some(store) = &state.store {
+        let _ = store.persist_idempotency_record(key, &rec);
+    }
+    if let Ok(mut g) = state.idempotency_cache.lock() {
+        g.insert(key.to_owned(), rec);
+    }
 }
 
 fn store_fhir_bundle(state: &AppState, patient_id: &str, bundle: serde_json::Value) {
@@ -1634,6 +1757,129 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn idempotency_key_prevents_duplicate_alerts_survives_restart_and_rejects_mismatch() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("idemp.redb");
+        let key = "019b4f00-0000-7000-8000-000000000001";
+        let payload = serde_json::json!({
+            "patient_id": "SBX-IDEMP-1",
+            "actor_id": "dr-alden",
+            "hours_post_op": 24.0,
+            "flap_temp_c": 34.0,
+            "control_temp_c": 36.5,
+            "tissue_spo2_pct": 76.0,
+            "doppler_flow_cms": 9.0
+        });
+
+        // First submission + immediate retry in Boot #1
+        {
+            let state1 =
+                AppState::with_redb(Arc::new(CalibratedBaselinePort), &db_path).expect("boot 1");
+            let app1 = build_router(state1);
+
+            let res1 = app1
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .header("idempotency-key", key)
+                        .body(Body::from(payload.to_string()))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(res1.status(), StatusCode::OK);
+            assert!(res1.headers().get("x-idempotent-replay").is_none());
+            let r1: EvaluateAssessmentResponse =
+                serde_json::from_slice(&res1.into_body().collect().await.expect("body").to_bytes())
+                    .expect("decode");
+            assert_eq!(r1.audit_seq, 1);
+            assert_eq!(r1.open_alerts_for_patient, 1);
+
+            let res2 = app1
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .header("idempotency-key", key)
+                        .body(Body::from(payload.to_string()))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(res2.status(), StatusCode::OK);
+            assert_eq!(
+                res2.headers()
+                    .get("x-idempotent-replay")
+                    .and_then(|v| v.to_str().ok()),
+                Some("true")
+            );
+            let r2: EvaluateAssessmentResponse =
+                serde_json::from_slice(&res2.into_body().collect().await.expect("body").to_bytes())
+                    .expect("decode");
+            assert_eq!(r2.audit_seq, 1);
+            assert_eq!(r2.open_alerts_for_patient, 1);
+        }
+
+        // Reboot #2: replay across restart returns cached seq #1 AND altered payload fails with 422
+        {
+            let state2 =
+                AppState::with_redb(Arc::new(CalibratedBaselinePort), &db_path).expect("boot 2");
+            let app2 = build_router(state2.clone());
+
+            let res3 = app2
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .header("idempotency-key", format!("\"{key}\""))
+                        .body(Body::from(payload.to_string()))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(res3.status(), StatusCode::OK);
+            assert_eq!(
+                res3.headers()
+                    .get("x-idempotent-replay")
+                    .and_then(|v| v.to_str().ok()),
+                Some("true")
+            );
+
+            let altered = serde_json::json!({
+                "patient_id": "SBX-IDEMP-1",
+                "actor_id": "dr-alden",
+                "hours_post_op": 24.0,
+                "flap_temp_c": 36.2,
+                "control_temp_c": 36.5,
+                "tissue_spo2_pct": 95.0,
+                "doppler_flow_cms": 19.0
+            });
+            let mismatch = app2
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .header("idempotency-key", key)
+                        .body(Body::from(altered.to_string()))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(mismatch.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+            let guard = state2.ledger.lock().expect("ledger");
+            assert_eq!(guard.entries().len(), 1);
+        }
+    }
+
+    #[tokio::test]
     async fn strict_smart_jwt_enforces_401_403_binds_audit_actor_and_enforces_cors() {
         let sk = SigningKey::generate(&mut OsRng);
         let verifier = SmartJwtVerifier::from_ed25519_bytes(
@@ -1654,7 +1900,6 @@ mod tests {
         .expect("state");
         let app = build_router(state.clone());
 
-        // 1. Public discovery + JWKS remain accessible without bearer token
         let jwks_res = app
             .clone()
             .oneshot(
@@ -1685,7 +1930,6 @@ mod tests {
         .expect("jwks");
         assert_eq!(jwks_json["keys"].as_array().expect("keys").len(), 2);
 
-        // 2. Disallowed CORS origin receives NO Access-Control-Allow-Origin header
         let bad_origin = app
             .clone()
             .oneshot(
@@ -1704,7 +1948,6 @@ mod tests {
                 .is_none()
         );
 
-        // 3. Missing bearer token on protected clinical endpoint -> 401
         let eval_payload = serde_json::json!({
             "patient_id": "SBX-SEC-1",
             "actor_id": "spoofed-intern",
@@ -1728,7 +1971,6 @@ mod tests {
             .expect("resp");
         assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
 
-        // 4. Valid JWT with insufficient SMART scope for discharge -> 403 Forbidden
         let now = current_epoch_secs();
         let read_only_tok = mint_test_eddsa_jwt(
             &sk,
@@ -1757,7 +1999,6 @@ mod tests {
             .expect("resp");
         assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
 
-        // 5. Valid clinical JWT succeeds & cryptographically binds audit actor_id to JWT `sub`
         let clin_tok = mint_test_eddsa_jwt(
             &sk,
             "smart-auth-1",
@@ -1784,7 +2025,6 @@ mod tests {
             .expect("resp");
         assert_eq!(ok_res.status(), StatusCode::OK);
 
-        // Verify the PQC audit ledger recorded the cryptographically verified JWT subject, NOT "spoofed-intern"
         let guard = state.ledger.lock().expect("ledger");
         assert_eq!(guard.entries().len(), 1);
         assert_eq!(guard.entries()[0].actor_id, "practitioner/dr-rao");
