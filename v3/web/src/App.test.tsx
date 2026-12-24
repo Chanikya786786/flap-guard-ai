@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ClinicalOutbox, generateUuidV7 } from "./offline/outbox";
 import {
@@ -45,6 +45,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe("Real Rust WASM Clinical Safety & DSP Parity", () => {
@@ -96,7 +97,6 @@ describe("Real Rust WASM Clinical Safety & DSP Parity", () => {
     expect(perfused.reference_corrected_coherence).toBeGreaterThanOrEqual(0.6);
     expect(perfused.artifact_warning).toBe(false);
 
-    // Same global flicker in both flap and reference must cancel out
     const flicker = makeGrid(true, 0.15);
     const canceled = analyzeAetherRppgWasm(fps, flicker, flicker);
     expect(canceled.artifact_warning).toBe(true);
@@ -121,7 +121,7 @@ describe("Real Rust WASM Clinical Safety & DSP Parity", () => {
   });
 });
 
-describe("Offline UUIDv7 Outbox & Clinical Station WCAG 2.2 AA UI", () => {
+describe("Offline UUIDv7 Outbox, Live Rust Server Sync & WCAG 2.2 AA UI", () => {
   it("generates monotonic RFC 9562 UUIDv7 keys and flushes offline queue", async () => {
     const u1 = generateUuidV7(1_766_500_000_000);
     const u2 = generateUuidV7(1_766_500_000_000);
@@ -160,7 +160,6 @@ describe("Offline UUIDv7 Outbox & Clinical Station WCAG 2.2 AA UI", () => {
     fireEvent.click(screen.getByRole("button", { name: /Run In-Browser WASM DSP Diagnostic/i }));
     expect(screen.getByTestId("dsp-result").textContent).toContain("64 Mel bands");
 
-    // axe-core WCAG 2.2 AA structural/ARIA audit in both Light and OLED Dark modes
     const lightAxe = await axe.run(container, {
       rules: { "color-contrast": { enabled: false } },
     });
@@ -173,7 +172,6 @@ describe("Offline UUIDv7 Outbox & Clinical Station WCAG 2.2 AA UI", () => {
     });
     expect(darkAxe.violations).toEqual([]);
 
-    // Exact mathematical WCAG 2.2 AA/AAA relative-luminance contrast proof on CSS tokens
     const tokenPairs: Array<[string, string, string, number]> = [
       ["Light primary text", "#0f172a", "#ffffff", 7.0],
       ["Light secondary text", "#334155", "#ffffff", 7.0],
@@ -192,5 +190,124 @@ describe("Offline UUIDv7 Outbox & Clinical Station WCAG 2.2 AA UI", () => {
       const ratio = contrastRatio(fg, bg);
       expect(ratio, `${label} contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1`).toBeGreaterThanOrEqual(minRatio);
     }
+  });
+
+  it("flushes UUIDv7 outbox to Rust server, resolves alerts & displays PQC Audit + FHIR R4 + CycloneDX 1.7 CBOM", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const okJson = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+
+      if (url.endsWith("/v3/assessments/evaluate")) {
+        return okJson({
+          outcome: "evaluated",
+          alarm_suppressed: false,
+          artifact_code: null,
+          model_id: "ort-multimodal-fp32:bb990538e453",
+          conformal_set: ["VenousCompromise"],
+          ambiguous: false,
+          abstained_ood: false,
+          next_best_check: null,
+          open_alerts_for_patient: 1,
+          audit_seq: 1,
+        });
+      }
+      if (url.endsWith("/alerts/resolve")) {
+        return okJson({
+          patient_id: "SBX-102",
+          previous_open_alerts: 1,
+          open_alerts: 0,
+          audit_seq: 2,
+        });
+      }
+      if (url.endsWith("/discharge")) {
+        return okJson({
+          patient_id: "SBX-102",
+          discharged: true,
+          open_alerts: 0,
+          message: "Patient discharged cleanly.",
+          audit_seq: 3,
+        });
+      }
+      if (url.endsWith("/health")) {
+        return okJson({
+          status: "ok",
+          safety_kernel: "flapguard-core-no_std-v3",
+          inference_port: "ort-multimodal-fp32:bb990538e453",
+          persistence: "redb-5.0-acid",
+          pqc_audit: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65",
+          audit_entries: 3,
+          audit_intact: true,
+        });
+      }
+      if (url.endsWith("/v3/audit/verify")) {
+        return okJson({
+          intact: true,
+          checked_entries: 3,
+          algorithms: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65",
+          ed25519_public_key_hex: "aa",
+          ml_dsa_65_public_key_sha256: "bb",
+        });
+      }
+      if (url.includes("/$perfusion-bundle")) {
+        return okJson({
+          resourceType: "Bundle",
+          entry: [{}, {}, {}, {}],
+        });
+      }
+      if (url.endsWith("/v3/compliance/cbom")) {
+        return okJson({
+          bomFormat: "CycloneDX",
+          specVersion: "1.7",
+          components: Array.from({ length: 11 }, () => ({})),
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Run Rust WASM Safety Check/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("outbox-count").textContent).toContain("1");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Sync Outbox to Rust Server/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("outbox-count").textContent).toContain("0");
+      expect(screen.getByTestId("server-eval-result").textContent).toContain("ort-multimodal-fp32:bb990538e453");
+      expect(screen.getByTestId("compliance-result").textContent).toContain("CycloneDX v1.7");
+      expect(screen.getByTestId("compliance-result").textContent).toContain("INTACT");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Resolve & Discharge on Server/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("server-discharge-result").textContent).toContain("Patient discharged cleanly.");
+    });
+  });
+
+  it("preserves queued UUIDv7 outbox items safely when the Rust server is offline", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("ECONNREFUSED");
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /Run Rust WASM Safety Check/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("outbox-count").textContent).toContain("1");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Sync Outbox to Rust Server/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("outbox-count").textContent).toContain("1");
+      expect(screen.getByTestId("sync-status").textContent).toContain("Server offline");
+    });
   });
 });

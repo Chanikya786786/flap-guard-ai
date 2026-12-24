@@ -1,4 +1,19 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  fetchAuditVerification,
+  fetchCycloneDxCbom,
+  fetchPatientFhirBundle,
+  fetchServerHealth,
+  postResolvePatientAlerts,
+  postServerAssessment,
+  postServerDischarge,
+  type CycloneDxCbomSummary,
+  type FhirBundleSummary,
+  type ServerAuditVerification,
+  type ServerDischargeResponse,
+  type ServerEvaluateResponse,
+  type ServerHealthResponse,
+} from "./api/serverClient";
 import { ClinicalOutbox, type OutboxAssessmentPayload } from "./offline/outbox";
 import { subscribeWardStream, type StreamStatus, type WardStreamEvent } from "./realtime/sseClient";
 import {
@@ -37,11 +52,13 @@ export function App() {
   const [queuedCount, setQueuedCount] = useState<number>(0);
 
   const [patientId, setPatientId] = useState("SBX-102");
+  const [actorId, setActorId] = useState("dr-alden");
   const [flapTemp, setFlapTemp] = useState("34.2");
   const [ctrlTemp, setCtrlTemp] = useState("36.5");
   const [spo2, setSpo2] = useState("78.5");
   const [doppler, setDoppler] = useState("9.2");
   const [openAlerts, setOpenAlerts] = useState<number>(1);
+  const [resolveNote, setResolveNote] = useState("Pedicle verified patent on bedside re-check");
 
   const [gateResult, setGateResult] = useState<GateDecisionResult | null>(null);
   const [conformalResult, setConformalResult] = useState<ConformalResult | null>(null);
@@ -49,6 +66,14 @@ export function App() {
   const [rppgReport, setRppgReport] = useState<AetherRppgReport | null>(null);
   const [dopplerReport, setDopplerReport] = useState<DopplerAcousticReport | null>(null);
   const [syncMessage, setSyncMessage] = useState<string>("");
+
+  const [serverHealth, setServerHealth] = useState<ServerHealthResponse | null>(null);
+  const [serverLastEval, setServerLastEval] = useState<ServerEvaluateResponse | null>(null);
+  const [serverDischarge, setServerDischarge] = useState<ServerDischargeResponse | null>(null);
+  const [auditSummary, setAuditSummary] = useState<ServerAuditVerification | null>(null);
+  const [fhirBundle, setFhirBundle] = useState<FhirBundleSummary | null>(null);
+  const [cbomSummary, setCbomSummary] = useState<CycloneDxCbomSummary | null>(null);
+  const [complianceError, setComplianceError] = useState<string | null>(null);
 
   const outboxRef = useRef<ClinicalOutbox | null>(null);
   if (!outboxRef.current) {
@@ -111,7 +136,7 @@ export function App() {
     if (!wasmLoaded) return;
     const payload: OutboxAssessmentPayload = {
       patient_id: patientId,
-      actor_id: "bedside-station",
+      actor_id: actorId,
       hours_post_op: 24,
       flap_temp_c: flapTemp.trim() === "" ? null : Number(flapTemp),
       control_temp_c: ctrlTemp.trim() === "" ? null : Number(ctrlTemp),
@@ -159,9 +184,72 @@ export function App() {
     }
   };
 
+  const refreshCompliancePanel = async () => {
+    setComplianceError(null);
+    try {
+      const [health, audit, bundle, cbom] = await Promise.all([
+        fetchServerHealth(),
+        fetchAuditVerification(),
+        fetchPatientFhirBundle(patientId),
+        fetchCycloneDxCbom(),
+      ]);
+      setServerHealth(health);
+      setAuditSummary(audit);
+      setFhirBundle(bundle);
+      setCbomSummary(cbom);
+    } catch (err: unknown) {
+      setComplianceError(err instanceof Error ? err.message : "Rust server unreachable");
+    }
+  };
+
+  const syncOutboxToServer = async () => {
+    if (!outboxRef.current) return;
+    setComplianceError(null);
+    let lastResp: ServerEvaluateResponse | null = null;
+    const result = await outboxRef.current.flush(async (item) => {
+      try {
+        lastResp = await postServerAssessment(item.payload, item.idempotencyKey);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    setQueuedCount(result.remaining);
+    if (lastResp !== null) {
+      const confirmed: ServerEvaluateResponse = lastResp;
+      setServerLastEval(confirmed);
+      setOpenAlerts(confirmed.open_alerts_for_patient);
+      setSyncMessage(
+        `Synced ${result.synced} item(s) to Rust server (audit #${confirmed.audit_seq}, remaining: ${result.remaining})`,
+      );
+      await refreshCompliancePanel();
+    } else if (result.remaining > 0) {
+      setSyncMessage(`Server offline — kept ${result.remaining} UUIDv7 item(s) queued locally.`);
+    } else {
+      setSyncMessage("Offline outbox is already empty.");
+    }
+  };
+
   const runDischargeCheck = () => {
     if (!wasmLoaded) return;
     setDischargeResult(canDischargeWasm(openAlerts));
+  };
+
+  const resolveAlertsOnServer = async () => {
+    setComplianceError(null);
+    try {
+      const res = await postResolvePatientAlerts(patientId, actorId, resolveNote);
+      setOpenAlerts(res.open_alerts);
+      setDischargeResult(canDischargeWasm(res.open_alerts));
+      setSyncMessage(
+        `Resolved ${res.previous_open_alerts} open alert(s) on server (PQC audit #${res.audit_seq})`,
+      );
+      const dis = await postServerDischarge(patientId, actorId);
+      setServerDischarge(dis.body);
+      await refreshCompliancePanel();
+    } catch (err: unknown) {
+      setComplianceError(err instanceof Error ? err.message : "Alert resolution failed");
+    }
   };
 
   const runInBrowserDspSandbox = () => {
@@ -194,7 +282,7 @@ export function App() {
         <div>
           <h1>FlapGuard v3 Clinical Station</h1>
           <p className="subtitle">
-            Formally Verified Rust WASM Safety Kernel · Mondrian Conformal · AETHER rPPG &amp; Doppler DSP
+            Formally Verified Rust WASM Safety Kernel · Mondrian Conformal · AETHER rPPG · PQC Audit &amp; FHIR R4
           </p>
         </div>
         <div className="status-row">
@@ -238,6 +326,10 @@ export function App() {
               <input value={patientId} onChange={(e) => setPatientId(e.target.value)} />
             </label>
             <label>
+              Clinician Actor ID
+              <input value={actorId} onChange={(e) => setActorId(e.target.value)} />
+            </label>
+            <label>
               Flap Temp (°C)
               <input value={flapTemp} onChange={(e) => setFlapTemp(e.target.value)} />
             </label>
@@ -255,22 +347,27 @@ export function App() {
             </label>
           </div>
 
-          <button type="button" className="primary" onClick={runLocalSafetyCheck} disabled={!wasmLoaded}>
-            Run Rust WASM Safety Check
-          </button>
+          <div className="btn-row">
+            <button type="button" className="primary" onClick={runLocalSafetyCheck} disabled={!wasmLoaded}>
+              Run Rust WASM Safety Check
+            </button>
+            <button type="button" onClick={syncOutboxToServer}>
+              Sync Outbox to Rust Server
+            </button>
+          </div>
 
-          {gateResult && (
+          {(gateResult || syncMessage) && (
             <div className="result-box" role="status" data-testid="gate-result">
-              {gateResult.status === "artifact" ? (
+              {gateResult?.status === "artifact" ? (
                 <>
                   <span className="badge badge-warn">ALARM SUPPRESSED · ARTIFACT</span>
                   <p>
                     Artifact Code: <strong>{gateResult.artifact_code}</strong> — verify sensor contact before escalation.
                   </p>
                 </>
-              ) : gateResult.status === "insufficient_modalities" ? (
+              ) : gateResult?.status === "insufficient_modalities" ? (
                 <p>Insufficient modalities ({gateResult.modality_count}/2 required).</p>
-              ) : (
+              ) : gateResult?.status === "valid" ? (
                 <>
                   <span className="badge badge-ok">PHYSIOLOGY VERIFIED ({gateResult.modality_count} MODALITIES)</span>
                   <p>
@@ -289,16 +386,22 @@ export function App() {
                     </>
                   )}
                 </>
+              ) : null}
+              {serverLastEval && (
+                <p data-testid="server-eval-result">
+                  Server ONNX Eval: <strong>{serverLastEval.model_id ?? "artifact-gate"}</strong> · Audit{" "}
+                  <strong>#{serverLastEval.audit_seq}</strong>
+                </p>
               )}
-              {syncMessage && <p>{syncMessage}</p>}
+              {syncMessage && <p data-testid="sync-status">{syncMessage}</p>}
             </div>
           )}
         </section>
 
         <section className="card" aria-labelledby="discharge-heading">
-          <h2 id="discharge-heading">Formally Verified Discharge Guard</h2>
+          <h2 id="discharge-heading">Formally Verified Discharge Guard &amp; Alert Resolution</h2>
           <p className="subtitle">
-            Backed by Kani-proven <code>flapguard_core::can_discharge</code> (blocks discharge while any open alert exists).
+            Backed by Kani-proven <code>flapguard_core::can_discharge</code> and server-side PQC-signed alert resolution.
           </p>
           <div className="field-grid">
             <label>
@@ -310,18 +413,77 @@ export function App() {
                 onChange={(e) => setOpenAlerts(Math.max(0, Number(e.target.value) || 0))}
               />
             </label>
+            <label>
+              Resolution Clinical Note
+              <input value={resolveNote} onChange={(e) => setResolveNote(e.target.value)} />
+            </label>
           </div>
-          <button type="button" className="primary" onClick={runDischargeCheck} disabled={!wasmLoaded}>
-            Evaluate Discharge Invariant
-          </button>
-          {dischargeResult && (
+          <div className="btn-row">
+            <button type="button" className="primary" onClick={runDischargeCheck} disabled={!wasmLoaded}>
+              Evaluate Discharge Invariant
+            </button>
+            <button type="button" onClick={resolveAlertsOnServer}>
+              Resolve &amp; Discharge on Server
+            </button>
+          </div>
+          {(dischargeResult || serverDischarge) && (
             <div className="result-box" role="status" data-testid="discharge-result">
-              {dischargeResult.allowed ? (
-                <span className="badge badge-ok">DISCHARGE ALLOWED (0 OPEN ALERTS)</span>
-              ) : (
-                <span className="badge badge-danger">
-                  DISCHARGE BLOCKED (HTTP 409 · {dischargeResult.open_alerts} OPEN ALERT(S))
-                </span>
+              {dischargeResult &&
+                (dischargeResult.allowed ? (
+                  <span className="badge badge-ok">DISCHARGE ALLOWED (0 OPEN ALERTS)</span>
+                ) : (
+                  <span className="badge badge-danger">
+                    DISCHARGE BLOCKED (HTTP 409 · {dischargeResult.open_alerts} OPEN ALERT(S))
+                  </span>
+                ))}
+              {serverDischarge && (
+                <p data-testid="server-discharge-result">
+                  Server Decision: <strong>{serverDischarge.message}</strong> (Audit #{serverDischarge.audit_seq})
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="card" aria-labelledby="compliance-heading">
+          <h2 id="compliance-heading">PQC Audit · HL7 FHIR R4 · CycloneDX 1.7 CBOM</h2>
+          <p className="subtitle">
+            Inspects live Rust server integrity (<code>redb 5.0</code> ACID ledger, Ed25519 + ML-DSA-65, FHIR R4 bundle &amp; CBOM).
+          </p>
+          <div className="btn-row">
+            <button type="button" className="primary" onClick={refreshCompliancePanel}>
+              Inspect Live Compliance &amp; EHR
+            </button>
+          </div>
+          {complianceError && (
+            <div className="result-box" role="status" data-testid="compliance-error">
+              <span className="badge badge-warn">SERVER OFFLINE · LOCAL WASM ACTIVE</span>
+              <p>{complianceError}</p>
+            </div>
+          )}
+          {(serverHealth || auditSummary || cbomSummary) && (
+            <div className="result-box" role="status" data-testid="compliance-result">
+              {serverHealth && (
+                <p>
+                  Engine: <strong>{serverHealth.inference_port}</strong> · DB: <strong>{serverHealth.persistence}</strong>
+                </p>
+              )}
+              {auditSummary && (
+                <p>
+                  PQC Ledger: <strong>{auditSummary.intact ? "INTACT" : "TAMPERED"}</strong> (
+                  {auditSummary.checked_entries} entries · {auditSummary.algorithms})
+                </p>
+              )}
+              {fhirBundle && (
+                <p>
+                  FHIR R4 Bundle: <strong>{fhirBundle.resourceType}</strong> ({fhirBundle.entry?.length ?? 0} resources)
+                </p>
+              )}
+              {cbomSummary && (
+                <p>
+                  CBOM: <strong>{cbomSummary.bomFormat} v{cbomSummary.specVersion}</strong> (
+                  {cbomSummary.components?.length ?? 0} inventory assets)
+                </p>
               )}
             </div>
           )}
