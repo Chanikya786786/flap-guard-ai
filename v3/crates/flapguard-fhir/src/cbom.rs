@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn cyclonedx_1_7_cbom_embeds_full_cargo_lock_and_pqc_crypto_assets() {
         let bom = generate_cyclonedx_1_7_cbom(&CbomContext {
-            app_version: "3.0.0-alpha.1".to_owned(),
+            app_version: "3.0.0-beta.1".to_owned(),
             inference_model_id: "ort-multimodal-fp32:d21c121dc77c".to_owned(),
             ed25519_public_key_hex: "aa11bb22".to_owned(),
             ml_dsa_65_public_key_sha256: "cc33dd44".to_owned(),

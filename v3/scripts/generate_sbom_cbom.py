@@ -158,7 +158,7 @@ def build_repository_cyclonedx_1_7(v3_root: Path) -> dict[str, object]:
                 "type": "application",
                 "bom-ref": "app-flapguard-v3-monorepo",
                 "name": "flapguard-v3",
-                "version": "3.0.0-alpha.1",
+                "version": "3.0.0-beta.1",
                 "properties": [
                     {"name": "flapguard:rust_crates", "value": str(len(rust_pkgs))},
                     {"name": "flapguard:npm_packages", "value": str(len(npm_pkgs))},
