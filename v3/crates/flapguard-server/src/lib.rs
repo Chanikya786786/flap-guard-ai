@@ -13,7 +13,7 @@ use std::path::Path as FsPath;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{Path, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -381,9 +381,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/fhir/.well-known/smart-configuration",
             get(smart_configuration_handler),
-        );
+        )
+        .layer(DefaultBodyLimit::max(64 * 1024));
 
-    let protected_routes = Router::new()
+    let clinical_protected = Router::new()
         .route(
             "/v3/assessments/evaluate",
             post(evaluate_assessment_handler),
@@ -398,22 +399,55 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route("/v3/audit/verify", get(verify_audit_handler))
         .route("/v3/compliance/cbom", get(cbom_handler))
-        .route("/v3/dsp/rppg", post(analyze_rppg_handler))
-        .route("/v3/dsp/doppler", post(analyze_doppler_handler))
         .route("/v3/stream", get(sse_stream_handler))
         .route(
             "/fhir/Patient/{patient_id}/$perfusion-bundle",
             get(fhir_patient_bundle_handler),
         )
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            smart_auth_middleware,
-        ));
+        .layer(DefaultBodyLimit::max(256 * 1024));
+
+    let dsp_protected = Router::new()
+        .route("/v3/dsp/rppg", post(analyze_rppg_handler))
+        .route("/v3/dsp/doppler", post(analyze_doppler_handler))
+        .layer(DefaultBodyLimit::max(8 * 1024 * 1024));
+
+    let protected_routes =
+        clinical_protected
+            .merge(dsp_protected)
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                smart_auth_middleware,
+            ));
 
     public_routes
         .merge(protected_routes)
+        .layer(middleware::from_fn(security_headers_middleware))
         .layer(cors)
         .with_state(state)
+}
+
+async fn security_headers_middleware(req: Request, next: Next) -> Response {
+    let is_sse = req.uri().path().starts_with("/v3/stream");
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(if is_sse {
+            "no-cache, no-store, no-transform"
+        } else {
+            "no-store"
+        }),
+    );
+    res
 }
 
 async fn smart_auth_middleware(
@@ -1311,7 +1345,6 @@ mod tests {
     use axum::http::Request;
     use ed25519_dalek::SigningKey;
     use http_body_util::BodyExt as _;
-    use rand_core::OsRng;
     use security::{SmartJwtVerifier, mint_test_eddsa_jwt};
     use tower::ServiceExt as _;
 
@@ -2033,7 +2066,9 @@ mod tests {
 
     #[tokio::test]
     async fn strict_smart_jwt_enforces_401_403_binds_audit_actor_and_enforces_cors() {
-        let sk = SigningKey::generate(&mut OsRng);
+        let mut seed = [0_u8; 32];
+        getrandom::fill(&mut seed).expect("os csprng");
+        let sk = SigningKey::from_bytes(&seed);
         let verifier = SmartJwtVerifier::from_ed25519_bytes(
             sk.verifying_key().to_bytes(),
             "smart-auth-1",
@@ -2180,5 +2215,82 @@ mod tests {
         let snap = state.audit_entries_snapshot();
         assert_eq!(snap.len(), 1);
         assert_eq!(snap[0].actor_id, "practitioner/dr-rao");
+    }
+
+    #[tokio::test]
+    async fn security_headers_and_route_body_limits_are_enforced() {
+        let state = AppState::new(Arc::new(CalibratedBaselinePort)).expect("state");
+        let app = build_router(state);
+
+        // 1. PHI defense-in-depth headers present directly on Axum responses
+        let health_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(health_res.status(), StatusCode::OK);
+        assert_eq!(
+            health_res
+                .headers()
+                .get(header::X_CONTENT_TYPE_OPTIONS)
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        assert_eq!(
+            health_res
+                .headers()
+                .get(header::X_FRAME_OPTIONS)
+                .and_then(|v| v.to_str().ok()),
+            Some("DENY")
+        );
+        assert_eq!(
+            health_res
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+
+        // 2. Clinical JSON route rejects > 256 KiB payload with HTTP 413 Payload Too Large
+        let oversized_clinical = format!("{}{}", " ".repeat(300 * 1024), "{}");
+        let res_413 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(oversized_clinical))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(res_413.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // 3. DSP route accepts > 2 MiB payload (exceeding Axum's default 2 MiB cap, within 8 MiB DSP limit)
+        let pcm: Vec<f32> = (0..1024)
+            .map(|i| {
+                (0.5 * (2.0 * std::f64::consts::PI * 900.0 * (i as f64) / 16_000.0).sin()) as f32
+            })
+            .collect();
+        let dsp_json = serde_json::json!({ "sample_rate_hz": 16000, "pcm": pcm }).to_string();
+        let padded_dsp = format!("{}{dsp_json}", " ".repeat(2_200_000));
+        let dsp_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/dsp/doppler")
+                    .header("content-type", "application/json")
+                    .body(Body::from(padded_dsp))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dsp_res.status(), StatusCode::OK);
     }
 }

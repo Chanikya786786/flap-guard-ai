@@ -9,7 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ed25519_dalek::{Signature as EdSignature, Signer as _, SigningKey, VerifyingKey};
 use fips204::ml_dsa_65;
 use fips204::traits::{SerDes as _, Signer as _, Verifier as _};
-use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -36,8 +35,9 @@ pub struct AuditKeyMaterial {
 
 impl AuditKeyMaterial {
     pub fn generate() -> Result<Self, AuditError> {
-        let mut rng = OsRng;
-        let ed_sk = SigningKey::generate(&mut rng);
+        let mut seed = [0_u8; 32];
+        getrandom::fill(&mut seed).map_err(|_| AuditError::KeyGenerationFailed)?;
+        let ed_sk = SigningKey::from_bytes(&seed);
         let (_pqc_pk, pqc_sk) =
             ml_dsa_65::try_keygen().map_err(|_| AuditError::KeyGenerationFailed)?;
         Ok(Self {

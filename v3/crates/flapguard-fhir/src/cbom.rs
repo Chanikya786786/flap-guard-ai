@@ -58,8 +58,8 @@ pub fn generate_cyclonedx_1_7_cbom(ctx: &CbomContext) -> Value {
                 "type": "library",
                 "bom-ref": "crate-ed25519-dalek",
                 "name": "ed25519-dalek",
-                "version": "2",
-                "purl": "pkg:cargo/ed25519-dalek@2"
+                "version": "3",
+                "purl": "pkg:cargo/ed25519-dalek@3"
             },
             {
                 "type": "library",

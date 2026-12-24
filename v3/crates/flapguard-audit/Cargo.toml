@@ -10,9 +10,9 @@ description = "Dual-signed (Ed25519 + NIST FIPS 204 ML-DSA-65) SHA-256 tamper-ev
 workspace = true
 
 [dependencies]
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize", "rand_core"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 fips204 = "0.5"
 hex = "0.4"
-rand_core = { version = "0.6", features = ["getrandom"] }
+getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"

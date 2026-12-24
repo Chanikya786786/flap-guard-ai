@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 axum = "0.8.9"
 base64 = "0.23"
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize", "rand_core"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 flapguard-audit = { path = "../flapguard-audit" }
 flapguard-core = { path = "../flapguard-core" }
 flapguard-dsp = { path = "../flapguard-dsp" }
@@ -29,7 +29,7 @@ tower-http = { version = "0.5", features = ["cors"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
-rand_core = { version = "0.6", features = ["getrandom"] }
+getrandom = "0.4"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["io-util"] }

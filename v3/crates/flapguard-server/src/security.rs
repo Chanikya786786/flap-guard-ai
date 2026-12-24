@@ -414,7 +414,6 @@ pub(crate) fn mint_test_eddsa_jwt(
 mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
-    use rand_core::OsRng;
 
     #[test]
     fn loopback_guard_allows_localhost_and_blocks_lan_without_jwt_key() {
@@ -431,7 +430,9 @@ mod tests {
 
     #[test]
     fn eddsa_jwt_verifier_accepts_valid_and_rejects_alg_none_and_expired() {
-        let sk = SigningKey::generate(&mut OsRng);
+        let mut seed = [0_u8; 32];
+        getrandom::fill(&mut seed).expect("os csprng");
+        let sk = SigningKey::from_bytes(&seed);
         let pk_bytes = sk.verifying_key().to_bytes();
         let verifier = SmartJwtVerifier::from_ed25519_bytes(
             pk_bytes,

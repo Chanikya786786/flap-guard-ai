@@ -12,7 +12,6 @@ use flapguard_server::security::{
     AuthPolicy, SecurityConfig, SmartJwtVerifier, current_epoch_secs,
 };
 use flapguard_server::{AppState, CalibratedBaselinePort, build_router};
-use rand_core::OsRng;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -79,7 +78,9 @@ async fn live_tcp_strict_jwt_authenticated_sse_and_atomic_idempotency_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("live_tcp_e2e.redb");
 
-    let sk = SigningKey::generate(&mut OsRng);
+    let mut seed = [0_u8; 32];
+    getrandom::fill(&mut seed).expect("os csprng");
+    let sk = SigningKey::from_bytes(&seed);
     let verifier = SmartJwtVerifier::from_ed25519_bytes(
         sk.verifying_key().to_bytes(),
         "smart-e2e-1",
