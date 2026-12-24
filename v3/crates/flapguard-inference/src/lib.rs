@@ -4,12 +4,17 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod image_prep;
+pub mod manifest;
+
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
 use flapguard_core::ValidatedVitals;
+use image_prep::decode_rgb_nchw;
+use manifest::ModelReleaseManifest;
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
@@ -21,6 +26,8 @@ pub enum InferenceError {
     Io(String),
     Runtime(String),
     ShapeMismatch { expected: usize, actual: usize },
+    InvalidImage(String),
+    ManifestInvalid(String),
     LockPoisoned,
     InvalidOutput(String),
 }
@@ -36,6 +43,8 @@ impl std::fmt::Display for InferenceError {
                     "Tensor length mismatch: expected {expected}, got {actual}"
                 )
             }
+            Self::InvalidImage(msg) => write!(f, "Invalid image input: {msg}"),
+            Self::ManifestInvalid(msg) => write!(f, "Invalid model manifest: {msg}"),
             Self::LockPoisoned => write!(f, "ONNX session mutex poisoned"),
             Self::InvalidOutput(msg) => write!(f, "Invalid model output: {msg}"),
         }
@@ -107,6 +116,23 @@ impl MultimodalTensors {
             audio_features: [0.0; 8],
         }
     }
+
+    /// Decodes optional raw PNG/JPEG flap and contralateral control skin images into
+    /// normalized CHW `f32` tensors with decompression-bomb resource bounds.
+    pub fn with_encoded_images(
+        mut self,
+        flap_image_bytes: Option<&[u8]>,
+        control_image_bytes: Option<&[u8]>,
+    ) -> Result<Self, InferenceError> {
+        if let Some(flap_raw) = flap_image_bytes {
+            self.flap_image = decode_rgb_nchw(flap_raw, self.image_size)?;
+        }
+        if let Some(ctrl_raw) = control_image_bytes {
+            self.control_image = decode_rgb_nchw(ctrl_raw, self.image_size)?;
+            self.has_control_image = 1.0;
+        }
+        Ok(self)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -120,12 +146,14 @@ pub struct MultimodalOutput {
     pub latency_ms: f64,
 }
 
-/// Thread-safe Rust ONNX Runtime engine holding the compiled session and SHA-256 provenance.
+/// Thread-safe Rust ONNX Runtime engine holding the compiled session, SHA-256 provenance,
+/// and optional verified release manifest metadata.
 pub struct OnnxMultimodalEngine {
     session: Mutex<Session>,
     image_size: usize,
     model_sha256: String,
     model_tag: String,
+    manifest: Option<ModelReleaseManifest>,
 }
 
 impl OnnxMultimodalEngine {
@@ -133,11 +161,53 @@ impl OnnxMultimodalEngine {
         model_path: impl AsRef<Path>,
         image_size: usize,
     ) -> Result<Self, InferenceError> {
-        let path = model_path.as_ref();
+        Self::load_internal(model_path.as_ref(), image_size, None)
+    }
+
+    /// Loads an ONNX model paired with a `ModelReleaseManifest`, verifying weight SHA-256,
+    /// Mondrian quantile bounds, PCCP provenance lock, and optional/required Ed25519 + ML-DSA-65 signatures.
+    pub fn from_manifest(
+        manifest_path: impl AsRef<Path>,
+        required_ed25519_pk_hex: Option<&str>,
+        required_ml_dsa_65_pk_hex: Option<&str>,
+    ) -> Result<Self, InferenceError> {
+        let m_path = manifest_path.as_ref();
+        let manifest = ModelReleaseManifest::from_file(m_path)?;
+        let parent = m_path.parent().unwrap_or_else(|| Path::new("."));
+        let model_path = parent.join(&manifest.onnx_filename);
+
+        let bytes = fs::read(&model_path).map_err(|e| InferenceError::Io(e.to_string()))?;
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        let actual_sha256 = hex::encode(hasher.finalize());
+
+        manifest.verify_against_weights(
+            &actual_sha256,
+            required_ed25519_pk_hex,
+            required_ml_dsa_65_pk_hex,
+        )?;
+
+        Self::load_from_bytes(bytes, actual_sha256, manifest.image_size, Some(manifest))
+    }
+
+    fn load_internal(
+        path: &Path,
+        image_size: usize,
+        manifest: Option<ModelReleaseManifest>,
+    ) -> Result<Self, InferenceError> {
         let bytes = fs::read(path).map_err(|e| InferenceError::Io(e.to_string()))?;
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
         let model_sha256 = hex::encode(hasher.finalize());
+        Self::load_from_bytes(bytes, model_sha256, image_size, manifest)
+    }
+
+    fn load_from_bytes(
+        bytes: Vec<u8>,
+        model_sha256: String,
+        image_size: usize,
+        manifest: Option<ModelReleaseManifest>,
+    ) -> Result<Self, InferenceError> {
         let short_hash = model_sha256.get(0..12).unwrap_or(&model_sha256);
         let model_tag = format!("ort-multimodal-fp32:{short_hash}");
 
@@ -158,6 +228,7 @@ impl OnnxMultimodalEngine {
             image_size,
             model_sha256,
             model_tag,
+            manifest,
         })
     }
 
@@ -171,6 +242,10 @@ impl OnnxMultimodalEngine {
 
     pub fn image_size(&self) -> usize {
         self.image_size
+    }
+
+    pub fn manifest(&self) -> Option<&ModelReleaseManifest> {
+        self.manifest.as_ref()
     }
 
     pub fn infer(&self, input: MultimodalTensors) -> Result<MultimodalOutput, InferenceError> {
@@ -269,7 +344,13 @@ impl OnnxMultimodalEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
     use std::path::PathBuf;
+
+    use ed25519_dalek::{Signer as _, SigningKey};
+    use fips204::ml_dsa_65;
+    use fips204::traits::{SerDes as _, Signer as _};
+    use image::{ImageFormat, Rgb, RgbImage};
 
     #[derive(Deserialize)]
     struct GoldenInputs {
@@ -303,6 +384,90 @@ mod tests {
             .join("..")
             .join("ml")
             .join("artifacts")
+    }
+
+    fn encode_solid_png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+        let img = RgbImage::from_pixel(width, height, Rgb(rgb));
+        let mut buf = Cursor::new(Vec::new());
+        img.write_to(&mut buf, ImageFormat::Png)
+            .expect("encode png");
+        buf.into_inner()
+    }
+
+    #[test]
+    fn real_png_decoding_normalizes_chw_and_rejects_corrupt_bytes() {
+        let png = encode_solid_png(32, 32, [210, 120, 115]);
+        let tensor = decode_rgb_nchw(&png, 128).expect("decode png");
+        assert_eq!(tensor.len(), 3 * 128 * 128);
+        assert!(tensor.iter().all(|v| v.is_finite()));
+        // Red channel normalized > green channel normalized for warm pink tissue
+        assert!(tensor[0] > tensor[128 * 128]);
+
+        let corrupt = decode_rgb_nchw(b"not-a-valid-png-or-jpeg", 128);
+        assert!(matches!(corrupt, Err(InferenceError::InvalidImage(_))));
+    }
+
+    #[test]
+    fn dual_signed_model_manifest_verifies_and_rejects_tampering() {
+        let mut seed = [0_u8; 32];
+        getrandom::fill(&mut seed).expect("csprng");
+        let ed_sk = SigningKey::from_bytes(&seed);
+        let ed_pk_hex = hex::encode(ed_sk.verifying_key().to_bytes());
+        let (pqc_pk, pqc_sk) = ml_dsa_65::try_keygen().expect("pqc keygen");
+        let pqc_pk_hex = hex::encode(pqc_pk.into_bytes());
+
+        let fake_sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let mut manifest = ModelReleaseManifest {
+            schema_version: "3.0.0".to_owned(),
+            model_version: "3.0.0-proxy-1".to_owned(),
+            backbone: "convnext_atto".to_owned(),
+            image_size: 128,
+            onnx_filename: "flapguard_multimodal_fp32.onnx".to_owned(),
+            model_sha256: fake_sha.to_owned(),
+            mondrian_alpha: 0.10,
+            mondrian_quantiles: [0.82, 0.78, 0.75],
+            ood_distance_threshold: 18.5,
+            data_provenance: "public_proxy_benchmark".to_owned(),
+            clinical_deployment_eligible: false,
+            ed25519_sig_hex: None,
+            ml_dsa_65_sig_hex: None,
+        };
+
+        let digest: [u8; 32] = Sha256::digest(manifest.canonical_signing_bytes()).into();
+        manifest.ed25519_sig_hex = Some(hex::encode(ed_sk.sign(&digest).to_bytes()));
+        let pqc_sig = pqc_sk
+            .try_sign(&digest, b"flapguard-v3-model-manifest")
+            .expect("pqc sign");
+        manifest.ml_dsa_65_sig_hex = Some(hex::encode(pqc_sig));
+
+        manifest
+            .verify_against_weights(fake_sha, Some(&ed_pk_hex), Some(&pqc_pk_hex))
+            .expect("valid dual-signed manifest must pass");
+
+        // Weight hash mismatch MUST fail closed
+        assert!(
+            manifest
+                .verify_against_weights("ffffffff", Some(&ed_pk_hex), Some(&pqc_pk_hex))
+                .is_err()
+        );
+
+        // Tampering Mondrian quantile invalidates both signatures
+        let mut tampered = manifest.clone();
+        tampered.mondrian_quantiles[1] = 0.99;
+        assert!(
+            tampered
+                .verify_against_weights(fake_sha, Some(&ed_pk_hex), Some(&pqc_pk_hex))
+                .is_err()
+        );
+
+        // Claiming clinical_deployment_eligible=true with proxy provenance MUST fail closed
+        let mut bogus_clinical = manifest;
+        bogus_clinical.clinical_deployment_eligible = true;
+        assert!(
+            bogus_clinical
+                .verify_against_weights(fake_sha, None, None)
+                .is_err()
+        );
     }
 
     #[test]
@@ -372,5 +537,26 @@ mod tests {
             "PyTorch vs Rust ort numerical drift too high: {max_diff}"
         );
         assert!(out.ordinal_gt_normal >= out.ordinal_gt_suspicious - 1e-6);
+
+        // Also verify real PNG image decoding runs cleanly through live ONNX session
+        let pink_png = encode_solid_png(64, 64, [215, 130, 125]);
+        let dusk_png = encode_solid_png(64, 64, [95, 70, 135]);
+        let vitals = ValidatedVitals {
+            temp_delta_c: Some(2.3),
+            tissue_spo2_pct: Some(78.5),
+            doppler_flow_cms: Some(9.2),
+            modality_count: 3,
+        };
+        let t_with_img = MultimodalTensors::from_validated_vitals(vitals, 24.0, fixture.image_size)
+            .with_encoded_images(Some(&dusk_png), Some(&pink_png))
+            .expect("decode images");
+        let t_no_img = MultimodalTensors::from_validated_vitals(vitals, 24.0, fixture.image_size);
+        let out_img = engine.infer(t_with_img).expect("infer with real png");
+        let out_zero = engine.infer(t_no_img).expect("infer neutral");
+        assert!(
+            (out_img.ood_distance - out_zero.ood_distance).abs() > 1e-5
+                || (out_img.p_venous - out_zero.p_venous).abs() > 1e-5,
+            "Real image bytes must materially influence multimodal ONNX output"
+        );
     }
 }

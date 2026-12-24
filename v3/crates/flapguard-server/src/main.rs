@@ -36,11 +36,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let security_config = SecurityConfig::from_env();
     let rate_limiter = RateLimiter::from_env();
 
+    let candidate_manifest = std::env::var("FLAPGUARD_MODEL_MANIFEST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("ml/artifacts/model_manifest.json"));
     let candidate_model = std::env::var("FLAPGUARD_ONNX_MODEL")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("ml/artifacts/flapguard_multimodal_fp32.onnx"));
+    let req_ed_pk = std::env::var("FLAPGUARD_MODEL_SIGNING_ED25519_PUB_HEX")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let req_pqc_pk = std::env::var("FLAPGUARD_MODEL_SIGNING_MLDSA65_PUB_HEX")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
 
-    let inference: Arc<dyn InferencePort> = if candidate_model.exists() {
+    let inference: Arc<dyn InferencePort> = if candidate_manifest.exists() {
+        let port = OnnxInferencePort::from_manifest(
+            &candidate_manifest,
+            req_ed_pk.as_deref(),
+            req_pqc_pk.as_deref(),
+        )?;
+        let cal = port.calibration_policy();
+        println!(
+            "Mounted manifest-verified ONNX model: {} (provenance={}, clinical_eligible={}, q={:?}, ood_max={:.2})",
+            port.model_id(),
+            cal.data_provenance,
+            cal.clinical_deployment_eligible,
+            cal.mondrian_quantiles,
+            cal.ood_distance_threshold
+        );
+        Arc::new(port)
+    } else if candidate_model.exists() {
         let port = OnnxInferencePort::from_file(&candidate_model, image_size)?;
         println!(
             "Mounted live ONNX multimodal neural network: {} ({})",

@@ -17,6 +17,7 @@ def export_fp32_with_golden_fixture(
     out_dir.mkdir(parents=True, exist_ok=True)
     onnx_path = out_dir / "flapguard_multimodal_fp32.onnx"
     fixture_path = out_dir / "parity_golden.json"
+    manifest_path = out_dir / "model_manifest.json"
 
     torch.manual_seed(2026)
     model = FlapPerfusionMultimodalNet(
@@ -85,14 +86,32 @@ def export_fp32_with_golden_fixture(
         },
     }
     fixture_path.write_text(json.dumps(fixture), encoding="utf-8", newline="\n")
+
+    manifest = {
+        "schema_version": "3.0.0",
+        "model_version": f"3.0.0-smoke-{model_sha256[:8]}",
+        "backbone": backbone,
+        "image_size": image_size,
+        "onnx_filename": onnx_path.name,
+        "model_sha256": model_sha256,
+        "mondrian_alpha": 0.10,
+        "mondrian_quantiles": [0.85, 0.85, 0.85],
+        "ood_distance_threshold": 250.0,
+        "data_provenance": "pipeline_smoke_test",
+        "clinical_deployment_eligible": False,
+        "ed25519_sig_hex": None,
+        "ml_dsa_65_sig_hex": None,
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+
     print(
-        f"Exported {onnx_path} ({onnx_path.stat().st_size / 1048576:.2f} MB, sha256={model_sha256[:12]})"
+        f"Exported {onnx_path} ({onnx_path.stat().st_size / 1048576:.2f} MB, sha256={model_sha256[:12]}) + {manifest_path.name}"
     )
     return onnx_path
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Export FlapGuard v3 FP32 ONNX + golden parity fixture")
+    parser = argparse.ArgumentParser(description="Export FlapGuard v3 FP32 ONNX + golden parity fixture + manifest")
     parser.add_argument("--out-dir", type=Path, default=Path("artifacts"))
     parser.add_argument("--backbone", type=str, default="convnext_atto")
     parser.add_argument("--image-size", type=int, default=128)

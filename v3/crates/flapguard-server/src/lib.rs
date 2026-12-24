@@ -21,6 +21,8 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use flapguard_audit::{AuditEntry, DualSignedLedger, VerificationSummary, sha256_hex};
 use flapguard_core::{
     ArtifactCode, ClassMask, ConformalDecision, GateDecision, RawVitals, RecommendedCheck,
@@ -34,6 +36,7 @@ use flapguard_fhir::r4::{
     FhirAssessmentSnapshot, build_capability_statement, build_perfusion_fhir_bundle,
     build_smart_configuration,
 };
+use flapguard_inference::manifest::ModelReleaseManifest;
 use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
 use observability::{RateLimiter, ServerMetrics};
@@ -58,15 +61,55 @@ pub struct ModelScores {
     pub ood_distance: f64,
 }
 
+/// Unified multimodal inference input carrying validated vitals, optional DSP vectors,
+/// and optional raw PNG/JPEG flap + control skin image bytes.
+#[derive(Debug, Clone, Copy)]
+pub struct MultimodalInferenceInput<'a> {
+    pub vitals: ValidatedVitals,
+    pub hours_post_op: f64,
+    pub rppg_features: Option<[f32; 4]>,
+    pub audio_features: Option<[f32; 8]>,
+    pub flap_image_bytes: Option<&'a [u8]>,
+    pub control_image_bytes: Option<&'a [u8]>,
+}
+
+/// Runtime model calibration & governance metadata loaded from a verified `ModelReleaseManifest`.
+#[derive(Debug, Clone)]
+pub struct ModelCalibrationPolicy {
+    pub mondrian_quantiles: [f64; 3],
+    pub ood_distance_threshold: f64,
+    pub data_provenance: String,
+    pub clinical_deployment_eligible: bool,
+}
+
+impl Default for ModelCalibrationPolicy {
+    fn default() -> Self {
+        Self {
+            mondrian_quantiles: [0.85, 0.85, 0.85],
+            ood_distance_threshold: 1_000.0,
+            data_provenance: "uncalibrated_default".to_owned(),
+            clinical_deployment_eligible: false,
+        }
+    }
+}
+
+impl From<&ModelReleaseManifest> for ModelCalibrationPolicy {
+    fn from(m: &ModelReleaseManifest) -> Self {
+        Self {
+            mondrian_quantiles: m.mondrian_quantiles,
+            ood_distance_threshold: m.ood_distance_threshold,
+            data_provenance: m.data_provenance.clone(),
+            clinical_deployment_eligible: m.clinical_deployment_eligible,
+        }
+    }
+}
+
 pub trait InferencePort: Send + Sync {
     fn model_id(&self) -> &str;
-    fn score_multimodal(
-        &self,
-        vitals: ValidatedVitals,
-        hours_post_op: f64,
-        rppg_features: Option<[f32; 4]>,
-        audio_features: Option<[f32; 8]>,
-    ) -> ModelScores;
+    fn calibration_policy(&self) -> ModelCalibrationPolicy {
+        ModelCalibrationPolicy::default()
+    }
+    fn score_multimodal(&self, input: MultimodalInferenceInput<'_>) -> Result<ModelScores, String>;
 }
 
 /// Deterministic physiological calibration adapter used when no ONNX artifact is mounted.
@@ -78,16 +121,10 @@ impl InferencePort for CalibratedBaselinePort {
         "calibrated-baseline-port-v3.0"
     }
 
-    fn score_multimodal(
-        &self,
-        vitals: ValidatedVitals,
-        _hours_post_op: f64,
-        _rppg_features: Option<[f32; 4]>,
-        _audio_features: Option<[f32; 8]>,
-    ) -> ModelScores {
-        let dt = vitals.temp_delta_c.unwrap_or(0.5);
-        let spo2 = vitals.tissue_spo2_pct.unwrap_or(94.0);
-        let doppler = vitals.doppler_flow_cms.unwrap_or(18.0);
+    fn score_multimodal(&self, input: MultimodalInferenceInput<'_>) -> Result<ModelScores, String> {
+        let dt = input.vitals.temp_delta_c.unwrap_or(0.5);
+        let spo2 = input.vitals.tissue_spo2_pct.unwrap_or(94.0);
+        let doppler = input.vitals.doppler_flow_cms.unwrap_or(18.0);
 
         let venous_signal = (dt - 1.4).max(0.0) * 1.1 + (88.0 - spo2).max(0.0) * 0.14;
         let arterial_signal = (11.0 - doppler).max(0.0) * 0.35 + (dt - 2.0).max(0.0) * 0.7;
@@ -99,12 +136,12 @@ impl InferencePort for CalibratedBaselinePort {
         let e_art = (arterial_signal - 0.5).clamp(-10.0, 10.0).exp();
         let denom = e_norm + e_ven + e_art;
 
-        ModelScores {
+        Ok(ModelScores {
             p_normal: e_norm / denom,
             p_venous: e_ven / denom,
             p_arterial: e_art / denom,
             ood_distance: 0.15,
-        }
+        })
     }
 }
 
@@ -120,6 +157,20 @@ impl OnnxInferencePort {
             .map_err(|e| format!("Failed to mount ONNX model: {e}"))?;
         Ok(Self { engine })
     }
+
+    pub fn from_manifest(
+        manifest_path: impl AsRef<FsPath>,
+        required_ed25519_pk_hex: Option<&str>,
+        required_ml_dsa_65_pk_hex: Option<&str>,
+    ) -> Result<Self, String> {
+        let engine = OnnxMultimodalEngine::from_manifest(
+            manifest_path,
+            required_ed25519_pk_hex,
+            required_ml_dsa_65_pk_hex,
+        )
+        .map_err(|e| format!("Failed to mount manifest-verified ONNX model: {e}"))?;
+        Ok(Self { engine })
+    }
 }
 
 impl InferencePort for OnnxInferencePort {
@@ -127,38 +178,42 @@ impl InferencePort for OnnxInferencePort {
         self.engine.model_tag()
     }
 
-    fn score_multimodal(
-        &self,
-        vitals: ValidatedVitals,
-        hours_post_op: f64,
-        rppg_features: Option<[f32; 4]>,
-        audio_features: Option<[f32; 8]>,
-    ) -> ModelScores {
+    fn calibration_policy(&self) -> ModelCalibrationPolicy {
+        self.engine.manifest().map_or_else(
+            ModelCalibrationPolicy::default,
+            ModelCalibrationPolicy::from,
+        )
+    }
+
+    fn score_multimodal(&self, input: MultimodalInferenceInput<'_>) -> Result<ModelScores, String> {
         let mut tensors = MultimodalTensors::from_validated_vitals(
-            vitals,
-            hours_post_op,
+            input.vitals,
+            input.hours_post_op,
             self.engine.image_size(),
-        );
-        if let Some(rppg) = rppg_features {
+        )
+        .with_encoded_images(input.flap_image_bytes, input.control_image_bytes)
+        .map_err(|e| format!("invalid_image: {e}"))?;
+
+        if let Some(rppg) = input.rppg_features {
             tensors.rppg_features = rppg;
         }
-        if let Some(audio) = audio_features {
+        if let Some(audio) = input.audio_features {
             tensors.audio_features = audio;
         }
 
         match self.engine.infer(tensors) {
-            Ok(out) => ModelScores {
+            Ok(out) => Ok(ModelScores {
                 p_normal: out.p_normal,
                 p_venous: out.p_venous,
                 p_arterial: out.p_arterial,
                 ood_distance: out.ood_distance,
-            },
-            Err(_) => ModelScores {
+            }),
+            Err(_) => Ok(ModelScores {
                 p_normal: f64::NAN,
                 p_venous: f64::NAN,
                 p_arterial: f64::NAN,
                 ood_distance: f64::INFINITY,
-            },
+            }),
         }
     }
 }
@@ -188,6 +243,9 @@ pub struct AppState {
     pub keystore_mode: String,
     pub events_tx: broadcast::Sender<WardEvent>,
     pub mondrian_quantiles: [f64; 3],
+    pub ood_distance_threshold: f64,
+    pub model_provenance: String,
+    pub clinical_deployment_eligible: bool,
     pub public_base_url: String,
     pub auth_policy: AuthPolicy,
     pub security_config: SecurityConfig,
@@ -223,6 +281,7 @@ impl AppState {
         let (events_tx, _) = broadcast::channel(128);
         let public_base_url = std::env::var("FLAPGUARD_PUBLIC_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
+        let cal = inference.calibration_policy();
         Ok(Arc::new(Self {
             inference,
             clinical: Mutex::new(ClinicalLedgerState {
@@ -235,7 +294,10 @@ impl AppState {
             store: None,
             keystore_mode: "ephemeral-in-memory".to_owned(),
             events_tx,
-            mondrian_quantiles: [0.85, 0.85, 0.85],
+            mondrian_quantiles: cal.mondrian_quantiles,
+            ood_distance_threshold: cal.ood_distance_threshold,
+            model_provenance: cal.data_provenance,
+            clinical_deployment_eligible: cal.clinical_deployment_eligible,
             public_base_url,
             auth_policy,
             security_config,
@@ -318,6 +380,7 @@ impl AppState {
         let public_base_url = std::env::var("FLAPGUARD_PUBLIC_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
 
+        let cal = inference.calibration_policy();
         Ok(Arc::new(Self {
             inference,
             clinical: Mutex::new(ClinicalLedgerState {
@@ -330,7 +393,10 @@ impl AppState {
             store: Some(store),
             keystore_mode: kek.mode_label().to_owned(),
             events_tx,
-            mondrian_quantiles: [0.85, 0.85, 0.85],
+            mondrian_quantiles: cal.mondrian_quantiles,
+            ood_distance_threshold: cal.ood_distance_threshold,
+            model_provenance: cal.data_provenance,
+            clinical_deployment_eligible: cal.clinical_deployment_eligible,
             public_base_url,
             auth_policy,
             security_config,
@@ -370,6 +436,10 @@ pub struct EvaluateAssessmentRequest {
     pub rppg_features: Option<[f32; 4]>,
     #[serde(default)]
     pub audio_features: Option<[f32; 8]>,
+    #[serde(default)]
+    pub flap_image_b64: Option<String>,
+    #[serde(default)]
+    pub control_image_b64: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -432,6 +502,8 @@ pub struct HealthResponse {
     pub status: String,
     pub safety_kernel: String,
     pub inference_port: String,
+    pub model_provenance: String,
+    pub clinical_deployment_eligible: bool,
     pub persistence: String,
     pub keystore_mode: String,
     pub auth_mode: String,
@@ -526,12 +598,20 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .layer(DefaultBodyLimit::max(256 * 1024));
 
+    let multimodal_protected = Router::new()
+        .route(
+            "/v3/assessments/evaluate-multimodal",
+            post(evaluate_assessment_handler),
+        )
+        .layer(DefaultBodyLimit::max(4 * 1024 * 1024));
+
     let dsp_protected = Router::new()
         .route("/v3/dsp/rppg", post(analyze_rppg_handler))
         .route("/v3/dsp/doppler", post(analyze_doppler_handler))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024));
 
     let protected_routes = clinical_protected
+        .merge(multimodal_protected)
         .merge(dsp_protected)
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -805,6 +885,15 @@ fn assessment_fingerprint(actor_id: &str, req: &EvaluateAssessmentRequest) -> St
     } else {
         bytes.push(0);
     }
+    for opt_img in [&req.flap_image_b64, &req.control_image_b64] {
+        match opt_img {
+            Some(s) => {
+                bytes.push(1);
+                bytes.extend_from_slice(sha256_hex(s.as_bytes()).as_bytes());
+            }
+            None => bytes.push(0),
+        }
+    }
     sha256_hex(&bytes)
 }
 
@@ -822,6 +911,8 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse
         },
         safety_kernel: "flapguard-core-no_std-v3".to_owned(),
         inference_port: state.inference.model_id().to_owned(),
+        model_provenance: state.model_provenance.clone(),
+        clinical_deployment_eligible: state.clinical_deployment_eligible,
         persistence: if state.store.is_some() {
             "redb-5.0-acid".to_owned()
         } else {
@@ -1008,16 +1099,70 @@ async fn evaluate_assessment_handler(
         }
         GateDecision::Artifact(code) => Err(code),
         GateDecision::Valid(validated) => {
-            let scores = state.inference.score_multimodal(
-                validated,
-                req.hours_post_op,
-                req.rppg_features,
-                req.audio_features,
-            );
-            let conf = build_mondrian_set(
-                [scores.p_normal, scores.p_venous, scores.p_arterial],
-                state.mondrian_quantiles,
-            );
+            let flap_img_bytes = match req.flap_image_b64.as_deref() {
+                Some(b64) if !b64.trim().is_empty() => match BASE64_STD.decode(b64.trim()) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        return (
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            Json(serde_json::json!({
+                                "error": "invalid_flap_image_base64",
+                                "detail": e.to_string()
+                            })),
+                        )
+                            .into_response();
+                    }
+                },
+                _ => None,
+            };
+            let ctrl_img_bytes = match req.control_image_b64.as_deref() {
+                Some(b64) if !b64.trim().is_empty() => match BASE64_STD.decode(b64.trim()) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        return (
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            Json(serde_json::json!({
+                                "error": "invalid_control_image_base64",
+                                "detail": e.to_string()
+                            })),
+                        )
+                            .into_response();
+                    }
+                },
+                _ => None,
+            };
+
+            let scores = match state.inference.score_multimodal(MultimodalInferenceInput {
+                vitals: validated,
+                hours_post_op: req.hours_post_op,
+                rppg_features: req.rppg_features,
+                audio_features: req.audio_features,
+                flap_image_bytes: flap_img_bytes.as_deref(),
+                control_image_bytes: ctrl_img_bytes.as_deref(),
+            }) {
+                Ok(s) => s,
+                Err(err) => {
+                    return (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(serde_json::json!({
+                            "error": "multimodal_input_rejected",
+                            "detail": err
+                        })),
+                    )
+                        .into_response();
+                }
+            };
+
+            let conf = if !scores.ood_distance.is_finite()
+                || scores.ood_distance > state.ood_distance_threshold
+            {
+                ConformalDecision::AbstainOutOfDistribution
+            } else {
+                build_mondrian_set(
+                    [scores.p_normal, scores.p_venous, scores.p_arterial],
+                    state.mondrian_quantiles,
+                )
+            };
             Ok((validated, scores, conf))
         }
     };
@@ -1130,7 +1275,7 @@ async fn evaluate_assessment_handler(
             if validated.doppler_flow_cms.is_some() {
                 avail_bits |= modality_bits::DOPPLER_FLOW;
             }
-            if req.has_raw_photo {
+            if req.has_raw_photo || req.flap_image_b64.is_some() {
                 avail_bits |= modality_bits::RAW_PHOTO;
             }
             if req.has_video_rppg || req.rppg_features.is_some() {
@@ -1942,7 +2087,15 @@ mod tests {
             return;
         }
 
-        let port = OnnxInferencePort::from_file(&onnx_path, 128).expect("mount onnx");
+        let manifest_path = onnx_path
+            .parent()
+            .expect("artifacts parent")
+            .join("model_manifest.json");
+        let port = if manifest_path.exists() {
+            OnnxInferencePort::from_manifest(&manifest_path, None, None).expect("mount manifest")
+        } else {
+            OnnxInferencePort::from_file(&onnx_path, 128).expect("mount onnx")
+        };
         let expected_prefix = port.model_id().to_owned();
         assert!(expected_prefix.starts_with("ort-multimodal-fp32:"));
 
@@ -3100,5 +3253,148 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(dsp_res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn multimodal_route_decodes_real_png_rejects_corrupt_image_and_abstains_on_high_ood() {
+        // 1. Corrupt image bytes on /v3/assessments/evaluate-multimodal -> HTTP 422 (zero audit entry)
+        let onnx_path = FsPath::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("ml")
+            .join("artifacts")
+            .join("flapguard_multimodal_fp32.onnx");
+        if onnx_path.exists() {
+            let port = OnnxInferencePort::from_file(&onnx_path, 128).expect("mount onnx");
+            let state = AppState::new(Arc::new(port)).expect("state");
+            let app = build_router(state.clone());
+
+            let bad_img = serde_json::json!({
+                "patient_id": "SBX-IMG-BAD",
+                "actor_id": "dr-alden",
+                "hours_post_op": 12.0,
+                "flap_temp_c": 36.1,
+                "control_temp_c": 36.5,
+                "tissue_spo2_pct": 94.0,
+                "doppler_flow_cms": 18.0,
+                "flap_image_b64": BASE64_STD.encode(b"definitely-not-a-png")
+            });
+            let bad_res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate-multimodal")
+                        .header("content-type", "application/json")
+                        .body(Body::from(bad_img.to_string()))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(bad_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(state.audit_entry_count(), 0);
+
+            // Minimal valid 1x1 RGB PNG (69 bytes)
+            let valid_1x1_png: &[u8] = &[
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+                0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+                0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08,
+                0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
+                0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+            ];
+            let good_img = serde_json::json!({
+                "patient_id": "SBX-IMG-OK",
+                "actor_id": "dr-alden",
+                "hours_post_op": 12.0,
+                "flap_temp_c": 36.1,
+                "control_temp_c": 36.5,
+                "tissue_spo2_pct": 94.0,
+                "doppler_flow_cms": 18.0,
+                "flap_image_b64": BASE64_STD.encode(valid_1x1_png),
+                "control_image_b64": BASE64_STD.encode(valid_1x1_png)
+            });
+            let ok_res = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate-multimodal")
+                        .header("content-type", "application/json")
+                        .body(Body::from(good_img.to_string()))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(ok_res.status(), StatusCode::OK);
+            assert_eq!(state.audit_entry_count(), 1);
+        }
+
+        // 2. OOD distance exceeding manifest threshold forces OOD abstention + open alert
+        struct HighOodPort;
+        impl InferencePort for HighOodPort {
+            fn model_id(&self) -> &str {
+                "high-ood-test-port"
+            }
+            fn calibration_policy(&self) -> ModelCalibrationPolicy {
+                ModelCalibrationPolicy {
+                    mondrian_quantiles: [0.85, 0.85, 0.85],
+                    ood_distance_threshold: 5.0,
+                    data_provenance: "pipeline_smoke_test".to_owned(),
+                    clinical_deployment_eligible: false,
+                }
+            }
+            fn score_multimodal(
+                &self,
+                _input: MultimodalInferenceInput<'_>,
+            ) -> Result<ModelScores, String> {
+                Ok(ModelScores {
+                    p_normal: 0.99,
+                    p_venous: 0.005,
+                    p_arterial: 0.005,
+                    ood_distance: 42.0,
+                })
+            }
+        }
+
+        let ood_state = AppState::new(Arc::new(HighOodPort)).expect("ood state");
+        let ood_app = build_router(ood_state);
+        let ood_res = ood_app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v3/assessments/evaluate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "patient_id": "SBX-OOD-1",
+                            "actor_id": "dr-alden",
+                            "hours_post_op": 12.0,
+                            "flap_temp_c": 36.1,
+                            "control_temp_c": 36.5,
+                            "tissue_spo2_pct": 94.0,
+                            "doppler_flow_cms": 18.0
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ood_res.status(), StatusCode::OK);
+        let ood_parsed: EvaluateAssessmentResponse = serde_json::from_slice(
+            &ood_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("decode");
+        assert_eq!(ood_parsed.outcome, "abstained_ood");
+        assert!(ood_parsed.abstained_ood);
+        assert_eq!(
+            ood_parsed.next_best_check.as_deref(),
+            Some("urgent_bedside_surgeon_exam")
+        );
+        assert_eq!(ood_parsed.open_alerts_for_patient, 1);
     }
 }

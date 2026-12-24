@@ -162,3 +162,23 @@ def test_doppler_audio_cnn_and_onnx_parity(tmp_path: Path) -> None:
     assert rep.fp32_path.exists()
     assert rep.max_abs_diff < 1e-4
     assert rep.size_mb < 1.0
+
+
+
+def test_end_to_end_training_calibration_lomo_and_manifest_export(tmp_path: Path) -> None:
+    from flapguard_ml.train_and_calibrate import run_training_calibration_and_lomo
+
+    rep = run_training_calibration_and_lomo(
+        out_dir=tmp_path,
+        backbone="convnext_atto",
+        image_size=64,
+        epochs=10,
+        provenance="pipeline_smoke_test",
+    )
+    assert rep.onnx_path.exists()
+    assert rep.manifest_path.exists()
+    assert rep.lomo_accuracy["full"] >= 0.80
+    assert rep.lomo_passed is True
+    assert rep.pccp_verdict["clinical_deployment_eligible"] is False
+    assert all(0.0 <= q <= 1.0 for q in rep.mondrian_quantiles)
+    assert rep.ood_distance_threshold >= 5.0
