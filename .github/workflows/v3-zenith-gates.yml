@@ -110,8 +110,8 @@ jobs:
           test -s android/app/src/main/java/com/flapguard/v3/core/flapguard_mobile.kt
       - name: Ensure Android API 37 platform & Build Tools 36.0.0 are installed
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
       - name: Run real Rust UniFFI JNA unit tests & assemble Jetpack Compose Debug APK
         working-directory: v3/android
         run: |

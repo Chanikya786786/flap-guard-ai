@@ -28,6 +28,25 @@ pub enum AuditError {
     MlDsa65SignatureInvalid { seq: u64 },
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditKeyMaterial {
+    pub ed25519_sk_bytes: Vec<u8>,
+    pub ml_dsa_65_sk_bytes: Vec<u8>,
+}
+
+impl AuditKeyMaterial {
+    pub fn generate() -> Result<Self, AuditError> {
+        let mut rng = OsRng;
+        let ed_sk = SigningKey::generate(&mut rng);
+        let (_pqc_pk, pqc_sk) =
+            ml_dsa_65::try_keygen().map_err(|_| AuditError::KeyGenerationFailed)?;
+        Ok(Self {
+            ed25519_sk_bytes: ed_sk.to_bytes().to_vec(),
+            ml_dsa_65_sk_bytes: pqc_sk.into_bytes().to_vec(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AuditEntry {
     pub seq: u64,
@@ -61,20 +80,43 @@ pub struct DualSignedLedger {
 
 impl DualSignedLedger {
     pub fn new() -> Result<Self, AuditError> {
-        let mut rng = OsRng;
-        let ed_sk = SigningKey::generate(&mut rng);
+        let keys = AuditKeyMaterial::generate()?;
+        Self::from_key_material_and_entries(keys, Vec::new())
+    }
+
+    /// Restores a persistent dual-signed ledger from stored key material and ordered entries,
+    /// immediately verifying every SHA-256 link, Ed25519 signature, and ML-DSA-65 signature.
+    /// Fails closed if any entry was tampered with offline.
+    pub fn from_key_material_and_entries(
+        keys: AuditKeyMaterial,
+        entries: Vec<AuditEntry>,
+    ) -> Result<Self, AuditError> {
+        let ed_arr: [u8; 32] = keys
+            .ed25519_sk_bytes
+            .try_into()
+            .map_err(|_| AuditError::KeyGenerationFailed)?;
+        let ed_sk = SigningKey::from_bytes(&ed_arr);
         let ed_pk = ed_sk.verifying_key();
-        let (pqc_pk, pqc_sk) =
-            ml_dsa_65::try_keygen().map_err(|_| AuditError::KeyGenerationFailed)?;
+
+        let pqc_arr: [u8; ml_dsa_65::SK_LEN] = keys
+            .ml_dsa_65_sk_bytes
+            .try_into()
+            .map_err(|_| AuditError::KeyGenerationFailed)?;
+        let pqc_sk = ml_dsa_65::PrivateKey::try_from_bytes(pqc_arr)
+            .map_err(|_| AuditError::KeyGenerationFailed)?;
         let pqc_pk_sha256 = sha256_hex(&pqc_sk.get_public_key().into_bytes());
-        Ok(Self {
+        let pqc_pk = pqc_sk.get_public_key();
+
+        let ledger = Self {
             ed_sk,
             ed_pk,
             pqc_sk,
             pqc_pk,
             pqc_pk_sha256,
-            entries: Vec::new(),
-        })
+            entries,
+        };
+        ledger.verify_chain()?;
+        Ok(ledger)
     }
 
     pub fn append(
@@ -254,6 +296,27 @@ mod tests {
         assert_eq!(
             ledger.entries()[0].ml_dsa_65_sig_hex.len(),
             ml_dsa_65::SIG_LEN * 2
+        );
+    }
+
+    #[test]
+    fn restore_from_persisted_keys_and_entries_rejects_offline_tampering() {
+        let keys = AuditKeyMaterial::generate().expect("keys");
+        let mut ledger = DualSignedLedger::from_key_material_and_entries(keys.clone(), Vec::new())
+            .expect("init");
+        ledger.append("assessment", "dr-alden", b"ok").expect("e1");
+        let mut saved = ledger.entries().to_vec();
+
+        // Intact restore succeeds
+        let restored = DualSignedLedger::from_key_material_and_entries(keys.clone(), saved.clone())
+            .expect("valid restore");
+        assert_eq!(restored.entries().len(), 1);
+
+        // Tampered offline entry fails closed on restore
+        saved[0].actor_id = "attacker".to_owned();
+        assert_eq!(
+            DualSignedLedger::from_key_material_and_entries(keys, saved).err(),
+            Some(AuditError::HashMismatch { seq: 1 })
         );
     }
 

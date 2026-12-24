@@ -11,6 +11,9 @@ use flapguard_server::{
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bind_addr = std::env::var("FLAPGUARD_BIND").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
+    let db_path = std::env::var("FLAPGUARD_DB_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("data/flapguard_v3.redb"));
     let image_size: usize = std::env::var("FLAPGUARD_ONNX_IMAGE_SIZE")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -36,9 +39,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(CalibratedBaselinePort)
     };
 
-    let state = AppState::new(inference)?;
-    let app = build_router(state);
+    let state = AppState::with_redb(inference, &db_path)?;
+    let restored_entries = state.ledger.lock().map_or(0, |g| g.entries().len());
+    println!(
+        "Opened verified redb 5.0 ACID clinical ledger at {} ({restored_entries} verified entries)",
+        db_path.display()
+    );
 
+    let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     println!("FlapGuard v3 Rust server listening on http://{bind_addr}");
     axum::serve(listener, app)
