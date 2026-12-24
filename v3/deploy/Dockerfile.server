@@ -1,0 +1,23 @@
+# Multi-stage FlapGuard v3 Rust Clinical Server -> Google Distroless Debian 13 (nonroot)
+# Zero shell, zero package manager, zero root privileges at runtime.
+
+FROM rust:1.100.1-trixie AS builder
+WORKDIR /src/v3
+
+COPY v3/Cargo.toml v3/Cargo.lock v3/rust-toolchain.toml ./
+COPY v3/.cargo ./.cargo
+COPY v3/crates ./crates
+
+RUN cargo build --release -p flapguard-server --locked
+
+FROM gcr.io/distroless/cc-debian13:nonroot
+WORKDIR /app
+
+COPY --from=builder /src/v3/target/release/flapguard-server /usr/local/bin/flapguard-server
+
+ENV FLAPGUARD_BIND=0.0.0.0:8080
+ENV FLAPGUARD_DB_PATH=/var/lib/flapguard/flapguard_v3.redb
+
+EXPOSE 8080
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/flapguard-server"]

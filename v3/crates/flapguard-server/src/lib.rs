@@ -4,6 +4,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod ehr_push;
 pub mod observability;
 pub mod security;
 pub mod store;
@@ -33,9 +34,9 @@ use flapguard_dsp::doppler::{DopplerAcousticReport, analyze_doppler_audio};
 use flapguard_dsp::rppg::{AetherPerfusionReport, analyze_aether_grid};
 use flapguard_fhir::cbom::{CbomContext, generate_cyclonedx_1_7_cbom};
 use flapguard_fhir::r4::{
-    FhirAssessmentSnapshot, build_capability_statement, build_perfusion_fhir_bundle,
-    build_smart_configuration,
+    FhirAssessmentSnapshot, build_capability_statement, build_smart_configuration,
 };
+use flapguard_fhir::validator::build_validated_perfusion_fhir_bundle;
 use flapguard_inference::manifest::ModelReleaseManifest;
 use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
@@ -1206,7 +1207,7 @@ async fn evaluate_assessment_handler(
             };
             let open_alerts = guard.open_alerts.get(&req.patient_id).copied().unwrap_or(0);
             let audit_seq = entry.seq;
-            let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+            let Ok(bundle) = build_validated_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
                 patient_id: req.patient_id.clone(),
                 actor_id: actor_id.clone(),
                 assessment_id: format!("{}-{audit_seq}", req.patient_id),
@@ -1221,7 +1222,9 @@ async fn evaluate_assessment_handler(
                 next_best_check: None,
                 model_id: None,
                 audit_seq,
-            });
+            }) else {
+                return internal_error_response("fhir_r4_validation_failed");
+            };
             let hist = PatientAssessmentRecord {
                 audit_seq,
                 timestamp_epoch_ms: effective_ms,
@@ -1331,7 +1334,7 @@ async fn evaluate_assessment_handler(
                 "evaluated".to_owned()
             };
             let model_tag = state.inference.model_id().to_owned();
-            let bundle = build_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
+            let Ok(bundle) = build_validated_perfusion_fhir_bundle(&FhirAssessmentSnapshot {
                 patient_id: req.patient_id.clone(),
                 actor_id: actor_id.clone(),
                 assessment_id: format!("{}-{audit_seq}", req.patient_id),
@@ -1346,7 +1349,9 @@ async fn evaluate_assessment_handler(
                 next_best_check: next_check.clone(),
                 model_id: Some(model_tag.clone()),
                 audit_seq,
-            });
+            }) else {
+                return internal_error_response("fhir_r4_validation_failed");
+            };
             let hist = PatientAssessmentRecord {
                 audit_seq,
                 timestamp_epoch_ms: effective_ms,

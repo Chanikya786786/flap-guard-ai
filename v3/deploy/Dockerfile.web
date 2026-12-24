@@ -1,0 +1,21 @@
+# Multi-stage FlapGuard v3 Clinical Web Station (Rust WASM + React 19 / Vite 8) -> Caddy 2.11.6 PQC TLS
+FROM rust:1.100.1-trixie AS wasm-builder
+WORKDIR /src/v3
+RUN rustup target add wasm32-unknown-unknown && cargo install wasm-bindgen-cli --version 0.2.130 --locked
+COPY v3/Cargo.toml v3/Cargo.lock v3/rust-toolchain.toml ./
+COPY v3/crates ./crates
+RUN cargo build -p flapguard-wasm --target wasm32-unknown-unknown --release --locked \
+ && wasm-bindgen --target web --out-dir /src/v3/web/src/wasm/pkg target/wasm32-unknown-unknown/release/flapguard_wasm.wasm
+
+FROM node:22-bookworm-slim AS web-builder
+WORKDIR /src/v3/web
+COPY v3/web/package.json v3/web/package-lock.json ./
+RUN npm ci
+COPY v3/web ./
+COPY --from=wasm-builder /src/v3/web/src/wasm/pkg ./src/wasm/pkg
+RUN npm run typecheck && npm run build
+
+FROM caddy:2.11.6-alpine
+COPY --from=web-builder /src/v3/web/dist /srv/flapguard-web
+COPY v3/deploy/Caddyfile.compose /etc/caddy/Caddyfile
+EXPOSE 443

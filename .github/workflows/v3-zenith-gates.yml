@@ -149,6 +149,8 @@ jobs:
           rustup show
           cargo install cargo-audit --version 0.22.2 --locked
           cargo audit
+      - name: Verify complete CycloneDX 1.7 SBOM + CBOM across Rust, Web & ML lockfiles
+        run: python3 v3/scripts/generate_sbom_cbom.py --check
       - name: Audit Web npm dependency lockfile (high/critical gate)
         working-directory: v3/web
         run: npm audit --audit-level=high

@@ -6,3 +6,4 @@
 
 pub mod cbom;
 pub mod r4;
+pub mod validator;

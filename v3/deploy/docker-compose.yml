@@ -1,0 +1,59 @@
+services:
+  flapguard-server:
+    build:
+      context: ../..
+      dockerfile: v3/deploy/Dockerfile.server
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      FLAPGUARD_BIND: "0.0.0.0:8080"
+      FLAPGUARD_PUBLIC_URL: "${FLAPGUARD_PUBLIC_URL:-https://flapguard.hospital.lan}"
+      FLAPGUARD_DB_PATH: "/var/lib/flapguard/flapguard_v3.redb"
+      FLAPGUARD_CORS_ORIGINS: "${FLAPGUARD_CORS_ORIGINS:-https://flapguard.hospital.lan}"
+      FLAPGUARD_KEY_KEK_HEX: "${FLAPGUARD_KEY_KEK_HEX:?Set 64-hex-char AES-256-GCM KEK before LAN boot}"
+      FLAPGUARD_JWT_ED25519_PUB_HEX: "${FLAPGUARD_JWT_ED25519_PUB_HEX:-}"
+      FLAPGUARD_JWT_JWKS_PATH: "${FLAPGUARD_JWT_JWKS_PATH:-}"
+      FLAPGUARD_MODEL_MANIFEST: "/etc/flapguard/model/model_manifest.json"
+      FLAPGUARD_IDEMPOTENCY_TTL_SECS: "86400"
+      FLAPGUARD_RATE_LIMIT_PER_MIN: "600"
+    volumes:
+      - flapguard_redb:/var/lib/flapguard
+      - ./model:/etc/flapguard/model:ro
+    networks:
+      - flapguard_internal
+    restart: unless-stopped
+
+  flapguard-edge:
+    build:
+      context: ../..
+      dockerfile: v3/deploy/Dockerfile.web
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "443:443"
+    volumes:
+      - ./tls:/etc/flapguard/tls:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - flapguard-server
+    networks:
+      - flapguard_internal
+    restart: unless-stopped
+
+volumes:
+  flapguard_redb:
+  caddy_data:
+  caddy_config:
+
+networks:
+  flapguard_internal:
+    driver: bridge
