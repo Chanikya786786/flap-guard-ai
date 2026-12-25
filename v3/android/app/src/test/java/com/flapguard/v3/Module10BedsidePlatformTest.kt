@@ -237,4 +237,31 @@ class Module10BedsidePlatformTest {
             tmpDir.deleteRecursively()
         }
     }
+
+
+    @Test
+    fun certificatePinnerValidatesSpkiSha256PinsAndRejectsMalformedInput() {
+        val pinned = FlapGuardSyncClient.withCertificatePins(
+            hostPattern = "flapguard.hospital.lan",
+            spkiSha256Pins = listOf(
+                "sha256/afwiKY3RxoMmLkuRW1l7QsPZTJPwDS2pdDROQjXw8ig=",
+                "sha256/klO23nT2ehFDXCfx3eHTDRESMz3asj1muO+4aIdjiuY=",
+            ),
+        )
+        assertEquals("https://flapguard.hospital.lan", pinned.validateEndpointUrl("https://flapguard.hospital.lan/"))
+
+        try {
+            FlapGuardSyncClient.withCertificatePins("https://flapguard.hospital.lan", listOf("sha256/afwiKY3RxoMmLkuRW1l7QsPZTJPwDS2pdDROQjXw8ig="))
+            fail("Expected IllegalArgumentException when passing full URL as pin hostPattern")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        try {
+            FlapGuardSyncClient.withCertificatePins("flapguard.hospital.lan", listOf("md5/invalid"))
+            fail("Expected IllegalArgumentException for non-sha256 pin")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+    }
 }

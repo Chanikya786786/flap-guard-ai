@@ -9,11 +9,11 @@ FlapGuard v3 is a cross-platform (Rust Server, Browser WebAssembly PWA, Android 
 | Component | Stack & Verified Guarantees |
 | :--- | :--- |
 | v3/crates/flapguard-core | no_std, forbid(unsafe_code), fixed-point integer clinical units, 5 Kani CaDiCaL formal proofs, 4,096-case Proptest fuzzing |
-| v3/crates/flapguard-audit | Dual-signed SHA-256 hash chain (Ed25519 + NIST FIPS 204 ML-DSA-65), ZeroizeOnDrop keys, O(1) liveness check, prepare/commit rollback safety |
+| v3/crates/flapguard-audit | Dual-signed SHA-512 hash chain (Ed25519 + NIST FIPS 204 ML-DSA-87), ZeroizeOnDrop keys, O(1) liveness check, prepare/commit rollback safety |
 | v3/crates/flapguard-dsp | Native + WASM32 contactless video rPPG (POS + zero-phase Butterworth + AETHER flicker cancellation) & 64-band Log-Mel acoustic Doppler (rustfft 6.4.1) |
 | v3/crates/flapguard-fhir | HL7 FHIR R4 (4.0.1) Bundles with NIRS method/bodySite precision + strict R4 validator, SMART v2.2 discovery, build-time full-lockfile CycloneDX 1.7 SBOM+CBOM |
-| v3/crates/flapguard-inference | Safe Rust ONNX Runtime 1.31 (ort 2.0.0-rc.15), decompression-safe PNG/JPEG decoding, dual-signed Ed25519+ML-DSA-65 model release manifests & OOD abstention |
-| v3/crates/flapguard-server | Axum 0.8.9, single-transaction redb 5.0.1 ACID store, AES-256-GCM sealed keystore, multi-kid JWKS + jti revocation, longitudinal patient history & ward roster, scoped Idempotency-Key + TTL pruning, rate limiting (429), Prometheus /metrics, outbound EHR FHIR pusher, SSE /v3/stream |
+| v3/crates/flapguard-inference | Safe Rust ONNX Runtime 1.31 (ort 2.0.0-rc.15), decompression-safe PNG/JPEG decoding, dual-signed Ed25519+ML-DSA-87 model release manifests & OOD abstention |
+| v3/crates/flapguard-server | Axum 0.8.9, single-transaction redb 5.0.1 ACID store, AES-256-GCM + Argon2id (RFC 9106) sealed keystore, multi-kid JWKS + jti revocation, longitudinal patient history & ward roster, scoped Idempotency-Key + TTL pruning, rate limiting (429), Prometheus /metrics, outbound EHR FHIR pusher, SSE /v3/stream |
 | v3/crates/flapguard-wasm & v3/web | wasm-bindgen 0.2.130 .wasm + React 19.3.1 / Vite 8.4.5 / TS 7.1.2 PWA with Web Crypto AES-256-GCM outbox, SMART v2.2 PKCE S256, live webcam rPPG & mic Doppler, ICU ward roster, SVG trends & WCAG 2.2 AA/AAA |
 | v3/crates/flapguard-mobile & v3/android | UniFFI 0.33.0 + cargo-ndk 4.1.2 (arm64-v8a & x86_64 16 KB .so), AGP 9.5.0, Compose M3, live CameraX 1.6.1 RAW/16-patch rPPG, 16 kHz AudioRecord Doppler, ONNX Runtime Android 1.31.1, Tink 1.24 + DataStore 1.3 encrypted outbox, OkHttp 5.5 HTTPS sync, 16/16 .so 16 KB aligned R8 release |
 | v3/ml & v3/governance | PyTorch 2.16 Siamese/CORAL multimodal net, modality-dropout training + LOMO ablation + Mondrian calibration CLI, IEC 62304 / ISO 14971 / FDA PCCP traceability pack |

@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use argon2::{Algorithm, Argon2, Params, Version};
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -340,13 +341,44 @@ impl AuthPolicy {
     }
 }
 
-/// Key Encryption Key (KEK) policy for sealing the Ed25519 + ML-DSA-65 signing keys inside `redb`.
+/// OWASP-exceeding RFC 9106 Argon2id parameters: 64 MiB RAM, 3 iterations, 1 lane, 32-byte KEK.
+pub const ARGON2ID_MEM_KIB: u32 = 65_536;
+pub const ARGON2ID_TIME_COST: u32 = 3;
+pub const ARGON2ID_PARALLELISM: u32 = 1;
+
+/// Derives a 256-bit AES-256-GCM Key Encryption Key from a human passphrase + 16-byte CSPRNG salt
+/// using RFC 9106 Argon2id (memory-hard GPU/ASIC + side-channel resistant).
+pub fn derive_kek_argon2id(
+    passphrase: &str,
+    salt: &[u8; 16],
+) -> Result<Zeroizing<[u8; 32]>, String> {
+    if passphrase.len() < 12 {
+        return Err("Argon2id passphrase must be at least 12 characters".to_owned());
+    }
+    let params = Params::new(
+        ARGON2ID_MEM_KIB,
+        ARGON2ID_TIME_COST,
+        ARGON2ID_PARALLELISM,
+        Some(32),
+    )
+    .map_err(|e| format!("Invalid Argon2id params: {e}"))?;
+    let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+    let mut out = Zeroizing::new([0_u8; 32]);
+    argon2
+        .hash_password_into(passphrase.as_bytes(), salt, &mut *out)
+        .map_err(|e| format!("Argon2id KEK derivation failed: {e}"))?;
+    Ok(out)
+}
+
+/// Key Encryption Key (KEK) policy for sealing Ed25519 + ML-DSA-87 signing keys inside `redb`.
 #[derive(Clone)]
 pub enum KeystoreKek {
     /// Loopback local development only; refused on non-loopback LAN interfaces.
     DevLoopbackPlaintext,
-    /// Production AES-256-GCM envelope sealing with external 256-bit KEK (wiped on drop).
+    /// Production AES-256-GCM envelope sealing with external 256-bit HSM/KMS KEK (wiped on drop).
     SealedAes256Gcm(Zeroizing<[u8; 32]>),
+    /// Human recovery passphrase sealed via RFC 9106 Argon2id (64 MiB, t=3, p=1) + per-DB CSPRNG salt.
+    PassphraseArgon2id(Zeroizing<String>),
 }
 
 impl KeystoreKek {
@@ -359,27 +391,42 @@ impl KeystoreKek {
         Ok(Self::SealedAes256Gcm(Zeroizing::new(arr)))
     }
 
+    pub fn from_passphrase(passphrase: impl Into<String>) -> Result<Self, String> {
+        let s = passphrase.into();
+        if s.len() < 12 {
+            return Err("FLAPGUARD_KEY_PASSPHRASE must be at least 12 characters".to_owned());
+        }
+        Ok(Self::PassphraseArgon2id(Zeroizing::new(s)))
+    }
+
     pub fn mode_label(&self) -> &'static str {
         match self {
             Self::DevLoopbackPlaintext => "dev-loopback-plaintext",
             Self::SealedAes256Gcm(_) => "aes-256-gcm-sealed",
+            Self::PassphraseArgon2id(_) => "argon2id-aes-256-gcm-sealed",
         }
     }
 }
 
-/// Fail-closed KEK loader: non-loopback LAN bindings MUST supply a 256-bit `FLAPGUARD_KEY_KEK_HEX`.
+/// Fail-closed KEK loader: non-loopback LAN bindings MUST supply either `FLAPGUARD_KEY_KEK_HEX`
+/// (256-bit KMS/HSM key) or `FLAPGUARD_KEY_PASSPHRASE` (Argon2id 64 MiB KDF).
 pub fn resolve_keystore_kek_for_bind(bind_addr: &str) -> Result<KeystoreKek, String> {
     if let Ok(hex_kek) = std::env::var("FLAPGUARD_KEY_KEK_HEX")
         && !hex_kek.trim().is_empty()
     {
         return KeystoreKek::from_hex(&hex_kek);
     }
+    if let Ok(pass) = std::env::var("FLAPGUARD_KEY_PASSPHRASE")
+        && !pass.is_empty()
+    {
+        return KeystoreKek::from_passphrase(pass);
+    }
     let force_strict = std::env::var("FLAPGUARD_AUTH_MODE")
         .map(|v| v.eq_ignore_ascii_case("strict"))
         .unwrap_or(false);
     if force_strict || !is_loopback_bind(bind_addr) {
         return Err(format!(
-            "Refusing to boot unsealed keystore on '{bind_addr}': set 64-hex-char FLAPGUARD_KEY_KEK_HEX for AES-256-GCM envelope encryption."
+            "Refusing to boot unsealed keystore on '{bind_addr}': set 64-hex-char FLAPGUARD_KEY_KEK_HEX (or FLAPGUARD_KEY_PASSPHRASE for Argon2id) for AES-256-GCM envelope encryption."
         ));
     }
     Ok(KeystoreKek::DevLoopbackPlaintext)

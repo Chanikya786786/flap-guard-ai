@@ -64,13 +64,16 @@ def export_fp32_with_golden_fixture(
         external_data=False,
     )
 
-    model_sha256 = hashlib.sha256(onnx_path.read_bytes()).hexdigest()
+    onnx_bytes = onnx_path.read_bytes()
+    model_sha256 = hashlib.sha256(onnx_bytes).hexdigest()
+    model_sha512 = hashlib.sha512(onnx_bytes).hexdigest()
     fixture = {
         "schema_version": "3.0.0",
         "backbone": backbone,
         "image_size": image_size,
         "onnx_filename": onnx_path.name,
         "model_sha256": model_sha256,
+        "model_sha512": model_sha512,
         "inputs": {
             "flap_image": flap_image.reshape(-1).tolist(),
             "control_image": control_image.reshape(-1).tolist(),
@@ -100,7 +103,7 @@ def export_fp32_with_golden_fixture(
         "data_provenance": "pipeline_smoke_test",
         "clinical_deployment_eligible": False,
         "ed25519_sig_hex": None,
-        "ml_dsa_65_sig_hex": None,
+        "ml_dsa_87_sig_hex": None,
     }
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 

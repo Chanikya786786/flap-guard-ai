@@ -239,3 +239,77 @@ input:focus-visible {
   border-radius: 8px;
 }
 
+
+/* MODULE 13 ZENITH TACTILE CLINICAL POLISH */
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+input,
+button,
+.badge,
+.result-box strong,
+.trend-svg text {
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+input {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+button {
+  min-width: 44px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: transform 110ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+button:hover:not(:disabled) {
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.card {
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-theme="oled-dark"] body,
+[data-theme="oled-dark"] .app-shell {
+  background-color: #000000;
+}
+
+[data-theme="oled-dark"] .card {
+  background-color: #080d16;
+  border-color: #1f2d42;
+}
+
+[data-theme="oled-dark"] button:focus-visible,
+[data-theme="oled-dark"] input:focus-visible {
+  outline-color: #7dd3fc;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .card {
+    transition: none;
+  }
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}

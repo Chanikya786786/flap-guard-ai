@@ -7,6 +7,7 @@ import java.net.URI
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CertificatePinner
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,14 +24,11 @@ data class SyncOutcome(
 
 /**
  * Authenticated OkHttp 5.5.1 client for syncing the Tink-encrypted Android bedside outbox
- * with `flapguard-server`. Rejects cleartext `http://` for any non-loopback LAN host.
+ * with `flapguard-server`. Rejects cleartext `http://` for any non-loopback LAN host and
+ * supports SPKI SHA-256 certificate pinning (primary + backup pin) for hospital LANs.
  */
 class FlapGuardSyncClient(
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .build(),
+    private val httpClient: OkHttpClient = defaultClient(),
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -103,6 +101,31 @@ class FlapGuardSyncClient(
                 idempotentReplay = false,
                 message = "Offline: ${e.message ?: "network error"}",
             )
+        }
+    }
+
+    companion object {
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .build()
+
+        fun withCertificatePins(hostPattern: String, spkiSha256Pins: List<String>): FlapGuardSyncClient {
+            require(hostPattern.isNotBlank() && !hostPattern.contains("://")) {
+                "Certificate pin hostPattern must be a hostname or wildcard (e.g. 'flapguard.hospital.lan'), not a URL"
+            }
+            require(spkiSha256Pins.isNotEmpty() && spkiSha256Pins.all { it.startsWith("sha256/") && it.length > 16 }) {
+                "Certificate pinning requires valid 'sha256/<base64-spki>' pins"
+            }
+            val pinnerBuilder = CertificatePinner.Builder()
+            for (pin in spkiSha256Pins) {
+                pinnerBuilder.add(hostPattern.trim(), pin.trim())
+            }
+            val pinnedClient = defaultClient().newBuilder()
+                .certificatePinner(pinnerBuilder.build())
+                .build()
+            return FlapGuardSyncClient(pinnedClient)
         }
     }
 }

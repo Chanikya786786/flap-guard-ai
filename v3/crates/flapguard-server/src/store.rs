@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-use crate::security::KeystoreKek;
+use crate::security::{KeystoreKek, derive_kek_argon2id};
 
 const KEYSTORE_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("keystore");
 const AUDIT_TABLE: TableDefinition<u64, &str> = TableDefinition::new("audit_entries");
@@ -19,14 +19,15 @@ const FHIR_TABLE: TableDefinition<&str, &str> = TableDefinition::new("fhir_bundl
 const IDEMPOTENCY_TABLE: TableDefinition<&str, &str> = TableDefinition::new("idempotency_keys");
 const HISTORY_TABLE: TableDefinition<u64, &str> = TableDefinition::new("patient_history");
 
-const AUDIT_KEYS_LEGACY_KEY: &str = "audit_keys_v1";
-const AUDIT_KEYS_SEALED_KEY: &str = "audit_keys_v2_aead";
-const SEALED_MAGIC: &[u8; 8] = b"FGAEAD1\0";
-const KEYSTORE_AAD: &[u8] = b"flapguard-v3-keystore-v2";
+const AUDIT_KEYS_LEGACY_KEY: &str = "audit_keys_v3_cnsa2_dev";
+const AUDIT_KEYS_SEALED_KEY: &str = "audit_keys_v3_cnsa2_aead";
+const ARGON2_SALT_KEY: &str = "audit_kek_argon2_salt_v1";
+const SEALED_MAGIC: &[u8; 8] = b"FGAEAD2\0";
+const KEYSTORE_AAD: &[u8] = b"flapguard-v3-cnsa2-keystore-v3";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IdempotencyRecord {
-    pub payload_sha256: String,
+    pub payload_sha512: String,
     pub status_code: u16,
     pub response_json: String,
     #[serde(default)]
@@ -119,6 +120,31 @@ fn unseal_key_material(blob: &[u8], kek: &[u8; 32]) -> Result<AuditKeyMaterial, 
     );
     serde_json::from_slice(plaintext.as_slice())
         .map_err(|e| format!("Corrupted decrypted keystore JSON: {e}"))
+}
+
+type ResolvedKek = (Option<Zeroizing<[u8; 32]>>, Option<[u8; 16]>);
+
+fn resolve_effective_kek(
+    kek: &KeystoreKek,
+    stored_salt: Option<&[u8]>,
+) -> Result<ResolvedKek, String> {
+    match kek {
+        KeystoreKek::DevLoopbackPlaintext => Ok((None, None)),
+        KeystoreKek::SealedAes256Gcm(k) => Ok((Some(k.clone()), None)),
+        KeystoreKek::PassphraseArgon2id(pass) => {
+            if let Some(raw_salt) = stored_salt {
+                let salt: [u8; 16] = raw_salt
+                    .try_into()
+                    .map_err(|_| "Corrupted Argon2id keystore salt length".to_owned())?;
+                Ok((Some(derive_kek_argon2id(pass, &salt)?), None))
+            } else {
+                let mut new_salt = [0_u8; 16];
+                getrandom::fill(&mut new_salt)
+                    .map_err(|_| "OS CSPRNG Argon2id salt generation failed".to_owned())?;
+                Ok((Some(derive_kek_argon2id(pass, &new_salt)?), Some(new_salt)))
+            }
+        }
+    }
 }
 
 pub struct ClinicalStore {
@@ -258,7 +284,7 @@ impl ClinicalStore {
     }
 
     pub fn load_or_create_keys(&self, kek: &KeystoreKek) -> Result<AuditKeyMaterial, String> {
-        let (sealed_opt, legacy_opt) = {
+        let (sealed_opt, legacy_opt, salt_opt) = {
             let read_txn = self
                 .db
                 .begin_read()
@@ -274,14 +300,19 @@ impl ClinicalStore {
                 .get(AUDIT_KEYS_LEGACY_KEY)
                 .map_err(|e| format!("redb get legacy keys failed: {e}"))?
                 .map(|g| g.value().to_vec());
-            (sealed, legacy)
+            let salt = table
+                .get(ARGON2_SALT_KEY)
+                .map_err(|e| format!("redb get argon2 salt failed: {e}"))?
+                .map(|g| g.value().to_vec());
+            (sealed, legacy, salt)
         };
 
         if let Some(sealed_blob) = sealed_opt {
-            return match kek {
-                KeystoreKek::SealedAes256Gcm(key) => unseal_key_material(&sealed_blob, key),
-                KeystoreKek::DevLoopbackPlaintext => Err(
-                    "Database keystore is AES-256-GCM sealed; set FLAPGUARD_KEY_KEK_HEX to open it."
+            let (maybe_key, _) = resolve_effective_kek(kek, salt_opt.as_deref())?;
+            return match maybe_key {
+                Some(key) => unseal_key_material(&sealed_blob, &key),
+                None => Err(
+                    "Database keystore is AES-256-GCM sealed; set FLAPGUARD_KEY_KEK_HEX or FLAPGUARD_KEY_PASSPHRASE to open it."
                         .to_owned(),
                 ),
             };
@@ -291,9 +322,9 @@ impl ClinicalStore {
             let legacy_zero = Zeroizing::new(legacy_raw);
             let keys: AuditKeyMaterial = serde_json::from_slice(legacy_zero.as_slice())
                 .map_err(|e| format!("Corrupted legacy keystore JSON: {e}"))?;
-            // Automatically upgrade legacy plaintext keystore to AES-256-GCM when KEK is supplied
-            if let KeystoreKek::SealedAes256Gcm(kek_bytes) = kek {
-                let sealed = seal_key_material(&keys, kek_bytes)?;
+            let (maybe_key, new_salt) = resolve_effective_kek(kek, salt_opt.as_deref())?;
+            if let Some(kek_bytes) = maybe_key {
+                let sealed = seal_key_material(&keys, &kek_bytes)?;
                 let write_txn = self
                     .db
                     .begin_write()
@@ -302,6 +333,11 @@ impl ClinicalStore {
                     let mut table = write_txn
                         .open_table(KEYSTORE_TABLE)
                         .map_err(|e| format!("redb open keystore migrate failed: {e}"))?;
+                    if let Some(s) = new_salt {
+                        table
+                            .insert(ARGON2_SALT_KEY, s.as_slice())
+                            .map_err(|e| format!("redb insert argon2 salt failed: {e}"))?;
+                    }
                     table
                         .insert(AUDIT_KEYS_SEALED_KEY, sealed.as_slice())
                         .map_err(|e| format!("redb insert sealed keys failed: {e}"))?;
@@ -318,6 +354,7 @@ impl ClinicalStore {
 
         let keys = AuditKeyMaterial::generate()
             .map_err(|e| format!("PQC/Ed25519 keygen failed: {e:?}"))?;
+        let (maybe_key, new_salt) = resolve_effective_kek(kek, salt_opt.as_deref())?;
         let write_txn = self
             .db
             .begin_write()
@@ -326,14 +363,19 @@ impl ClinicalStore {
             let mut table = write_txn
                 .open_table(KEYSTORE_TABLE)
                 .map_err(|e| format!("redb open keystore write failed: {e}"))?;
-            match kek {
-                KeystoreKek::SealedAes256Gcm(kek_bytes) => {
-                    let sealed = seal_key_material(&keys, kek_bytes)?;
+            match maybe_key {
+                Some(kek_bytes) => {
+                    if let Some(s) = new_salt {
+                        table
+                            .insert(ARGON2_SALT_KEY, s.as_slice())
+                            .map_err(|e| format!("redb insert argon2 salt failed: {e}"))?;
+                    }
+                    let sealed = seal_key_material(&keys, &kek_bytes)?;
                     table
                         .insert(AUDIT_KEYS_SEALED_KEY, sealed.as_slice())
                         .map_err(|e| format!("redb insert sealed keys failed: {e}"))?;
                 }
-                KeystoreKek::DevLoopbackPlaintext => {
+                None => {
                     let encoded = Zeroizing::new(
                         serde_json::to_vec(&keys)
                             .map_err(|e| format!("Key serialization failed: {e}"))?,

@@ -91,7 +91,7 @@ export interface ServerAuditVerification {
   checked_entries: number;
   algorithms: string;
   ed25519_public_key_hex: string;
-  ml_dsa_65_public_key_sha256: string;
+  ml_dsa_87_public_key_sha512: string;
 }
 
 export interface FhirBundleSummary {

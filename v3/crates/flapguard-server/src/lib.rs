@@ -24,7 +24,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use flapguard_audit::{AuditEntry, DualSignedLedger, VerificationSummary, sha256_hex};
+use flapguard_audit::{AuditEntry, DualSignedLedger, VerificationSummary, sha512_hex};
 use flapguard_core::{
     ArtifactCode, ClassMask, ConformalDecision, GateDecision, RawVitals, RecommendedCheck,
     ValidatedVitals, build_mondrian_set, can_discharge, evaluate_physiological_gate, modality_bits,
@@ -162,12 +162,12 @@ impl OnnxInferencePort {
     pub fn from_manifest(
         manifest_path: impl AsRef<FsPath>,
         required_ed25519_pk_hex: Option<&str>,
-        required_ml_dsa_65_pk_hex: Option<&str>,
+        required_ml_dsa_87_pk_hex: Option<&str>,
     ) -> Result<Self, String> {
         let engine = OnnxMultimodalEngine::from_manifest(
             manifest_path,
             required_ed25519_pk_hex,
-            required_ml_dsa_65_pk_hex,
+            required_ml_dsa_87_pk_hex,
         )
         .map_err(|e| format!("Failed to mount manifest-verified ONNX model: {e}"))?;
         Ok(Self { engine })
@@ -659,6 +659,18 @@ async fn telemetry_and_security_headers_middleware(
             "no-store"
         }),
     );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    );
+    headers.insert(
+        HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
     res
 }
 
@@ -813,7 +825,7 @@ fn check_idempotency_hit(
     if is_idempotency_expired(existing, now_secs, ttl_secs) {
         return None;
     }
-    if existing.payload_sha256 != fp {
+    if existing.payload_sha512 != fp {
         return Some(
             (
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -890,12 +902,12 @@ fn assessment_fingerprint(actor_id: &str, req: &EvaluateAssessmentRequest) -> St
         match opt_img {
             Some(s) => {
                 bytes.push(1);
-                bytes.extend_from_slice(sha256_hex(s.as_bytes()).as_bytes());
+                bytes.extend_from_slice(sha512_hex(s.as_bytes()).as_bytes());
             }
             None => bytes.push(0),
         }
     }
-    sha256_hex(&bytes)
+    sha512_hex(&bytes)
 }
 
 /// Constant-time O(1) liveness probe (zero O(N) ML-DSA-65 stalls under load).
@@ -921,7 +933,7 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse
         },
         keystore_mode: state.keystore_mode.clone(),
         auth_mode: state.auth_policy.mode_label().to_owned(),
-        pqc_audit: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65".to_owned(),
+        pqc_audit: "SHA-512 + Ed25519 + NIST-FIPS-204-ML-DSA-87 (CNSA 2.0 Level 5)".to_owned(),
         audit_entries: entries,
         audit_intact: intact,
     })
@@ -1410,7 +1422,7 @@ async fn evaluate_assessment_handler(
         (Some(k), Some(fp)) => Some((
             k.clone(),
             IdempotencyRecord {
-                payload_sha256: fp.clone(),
+                payload_sha512: fp.clone(),
                 status_code: status.as_u16(),
                 response_json: body_json.clone(),
                 created_epoch_secs: now_secs,
@@ -1491,7 +1503,7 @@ async fn resolve_alerts_handler(
     let route_scope = format!("POST:/v3/patients/{patient_id}/alerts/resolve");
     let scoped_key = extract_scoped_idempotency_key(&headers, &route_scope);
     let payload_fp = scoped_key.as_ref().map(|_| {
-        sha256_hex(format!("{actor_id}|{patient_id}|{}", req.clinical_note.trim()).as_bytes())
+        sha512_hex(format!("{actor_id}|{patient_id}|{}", req.clinical_note.trim()).as_bytes())
     });
     let now_secs = current_epoch_secs();
 
@@ -1535,7 +1547,7 @@ async fn resolve_alerts_handler(
         (Some(k), Some(fp)) => Some((
             k.clone(),
             IdempotencyRecord {
-                payload_sha256: fp.clone(),
+                payload_sha512: fp.clone(),
                 status_code: StatusCode::OK.as_u16(),
                 response_json: body_json.clone(),
                 created_epoch_secs: now_secs,
@@ -1599,7 +1611,7 @@ async fn discharge_handler(
     let scoped_key = extract_scoped_idempotency_key(&headers, &route_scope);
     let payload_fp = scoped_key
         .as_ref()
-        .map(|_| sha256_hex(format!("{actor_id}|{patient_id}|discharge").as_bytes()));
+        .map(|_| sha512_hex(format!("{actor_id}|{patient_id}|discharge").as_bytes()));
     let now_secs = current_epoch_secs();
 
     let mut guard = match state.clinical.lock() {
@@ -1664,7 +1676,7 @@ async fn discharge_handler(
         (Some(k), Some(fp)) => Some((
             k.clone(),
             IdempotencyRecord {
-                payload_sha256: fp.clone(),
+                payload_sha512: fp.clone(),
                 status_code: status.as_u16(),
                 response_json: body_json.clone(),
                 created_epoch_secs: now_secs,
@@ -1740,7 +1752,7 @@ async fn verify_audit_handler(State(state): State<Arc<AppState>>) -> impl IntoRe
 }
 
 async fn cbom_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let (ed_pk, pqc_pk_sha256) = state.clinical.lock().ok().map_or_else(
+    let (ed_pk, pqc_pk_sha512) = state.clinical.lock().ok().map_or_else(
         || (String::new(), String::new()),
         |g| g.ledger.public_key_metadata(),
     );
@@ -1749,7 +1761,7 @@ async fn cbom_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         inference_model_id: state.inference.model_id().to_owned(),
         ed25519_public_key_hex: ed_pk,
-        ml_dsa_65_public_key_sha256: pqc_pk_sha256,
+        ml_dsa_87_public_key_sha512: pqc_pk_sha512,
     });
     let body = serde_json::to_string(&bom).unwrap_or_else(|_| "{}".to_owned());
     (
@@ -2422,7 +2434,7 @@ mod tests {
             let summary: VerificationSummary =
                 serde_json::from_slice(&aud.into_body().collect().await.expect("body").to_bytes())
                     .expect("summary");
-            fp_1 = summary.ml_dsa_65_public_key_sha256;
+            fp_1 = summary.ml_dsa_87_public_key_sha512;
         }
 
         // Reboot with correct KEK succeeds & preserves exact PQC public key
@@ -2450,7 +2462,7 @@ mod tests {
             let summary: VerificationSummary =
                 serde_json::from_slice(&aud.into_body().collect().await.expect("body").to_bytes())
                     .expect("summary");
-            assert_eq!(summary.ml_dsa_65_public_key_sha256, fp_1);
+            assert_eq!(summary.ml_dsa_87_public_key_sha512, fp_1);
             assert_eq!(summary.checked_entries, 1);
         }
 
@@ -2563,7 +2575,7 @@ mod tests {
             // Inject an expired idempotency key directly to prove startup TTL pruning
             if let Some(store) = &state.store {
                 let old_rec = IdempotencyRecord {
-                    payload_sha256: "old".to_owned(),
+                    payload_sha512: "old".to_owned(),
                     status_code: 200,
                     response_json: "{}".to_owned(),
                     created_epoch_secs: current_epoch_secs().saturating_sub(3600),
@@ -2791,7 +2803,7 @@ mod tests {
             )
             .expect("summary");
             assert_eq!(summary.checked_entries, 1);
-            first_pqc_fp = summary.ml_dsa_65_public_key_sha256;
+            first_pqc_fp = summary.ml_dsa_87_public_key_sha512;
         }
 
         {
@@ -2841,7 +2853,7 @@ mod tests {
                     .to_bytes(),
             )
             .expect("summary2");
-            assert_eq!(summary2.ml_dsa_65_public_key_sha256, first_pqc_fp);
+            assert_eq!(summary2.ml_dsa_87_public_key_sha512, first_pqc_fp);
 
             let blocked_res = app2
                 .clone()
@@ -3223,6 +3235,27 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("no-store")
         );
+        assert_eq!(
+            health_res
+                .headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some("default-src 'none'; frame-ancestors 'none'")
+        );
+        assert!(
+            health_res
+                .headers()
+                .get("permissions-policy")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.contains("camera=()"))
+        );
+        assert_eq!(
+            health_res
+                .headers()
+                .get("cross-origin-resource-policy")
+                .and_then(|v| v.to_str().ok()),
+            Some("same-origin")
+        );
 
         let oversized_clinical = format!("{}{}", " ".repeat(300 * 1024), "{}");
         let res_413 = app
@@ -3401,5 +3434,85 @@ mod tests {
             Some("urgent_bedside_surgeon_exam")
         );
         assert_eq!(ood_parsed.open_alerts_for_patient, 1);
+    }
+
+    #[tokio::test]
+    async fn argon2id_passphrase_seals_cnsa2_keystore_and_rejects_wrong_passphrase() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("argon2_sealed.redb");
+        let good_kek = KeystoreKek::from_passphrase("Microvascular-Zenith-2026!").expect("pass");
+        let bad_kek = KeystoreKek::from_passphrase("Wrong-Passphrase-9999!").expect("bad pass");
+        assert!(KeystoreKek::from_passphrase("too-short").is_err());
+
+        let fp_1: String;
+        {
+            let state1 = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &good_kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot 1 argon2id");
+            assert_eq!(state1.keystore_mode, "argon2id-aes-256-gcm-sealed");
+            let app1 = build_router(state1);
+            let aud = app1
+                .oneshot(
+                    Request::builder()
+                        .uri("/v3/audit/verify")
+                        .body(Body::empty())
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            let summary: VerificationSummary =
+                serde_json::from_slice(&aud.into_body().collect().await.expect("body").to_bytes())
+                    .expect("summary");
+            assert!(summary.algorithms.contains("ML-DSA-87"));
+            assert!(summary.algorithms.contains("SHA-512"));
+            fp_1 = summary.ml_dsa_87_public_key_sha512;
+        }
+
+        {
+            let state2 = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &good_kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot 2 argon2id");
+            let app2 = build_router(state2);
+            let aud = app2
+                .oneshot(
+                    Request::builder()
+                        .uri("/v3/audit/verify")
+                        .body(Body::empty())
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            let summary: VerificationSummary =
+                serde_json::from_slice(&aud.into_body().collect().await.expect("body").to_bytes())
+                    .expect("summary");
+            assert_eq!(summary.ml_dsa_87_public_key_sha512, fp_1);
+        }
+
+        assert!(
+            AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &bad_kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .is_err()
+        );
     }
 }

@@ -15,7 +15,7 @@ Every challenger model must pass ALL automated gates in `v3/governance/pccp_gate
 - **Clinical Sensitivity & Calibration Floors:** Venous compromise sensitivity `>= 0.92`, arterial compromise sensitivity `>= 0.94`, minimum Mondrian class-conditional coverage `>= 0.88`, Expected Calibration Error `<= 0.05`.
 - **Missing-Modality Resilience (LOMO):** Verified non-degradation under Leave-One-Modality-Out ablation across visual, vitals, rPPG, and Doppler audio streams.
 - **Cross-Runtime Bit-Exactness & Edge Budget:** PyTorch ↔ Rust ONNX Runtime FP32 max absolute diff `< 1e-4`, on-device latency `<= 150 ms`, peak RAM `<= 256 MB`.
-- **Cryptographic Release Provenance:** Challenger weights and quantiles are bound into `model_manifest.json` (SHA-256 + Ed25519 + NIST FIPS 204 ML-DSA-65) with `require_human_cryptographic_signoff: true`.
+- **Cryptographic Release Provenance:** Challenger weights and quantiles are bound into `model_manifest.json` (SHA-512 + Ed25519 + NIST FIPS 204 ML-DSA-87) with `require_human_cryptographic_signoff: true`.
 
 ## 3. Impact Assessment & Rollback
 - All inference evaluations log `model_id` (SHA-256 prefix) into the immutable dual-signed PQC audit ledger and FHIR R4 `RiskAssessment` resources.

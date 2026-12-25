@@ -241,7 +241,7 @@ describe("Offline UUIDv7 Outbox, Live Rust Server Sync & WCAG 2.2 AA UI", () => 
           safety_kernel: "flapguard-core-no_std-v3",
           inference_port: "ort-multimodal-fp32:bb990538e453",
           persistence: "redb-5.0-acid",
-          pqc_audit: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65",
+          pqc_audit: "SHA-512 + Ed25519 + NIST-FIPS-204-ML-DSA-87 (CNSA 2.0 Level 5)",
           audit_entries: 3,
           audit_intact: true,
         });
@@ -250,9 +250,9 @@ describe("Offline UUIDv7 Outbox, Live Rust Server Sync & WCAG 2.2 AA UI", () => 
         return okJson({
           intact: true,
           checked_entries: 3,
-          algorithms: "SHA-256 + Ed25519 + NIST-FIPS-204-ML-DSA-65",
+          algorithms: "SHA-512 + Ed25519 + NIST-FIPS-204-ML-DSA-87 (CNSA 2.0 Level 5)",
           ed25519_public_key_hex: "aa",
-          ml_dsa_65_public_key_sha256: "bb",
+          ml_dsa_87_public_key_sha512: "bb",
         });
       }
       if (url.includes("/$perfusion-bundle")) {
@@ -387,7 +387,7 @@ describe("Authenticated fetch() ReadableStream SSE & SMART Bearer Forwarding", (
             url.endsWith("/health")
               ? { status: "ok", safety_kernel: "core", inference_port: "ort", persistence: "redb", pqc_audit: "pqc", audit_entries: 1, audit_intact: true }
               : url.endsWith("/v3/audit/verify")
-                ? { intact: true, checked_entries: 1, algorithms: "SHA-256 + Ed25519 + ML-DSA-65", ed25519_public_key_hex: "aa", ml_dsa_65_public_key_sha256: "bb" }
+                ? { intact: true, checked_entries: 1, algorithms: "SHA-256 + Ed25519 + ML-DSA-87", ed25519_public_key_hex: "aa", ml_dsa_87_public_key_sha512: "bb" }
                 : url.endsWith("/v3/compliance/cbom")
                   ? { bomFormat: "CycloneDX", specVersion: "1.7", components: [{}] }
                   : { resourceType: "Bundle", entry: [{}] },

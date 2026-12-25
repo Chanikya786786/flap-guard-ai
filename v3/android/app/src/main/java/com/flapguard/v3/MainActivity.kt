@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Base64
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -16,12 +17,15 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +48,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -58,8 +68,10 @@ import com.flapguard.v3.core.MobileDischargeDecision
 import com.flapguard.v3.core.MobileDopplerReport
 import com.flapguard.v3.core.MobileGateDecision
 import com.flapguard.v3.core.MobileRppgReport
+import com.flapguard.v3.ml.OnnxPerfusionEngine
 import com.flapguard.v3.network.FlapGuardSyncClient
 import com.flapguard.v3.safety.FlapGuardBridge
+import com.flapguard.v3.storage.ClinicalJson
 import com.flapguard.v3.storage.EncryptedClinicalOutbox
 import com.flapguard.v3.theme.FlapGuardTheme
 import java.io.File
@@ -67,11 +79,40 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var onnxEngine: OnnxPerfusionEngine? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Block PHI screenshots, screen recording, Recents thumbnails, non-secure displays & Android 17 Content Capture
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE,
+        )
         enableEdgeToEdge()
+
         val outbox = EncryptedClinicalOutbox.openAndroid(this)
         val syncClient = FlapGuardSyncClient()
+
+        val modelsDir = File(filesDir, "models")
+        val modelFile = File(modelsDir, "flapguard_multimodal_fp32.onnx")
+        val manifestFile = File(modelsDir, "model_manifest.json")
+        val expectedSha = if (manifestFile.exists()) {
+            ClinicalJson.extractJsonString(manifestFile.readText(), "model_sha256")
+        } else {
+            null
+        }
+        val engineLoad = if (modelFile.exists()) {
+            OnnxPerfusionEngine.loadVerified(modelFile, expectedSha, imageSize = 128)
+        } else {
+            null
+        }
+        onnxEngine = engineLoad?.getOrNull()
+        val mlEngineLabel = when {
+            onnxEngine != null -> "On-Device ONNX: ${onnxEngine?.modelTag}"
+            engineLoad?.isFailure == true -> "ONNX Rejected (SHA-256 mismatch) · Calibrated Fallback"
+            else -> "Calibrated Physiology Engine (provision models/flapguard_multimodal_fp32.onnx for ONNX)"
+        }
+
         setContent {
             var oledDark by remember { mutableStateOf(true) }
             FlapGuardTheme(oledDark = oledDark) {
@@ -80,9 +121,17 @@ class MainActivity : ComponentActivity() {
                     onToggleTheme = { oledDark = it },
                     outbox = outbox,
                     syncClient = syncClient,
+                    onnxEngine = onnxEngine,
+                    mlEngineLabel = mlEngineLabel,
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        onnxEngine?.close()
+        onnxEngine = null
+        super.onDestroy()
     }
 }
 
@@ -92,9 +141,12 @@ fun FlapGuardBedsideScreen(
     onToggleTheme: (Boolean) -> Unit,
     outbox: EncryptedClinicalOutbox,
     syncClient: FlapGuardSyncClient,
+    onnxEngine: OnnxPerfusionEngine?,
+    mlEngineLabel: String,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val queuedItems by outbox.itemsFlow.collectAsState(initial = emptyList())
 
@@ -106,16 +158,15 @@ fun FlapGuardBedsideScreen(
     var doppler by remember { mutableStateOf("9.2") }
     var openAlerts by remember { mutableIntStateOf(1) }
 
-    // Server sync settings (SMART Bearer kept strictly in session memory)
     var serverUrl by remember { mutableStateOf("http://10.0.2.2:8080") }
     var smartBearer by remember { mutableStateOf("") }
-    var syncStatus by remember { mutableStateOf("Encrypted Tink DataStore Ready") }
+    var syncStatus by remember { mutableStateOf("FLAG_SECURE Active · Tink AES-256-GCM Ready") }
 
     var gateDecision by remember { mutableStateOf<MobileGateDecision?>(null) }
     var conformalDecision by remember { mutableStateOf<MobileConformalDecision?>(null) }
     var dischargeDecision by remember { mutableStateOf<MobileDischargeDecision?>(null) }
+    var lastInferenceSummary by remember { mutableStateOf(mlEngineLabel) }
 
-    // Hardware capture states
     var cameraEnabled by remember { mutableStateOf(false) }
     var cameraStatus by remember { mutableStateOf("CameraX RAW DNG / rPPG idle") }
     var capturedPhotoB64 by remember { mutableStateOf<String?>(null) }
@@ -141,9 +192,11 @@ fun FlapGuardBedsideScreen(
                 audioStatus = "Recording 2s 16 kHz Doppler PCM..."
                 val res = DopplerAudioCapture.recordAndAnalyze(durationSeconds = 2)
                 res.onSuccess { rep ->
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     dopplerReport = rep
                     audioStatus = "Doppler PI=${"%.2f".format(rep.pulsatilityIndex)} | Centroid=${"%.0f".format(rep.spectralCentroidHz)} Hz"
                 }.onFailure { err ->
+                    haptic.performHapticFeedback(HapticFeedbackType.Reject)
                     audioStatus = "Doppler capture failed: ${err.message}"
                 }
             }
@@ -169,34 +222,56 @@ fun FlapGuardBedsideScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("FlapGuard v3 Bedside", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Rust UniFFI · CameraX RAW/rPPG · Doppler Audio · Tink Encrypted Sync",
+                        "Rust UniFFI · FLAG_SECURE · CameraX RAW/rPPG · Doppler · Tink Sync",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("OLED", modifier = Modifier.padding(end = 6.dp))
-                    Switch(checked = oledDark, onCheckedChange = onToggleTheme)
+                    Switch(
+                        checked = oledDark,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            onToggleTheme(it)
+                        },
+                    )
                 }
             }
 
-            // Card 1: Bedside Vitals + Rust UniFFI Gate + Tink Encrypted Outbox Enqueue
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text("Physiological Gate & Mondrian Triage", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        lastInferenceSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            flapTemp = "36.2"; ctrlTemp = "36.6"; spo2 = "95.0"; doppler = "19.5"
-                        }) { Text("Normal") }
-                        OutlinedButton(onClick = {
-                            flapTemp = "34.0"; ctrlTemp = "36.5"; spo2 = "76.0"; doppler = "9.0"
-                        }) { Text("Venous") }
-                        OutlinedButton(onClick = {
-                            flapTemp = "36.0"; ctrlTemp = "36.5"; spo2 = "9.0"; doppler = "18.0"
-                        }) { Text("Detached") }
+                        OutlinedButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                flapTemp = "36.2"; ctrlTemp = "36.6"; spo2 = "95.0"; doppler = "19.5"
+                            },
+                        ) { Text("Normal") }
+                        OutlinedButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                flapTemp = "34.0"; ctrlTemp = "36.5"; spo2 = "76.0"; doppler = "9.0"
+                            },
+                        ) { Text("Venous") }
+                        OutlinedButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                flapTemp = "36.0"; ctrlTemp = "36.5"; spo2 = "9.0"; doppler = "18.0"
+                            },
+                        ) { Text("Detached") }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,11 +326,33 @@ fun FlapGuardBedsideScreen(
                             val gate = FlapGuardBridge.evaluateVitals(ft, ct, sp, dp)
                             gateDecision = gate
                             if (gate.status == "valid") {
-                                val probs = FlapGuardBridge.computeDemoProbabilities(
-                                    tempDeltaC = gate.tempDeltaC ?: 0.5,
-                                    spo2Pct = gate.tissueSpo2Pct ?: 94.0,
-                                    dopplerCms = gate.dopplerFlowCms ?: 18.0,
-                                )
+                                val probs = if (onnxEngine != null) {
+                                    val vitalsArr = floatArrayOf(
+                                        (gate.tempDeltaC ?: 0.0).toFloat(),
+                                        (gate.tissueSpo2Pct ?: 0.0).toFloat(),
+                                        (gate.dopplerFlowCms ?: 0.0).toFloat(),
+                                        24.0f,
+                                        if (gate.tempDeltaC != null) 1.0f else 0.0f,
+                                        if (gate.tissueSpo2Pct != null) 1.0f else 0.0f,
+                                        if (gate.dopplerFlowCms != null) 1.0f else 0.0f,
+                                        1.0f,
+                                    )
+                                    val rppgArr = rppgReport?.rppgFeatures?.toFloatArray() ?: FloatArray(4)
+                                    val audArr = dopplerReport?.audioFeatures?.toFloatArray() ?: FloatArray(8)
+                                    val out = onnxEngine.infer(
+                                        vitals = vitalsArr,
+                                        rppgFeatures = rppgArr,
+                                        audioFeatures = audArr,
+                                    )
+                                    lastInferenceSummary = "${out.modelTag} · OOD=${"%.2f".format(out.oodDistance)}"
+                                    out.probs
+                                } else {
+                                    FlapGuardBridge.computeDemoProbabilities(
+                                        tempDeltaC = gate.tempDeltaC ?: 0.5,
+                                        spo2Pct = gate.tissueSpo2Pct ?: 94.0,
+                                        dopplerCms = gate.dopplerFlowCms ?: 18.0,
+                                    )
+                                }
                                 val bits =
                                     (if (gate.tempDeltaC != null) 1 else 0) or
                                         (if (gate.tissueSpo2Pct != null) 2 else 0) or
@@ -267,9 +364,13 @@ fun FlapGuardBedsideScreen(
                                 conformalDecision = conf
                                 if (conf.abstainedOod || conf.conformalSet.any { it != "Normal" }) {
                                     openAlerts += 1
+                                    haptic.performHapticFeedback(HapticFeedbackType.Reject)
+                                } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 }
                             } else {
                                 conformalDecision = null
+                                haptic.performHapticFeedback(HapticFeedbackType.Reject)
                             }
 
                             scope.launch {
@@ -288,7 +389,9 @@ fun FlapGuardBedsideScreen(
                                 syncStatus = "Sealed in Tink AES-256-GCM outbox (UUIDv7 ${queued.idempotencyKey.take(13)}...)"
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                     ) {
                         Text("Run Rust Safety Check & Seal Offline")
                     }
@@ -308,7 +411,6 @@ fun FlapGuardBedsideScreen(
                 }
             }
 
-            // Card 2: Live CameraX 1.6.1 RAW DNG + 16-Patch Contactless rPPG
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -317,46 +419,59 @@ fun FlapGuardBedsideScreen(
                     Text("Live CameraX RAW DNG & Contactless rPPG", style = MaterialTheme.typography.titleMedium)
                     Text(cameraStatus, style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                                PackageManager.PERMISSION_GRANTED
-                            if (hasPerm) {
-                                cameraEnabled = !cameraEnabled
-                            } else {
-                                cameraPermLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        }) {
+                        Button(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    cameraEnabled = !cameraEnabled
+                                } else {
+                                    cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                        ) {
                             Text(if (cameraEnabled) "Stop Camera" else "Start CameraX")
                         }
                         if (cameraEnabled) {
-                            OutlinedButton(onClick = {
-                                val ic = imageCaptureRef ?: return@OutlinedButton
-                                val outFile = File(context.cacheDir, "flap_${System.currentTimeMillis()}.img")
-                                val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
-                                ic.takePicture(
-                                    opts,
-                                    ContextCompat.getMainExecutor(context),
-                                    object : ImageCapture.OnImageSavedCallback {
-                                        override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                            val bytes = runCatching { outFile.readBytes() }.getOrNull()
-                                            if (bytes != null && bytes.size <= 3 * 1024 * 1024) {
-                                                capturedPhotoB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                                                cameraStatus = "Captured bedside flap image (${bytes.size / 1024} KB)"
+                            OutlinedButton(
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                onClick = {
+                                    val ic = imageCaptureRef ?: return@OutlinedButton
+                                    val outFile = File(context.cacheDir, "flap_${System.currentTimeMillis()}.img")
+                                    val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
+                                    ic.takePicture(
+                                        opts,
+                                        ContextCompat.getMainExecutor(context),
+                                        object : ImageCapture.OnImageSavedCallback {
+                                            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                                val bytes = runCatching { outFile.readBytes() }.getOrNull()
+                                                if (bytes != null && bytes.size <= 3 * 1024 * 1024) {
+                                                    capturedPhotoB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                                    cameraStatus = "Captured bedside flap image (${bytes.size / 1024} KB)"
+                                                }
+                                                outFile.delete()
                                             }
-                                            outFile.delete()
-                                        }
 
-                                        override fun onError(exc: ImageCaptureException) {
-                                            cameraStatus = "Capture failed: ${exc.message}"
-                                        }
-                                    },
-                                )
-                            }) { Text("Capture RAW/Photo") }
-                            OutlinedButton(onClick = {
-                                rppgFrames.clear()
-                                capturingRppg = true
-                                cameraStatus = "Sampling 90 frames for Rust AETHER rPPG..."
-                            }) { Text("Scan rPPG") }
+                                            override fun onError(exc: ImageCaptureException) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.Reject)
+                                                cameraStatus = "Capture failed: ${exc.message}"
+                                            }
+                                        },
+                                    )
+                                },
+                            ) { Text("Capture RAW/Photo") }
+                            OutlinedButton(
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                    rppgFrames.clear()
+                                    capturingRppg = true
+                                    cameraStatus = "Sampling 90 frames for Rust AETHER rPPG..."
+                                },
+                            ) { Text("Scan rPPG") }
                         }
                     }
 
@@ -365,60 +480,77 @@ fun FlapGuardBedsideScreen(
                         DisposableEffect(Unit) {
                             onDispose { analysisExecutor.shutdown() }
                         }
-                        AndroidView(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp),
-                            factory = { ctx ->
-                                PreviewView(ctx).apply {
-                                    val providerFuture = ProcessCameraProvider.getInstance(ctx)
-                                    providerFuture.addListener({
-                                        val provider = providerFuture.get()
-                                        val selector = CameraSelector.DEFAULT_BACK_CAMERA
-                                        val preview = Preview.Builder().build().also {
-                                            it.surfaceProvider = surfaceProvider
-                                        }
-                                        val cameraInfo = provider.getCameraInfo(selector)
-                                        val capture = RawCapturePolicy.buildClinicalImageCapture(cameraInfo)
-                                        imageCaptureRef = capture
-                                        val analysis = ImageAnalysis.Builder()
-                                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                            .build()
-                                        analysis.setAnalyzer(analysisExecutor) { proxy ->
-                                            try {
-                                                if (capturingRppg) {
-                                                    val sample = RppgFrameExtractor.extractFromImageProxy(proxy)
-                                                    rppgFrames.add(sample)
-                                                    if (rppgFrames.size >= 90) {
-                                                        capturingRppg = false
-                                                        val (flapFlat, refFlat) = RppgFrameExtractor.packToUniFfiFlat(rppgFrames.toList())
-                                                        val rep = FlapGuardBridge.analyzeRppgFlat(
-                                                            flapRgbFlat = flapFlat,
-                                                            flapPatchCount = RppgFrameExtractor.PATCH_COUNT,
-                                                            refRgbFlat = refFlat,
-                                                            refPatchCount = RppgFrameExtractor.PATCH_COUNT,
-                                                            frameCount = rppgFrames.size,
-                                                            fps = 30.0,
-                                                        )
-                                                        rppgReport = rep
-                                                        cameraStatus = "AETHER rPPG: ${"%.1f".format(rep.dominantBpm)} BPM | Coh=${"%.2f".format(rep.referenceCorrectedCoherence)}"
-                                                    }
-                                                }
-                                            } finally {
-                                                proxy.close()
+                                .height(200.dp),
+                        ) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    PreviewView(ctx).apply {
+                                        val providerFuture = ProcessCameraProvider.getInstance(ctx)
+                                        providerFuture.addListener({
+                                            val provider = providerFuture.get()
+                                            val selector = CameraSelector.DEFAULT_BACK_CAMERA
+                                            val preview = Preview.Builder().build().also {
+                                                it.surfaceProvider = surfaceProvider
                                             }
-                                        }
-                                        provider.unbindAll()
-                                        provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
-                                    }, ContextCompat.getMainExecutor(ctx))
-                                }
-                            },
-                        )
+                                            val cameraInfo = provider.getCameraInfo(selector)
+                                            val capture = RawCapturePolicy.buildClinicalImageCapture(cameraInfo)
+                                            imageCaptureRef = capture
+                                            val analysis = ImageAnalysis.Builder()
+                                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                                .build()
+                                            analysis.setAnalyzer(analysisExecutor) { proxy ->
+                                                try {
+                                                    if (capturingRppg) {
+                                                        val sample = RppgFrameExtractor.extractFromImageProxy(proxy)
+                                                        rppgFrames.add(sample)
+                                                        if (rppgFrames.size >= 90) {
+                                                            capturingRppg = false
+                                                            val (flapFlat, refFlat) = RppgFrameExtractor.packToUniFfiFlat(rppgFrames.toList())
+                                                            val rep = FlapGuardBridge.analyzeRppgFlat(
+                                                                flapRgbFlat = flapFlat,
+                                                                flapPatchCount = RppgFrameExtractor.PATCH_COUNT,
+                                                                refRgbFlat = refFlat,
+                                                                refPatchCount = RppgFrameExtractor.PATCH_COUNT,
+                                                                frameCount = rppgFrames.size,
+                                                                fps = 30.0,
+                                                            )
+                                                            rppgReport = rep
+                                                            cameraStatus = "AETHER rPPG: ${"%.1f".format(rep.dominantBpm)} BPM | Coh=${"%.2f".format(rep.referenceCorrectedCoherence)}"
+                                                        }
+                                                    }
+                                                } finally {
+                                                    proxy.close()
+                                                }
+                                            }
+                                            provider.unbindAll()
+                                            provider.bindToLifecycle(lifecycleOwner, selector, preview, capture, analysis)
+                                        }, ContextCompat.getMainExecutor(ctx))
+                                    }
+                                },
+                            )
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawRect(
+                                    color = Color(0xFF22C55E),
+                                    topLeft = Offset(size.width * 0.30f, size.height * 0.30f),
+                                    size = Size(size.width * 0.40f, size.height * 0.40f),
+                                    style = Stroke(width = 3.dp.toPx()),
+                                )
+                                drawRect(
+                                    color = Color(0xFF38BDF8),
+                                    topLeft = Offset(size.width * 0.05f, size.height * 0.05f),
+                                    size = Size(size.width * 0.20f, size.height * 0.20f),
+                                    style = Stroke(width = 2.dp.toPx()),
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Card 3: Live 16 kHz Acoustic Doppler Capture
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -426,29 +558,34 @@ fun FlapGuardBedsideScreen(
                 ) {
                     Text("Acoustic Doppler Capture (16 kHz PCM -> Rust 64-Mel)", style = MaterialTheme.typography.titleMedium)
                     Text(audioStatus, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = {
-                        val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                            PackageManager.PERMISSION_GRANTED
-                        if (hasPerm) {
-                            scope.launch {
-                                audioStatus = "Recording 2s 16 kHz Doppler PCM..."
-                                DopplerAudioCapture.recordAndAnalyze(2).onSuccess { rep ->
-                                    dopplerReport = rep
-                                    audioStatus = "Doppler PI=${"%.2f".format(rep.pulsatilityIndex)} | Centroid=${"%.0f".format(rep.spectralCentroidHz)} Hz"
-                                }.onFailure { err ->
-                                    audioStatus = "Doppler capture failed: ${err.message}"
+                    Button(
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                                PackageManager.PERMISSION_GRANTED
+                            if (hasPerm) {
+                                scope.launch {
+                                    audioStatus = "Recording 2s 16 kHz Doppler PCM..."
+                                    DopplerAudioCapture.recordAndAnalyze(2).onSuccess { rep ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        dopplerReport = rep
+                                        audioStatus = "Doppler PI=${"%.2f".format(rep.pulsatilityIndex)} | Centroid=${"%.0f".format(rep.spectralCentroidHz)} Hz"
+                                    }.onFailure { err ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.Reject)
+                                        audioStatus = "Doppler capture failed: ${err.message}"
+                                    }
                                 }
+                            } else {
+                                audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
-                        } else {
-                            audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }) {
+                        },
+                    ) {
                         Text("Record 2s Doppler Audio")
                     }
                 }
             }
 
-            // Card 4: Tink AES-256-GCM Encrypted Outbox & Authenticated Server Sync
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -485,18 +622,22 @@ fun FlapGuardBedsideScreen(
                                     }
                                 }
                                 if (synced > 0) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     syncStatus = "Synced $synced record(s); $rem remaining in encrypted outbox"
+                                } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Reject)
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                     ) {
                         Text("Flush Encrypted Outbox to Rust Server")
                     }
                 }
             }
 
-            // Card 5: Formally Verified Discharge Guard
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -505,10 +646,25 @@ fun FlapGuardBedsideScreen(
                     Text("Formally Verified Discharge Guard", style = MaterialTheme.typography.titleMedium)
                     Text("Open Alerts: $openAlerts")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { dischargeDecision = FlapGuardBridge.checkDischarge(openAlerts) }) {
+                        Button(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                val res = FlapGuardBridge.checkDischarge(openAlerts)
+                                dischargeDecision = res
+                                haptic.performHapticFeedback(
+                                    if (res.allowed) HapticFeedbackType.Confirm else HapticFeedbackType.Reject,
+                                )
+                            },
+                        ) {
                             Text("Check Discharge")
                         }
-                        OutlinedButton(onClick = { openAlerts = 0 }) {
+                        OutlinedButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                openAlerts = 0
+                            },
+                        ) {
                             Text("Resolve Local (0)")
                         }
                     }

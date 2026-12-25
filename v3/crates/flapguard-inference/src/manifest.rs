@@ -2,17 +2,17 @@ use std::fs;
 use std::path::Path;
 
 use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
-use fips204::ml_dsa_65;
+use fips204::ml_dsa_87;
 use fips204::traits::{SerDes as _, Verifier as _};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha512};
 
 use crate::InferenceError;
 
-const MODEL_MANIFEST_PQC_CTX: &[u8] = b"flapguard-v3-model-manifest";
+const MODEL_MANIFEST_PQC_CTX: &[u8] = b"flapguard-v3-cnsa2-model-manifest";
 
-/// Signed model release manifest binding ONNX weight SHA-256, calibrated Mondrian
-/// conformal quantiles, OOD abstention threshold, and PCCP data provenance.
+/// Signed CNSA 2.0 model release manifest binding ONNX weight SHA-512 (+ SHA-256),
+/// calibrated Mondrian conformal quantiles, OOD abstention threshold, and PCCP provenance.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ModelReleaseManifest {
     pub schema_version: String,
@@ -21,6 +21,8 @@ pub struct ModelReleaseManifest {
     pub image_size: usize,
     pub onnx_filename: String,
     pub model_sha256: String,
+    #[serde(default)]
+    pub model_sha512: Option<String>,
     pub mondrian_alpha: f64,
     pub mondrian_quantiles: [f64; 3],
     pub ood_distance_threshold: f64,
@@ -29,7 +31,7 @@ pub struct ModelReleaseManifest {
     #[serde(default)]
     pub ed25519_sig_hex: Option<String>,
     #[serde(default)]
-    pub ml_dsa_65_sig_hex: Option<String>,
+    pub ml_dsa_87_sig_hex: Option<String>,
 }
 
 impl ModelReleaseManifest {
@@ -43,13 +45,19 @@ impl ModelReleaseManifest {
 
     /// Deterministic canonical signing message shared across Python ML export and Rust verification.
     pub fn canonical_signing_bytes(&self) -> Vec<u8> {
+        let sha512_part = self
+            .model_sha512
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
         format!(
-            "flapguard-manifest-v1|{}|{}|{}|{}|{}|{:.6}|{:.6},{:.6},{:.6}|{:.6}|{}|{}",
+            "flapguard-manifest-v2|{}|{}|{}|{}|{}|{}|{:.6}|{:.6},{:.6},{:.6}|{:.6}|{}|{}",
             self.schema_version,
             self.model_version,
             self.backbone,
             self.image_size,
             self.model_sha256.to_ascii_lowercase(),
+            sha512_part,
             self.mondrian_alpha,
             self.mondrian_quantiles[0],
             self.mondrian_quantiles[1],
@@ -61,13 +69,14 @@ impl ModelReleaseManifest {
         .into_bytes()
     }
 
-    /// Validates parameter bounds, ONNX SHA-256 weight integrity, PCCP provenance lock,
-    /// and optional/required Ed25519 + NIST FIPS 204 ML-DSA-65 release signatures.
+    /// Validates parameter bounds, ONNX SHA-512 + SHA-256 weight integrity, PCCP provenance lock,
+    /// and optional/required Ed25519 + NIST FIPS 204 ML-DSA-87 release signatures over SHA-512.
     pub fn verify_against_weights(
         &self,
         actual_onnx_sha256: &str,
+        actual_onnx_sha512: &str,
         required_ed25519_pk_hex: Option<&str>,
-        required_ml_dsa_65_pk_hex: Option<&str>,
+        required_ml_dsa_87_pk_hex: Option<&str>,
     ) -> Result<(), InferenceError> {
         if self.image_size == 0 || self.image_size > 2048 {
             return Err(InferenceError::ManifestInvalid(format!(
@@ -79,6 +88,13 @@ impl ModelReleaseManifest {
             return Err(InferenceError::ManifestInvalid(format!(
                 "ONNX SHA-256 mismatch: manifest={} vs disk={actual_onnx_sha256}",
                 self.model_sha256
+            )));
+        }
+        if let Some(expected_512) = self.model_sha512.as_deref()
+            && !expected_512.eq_ignore_ascii_case(actual_onnx_sha512)
+        {
+            return Err(InferenceError::ManifestInvalid(format!(
+                "ONNX SHA-512 mismatch: manifest={expected_512} vs disk={actual_onnx_sha512}"
             )));
         }
         if !self.mondrian_alpha.is_finite()
@@ -108,7 +124,7 @@ impl ModelReleaseManifest {
             ));
         }
 
-        let digest: [u8; 32] = Sha256::digest(self.canonical_signing_bytes()).into();
+        let digest: [u8; 64] = Sha512::digest(self.canonical_signing_bytes()).into();
 
         if let Some(pk_hex) = required_ed25519_pk_hex {
             let pk_bytes = hex::decode(pk_hex.trim()).map_err(|e| {
@@ -138,30 +154,30 @@ impl ModelReleaseManifest {
             })?;
         }
 
-        if let Some(pqc_pk_hex) = required_ml_dsa_65_pk_hex {
+        if let Some(pqc_pk_hex) = required_ml_dsa_87_pk_hex {
             let pk_bytes = hex::decode(pqc_pk_hex.trim()).map_err(|e| {
-                InferenceError::ManifestInvalid(format!("Invalid ML-DSA-65 public key hex: {e}"))
+                InferenceError::ManifestInvalid(format!("Invalid ML-DSA-87 public key hex: {e}"))
             })?;
-            let pk_arr: [u8; ml_dsa_65::PK_LEN] = pk_bytes.try_into().map_err(|_| {
-                InferenceError::ManifestInvalid("Invalid ML-DSA-65 public key length".to_owned())
+            let pk_arr: [u8; ml_dsa_87::PK_LEN] = pk_bytes.try_into().map_err(|_| {
+                InferenceError::ManifestInvalid("Invalid ML-DSA-87 public key length".to_owned())
             })?;
-            let vk = ml_dsa_65::PublicKey::try_from_bytes(pk_arr).map_err(|_| {
-                InferenceError::ManifestInvalid("Invalid ML-DSA-65 public key bytes".to_owned())
+            let vk = ml_dsa_87::PublicKey::try_from_bytes(pk_arr).map_err(|_| {
+                InferenceError::ManifestInvalid("Invalid ML-DSA-87 public key bytes".to_owned())
             })?;
-            let sig_hex = self.ml_dsa_65_sig_hex.as_deref().ok_or_else(|| {
+            let sig_hex = self.ml_dsa_87_sig_hex.as_deref().ok_or_else(|| {
                 InferenceError::ManifestInvalid(
-                    "Manifest missing required ml_dsa_65_sig_hex signature".to_owned(),
+                    "Manifest missing required ml_dsa_87_sig_hex signature".to_owned(),
                 )
             })?;
             let sig_bytes = hex::decode(sig_hex.trim()).map_err(|e| {
-                InferenceError::ManifestInvalid(format!("Invalid ml_dsa_65_sig_hex: {e}"))
+                InferenceError::ManifestInvalid(format!("Invalid ml_dsa_87_sig_hex: {e}"))
             })?;
-            let sig_arr: [u8; ml_dsa_65::SIG_LEN] = sig_bytes.try_into().map_err(|_| {
-                InferenceError::ManifestInvalid("Invalid ML-DSA-65 signature length".to_owned())
+            let sig_arr: [u8; ml_dsa_87::SIG_LEN] = sig_bytes.try_into().map_err(|_| {
+                InferenceError::ManifestInvalid("Invalid ML-DSA-87 signature length".to_owned())
             })?;
             if !vk.verify(&digest, &sig_arr, MODEL_MANIFEST_PQC_CTX) {
                 return Err(InferenceError::ManifestInvalid(
-                    "Manifest ML-DSA-65 PQC signature verification failed".to_owned(),
+                    "Manifest ML-DSA-87 PQC signature verification failed".to_owned(),
                 ));
             }
         }

@@ -45,7 +45,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let req_ed_pk = std::env::var("FLAPGUARD_MODEL_SIGNING_ED25519_PUB_HEX")
         .ok()
         .filter(|s| !s.trim().is_empty());
-    let req_pqc_pk = std::env::var("FLAPGUARD_MODEL_SIGNING_MLDSA65_PUB_HEX")
+    let req_pqc_pk = std::env::var("FLAPGUARD_MODEL_SIGNING_MLDSA87_PUB_HEX")
         .ok()
         .filter(|s| !s.trim().is_empty());
 

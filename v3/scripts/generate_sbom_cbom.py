@@ -67,34 +67,34 @@ def build_repository_cyclonedx_1_7(v3_root: Path) -> dict[str, object]:
     crypto_assets = [
         {
             "type": "cryptographic-asset",
-            "bom-ref": "crypto-algo-ml-dsa-65",
-            "name": "ML-DSA-65",
+            "bom-ref": "crypto-algo-ml-dsa-87",
+            "name": "ML-DSA-87",
             "cryptoProperties": {
                 "assetType": "algorithm",
                 "algorithmProperties": {
                     "primitive": "signature",
                     "algorithmFamily": "ML-DSA",
-                    "parameterSetIdentifier": "65",
-                    "classicalSecurityLevel": 192,
-                    "nistQuantumSecurityLevel": 3,
+                    "parameterSetIdentifier": "87",
+                    "classicalSecurityLevel": 256,
+                    "nistQuantumSecurityLevel": 5,
                 },
-                "oid": "2.16.840.1.101.3.4.3.18",
+                "oid": "2.16.840.1.101.3.4.3.19",
             },
         },
         {
             "type": "cryptographic-asset",
-            "bom-ref": "crypto-algo-ml-kem-768",
-            "name": "ML-KEM-768",
+            "bom-ref": "crypto-algo-ml-kem-1024",
+            "name": "ML-KEM-1024",
             "cryptoProperties": {
                 "assetType": "algorithm",
                 "algorithmProperties": {
                     "primitive": "kem",
                     "algorithmFamily": "ML-KEM",
-                    "parameterSetIdentifier": "768",
-                    "classicalSecurityLevel": 192,
-                    "nistQuantumSecurityLevel": 3,
+                    "parameterSetIdentifier": "1024",
+                    "classicalSecurityLevel": 256,
+                    "nistQuantumSecurityLevel": 5,
                 },
-                "oid": "2.16.840.1.101.3.4.4.2",
+                "oid": "2.16.840.1.101.3.4.4.3",
             },
         },
         {
@@ -132,22 +132,37 @@ def build_repository_cyclonedx_1_7(v3_root: Path) -> dict[str, object]:
         },
         {
             "type": "cryptographic-asset",
-            "bom-ref": "crypto-algo-sha256",
-            "name": "SHA-256",
+            "bom-ref": "crypto-algo-sha512",
+            "name": "SHA-512",
             "cryptoProperties": {
                 "assetType": "algorithm",
                 "algorithmProperties": {
                     "primitive": "hash",
                     "algorithmFamily": "SHA-2",
-                    "parameterSetIdentifier": "256",
-                    "classicalSecurityLevel": 128,
-                    "nistQuantumSecurityLevel": 1,
+                    "parameterSetIdentifier": "512",
+                    "classicalSecurityLevel": 256,
+                    "nistQuantumSecurityLevel": 3,
                 },
-                "oid": "2.16.840.1.101.3.4.2.1",
+                "oid": "2.16.840.1.101.3.4.2.3",
             },
         },
     ]
 
+    crypto_assets.append({
+        "type": "cryptographic-asset",
+        "bom-ref": "crypto-algo-argon2id",
+        "name": "Argon2id",
+        "cryptoProperties": {
+            "assetType": "algorithm",
+            "algorithmProperties": {
+                "primitive": "kdf",
+                "algorithmFamily": "Argon2",
+                "parameterSetIdentifier": "argon2id-v19-m65536-t3-p1",
+                "classicalSecurityLevel": 256,
+                "nistQuantumSecurityLevel": 1,
+            },
+        },
+    })
     all_components = rust_pkgs + npm_pkgs + py_pkgs + crypto_assets
     return {
         "bomFormat": "CycloneDX",

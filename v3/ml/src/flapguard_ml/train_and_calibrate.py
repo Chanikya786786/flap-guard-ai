@@ -303,7 +303,9 @@ def run_training_calibration_and_lomo(
         dynamo=True,
         external_data=False,
     )
-    model_sha256 = hashlib.sha256(onnx_path.read_bytes()).hexdigest()
+    onnx_bytes = onnx_path.read_bytes()
+    model_sha256 = hashlib.sha256(onnx_bytes).hexdigest()
+    model_sha512 = hashlib.sha512(onnx_bytes).hexdigest()
 
     manifest = {
         "schema_version": "3.0.0",
@@ -312,13 +314,14 @@ def run_training_calibration_and_lomo(
         "image_size": image_size,
         "onnx_filename": onnx_path.name,
         "model_sha256": model_sha256,
+        "model_sha512": model_sha512,
         "mondrian_alpha": mq.alpha,
         "mondrian_quantiles": list(mq.quantiles),
         "ood_distance_threshold": ood_threshold,
         "data_provenance": provenance,
         "clinical_deployment_eligible": verdict.clinical_deployment_eligible,
         "ed25519_sig_hex": None,
-        "ml_dsa_65_sig_hex": None,
+        "ml_dsa_87_sig_hex": None,
     }
     manifest_path = out_dir / "model_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")

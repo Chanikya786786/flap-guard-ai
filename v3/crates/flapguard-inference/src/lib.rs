@@ -20,7 +20,7 @@ use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InferenceError {
@@ -188,7 +188,7 @@ impl OnnxMultimodalEngine {
     pub fn from_manifest(
         manifest_path: impl AsRef<Path>,
         required_ed25519_pk_hex: Option<&str>,
-        required_ml_dsa_65_pk_hex: Option<&str>,
+        required_ml_dsa_87_pk_hex: Option<&str>,
     ) -> Result<Self, InferenceError> {
         let m_path = manifest_path.as_ref();
         let manifest = ModelReleaseManifest::from_file(m_path)?;
@@ -196,14 +196,14 @@ impl OnnxMultimodalEngine {
         let model_path = parent.join(&manifest.onnx_filename);
 
         let bytes = fs::read(&model_path).map_err(|e| InferenceError::Io(e.to_string()))?;
-        let mut hasher = Sha256::new();
-        hasher.update(&bytes);
-        let actual_sha256 = hex::encode(hasher.finalize());
+        let actual_sha256 = hex::encode(Sha256::digest(&bytes));
+        let actual_sha512 = hex::encode(Sha512::digest(&bytes));
 
         manifest.verify_against_weights(
             &actual_sha256,
+            &actual_sha512,
             required_ed25519_pk_hex,
-            required_ml_dsa_65_pk_hex,
+            required_ml_dsa_87_pk_hex,
         )?;
 
         Self::load_from_bytes(bytes, actual_sha256, manifest.image_size, Some(manifest))
@@ -365,7 +365,7 @@ mod tests {
     use std::path::PathBuf;
 
     use ed25519_dalek::{Signer as _, SigningKey};
-    use fips204::ml_dsa_65;
+    use fips204::ml_dsa_87;
     use fips204::traits::{SerDes as _, Signer as _};
     use image::{ImageFormat, Rgb, RgbImage};
 
@@ -430,41 +430,53 @@ mod tests {
         getrandom::fill(&mut seed).expect("csprng");
         let ed_sk = SigningKey::from_bytes(&seed);
         let ed_pk_hex = hex::encode(ed_sk.verifying_key().to_bytes());
-        let (pqc_pk, pqc_sk) = ml_dsa_65::try_keygen().expect("pqc keygen");
+        let (pqc_pk, pqc_sk) = ml_dsa_87::try_keygen().expect("pqc keygen");
         let pqc_pk_hex = hex::encode(pqc_pk.into_bytes());
 
-        let fake_sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let fake_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let fake_sha512 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         let mut manifest = ModelReleaseManifest {
             schema_version: "3.0.0".to_owned(),
             model_version: "3.0.0-proxy-1".to_owned(),
             backbone: "convnext_atto".to_owned(),
             image_size: 128,
             onnx_filename: "flapguard_multimodal_fp32.onnx".to_owned(),
-            model_sha256: fake_sha.to_owned(),
+            model_sha256: fake_sha256.to_owned(),
+            model_sha512: Some(fake_sha512.to_owned()),
             mondrian_alpha: 0.10,
             mondrian_quantiles: [0.82, 0.78, 0.75],
             ood_distance_threshold: 18.5,
             data_provenance: "public_proxy_benchmark".to_owned(),
             clinical_deployment_eligible: false,
             ed25519_sig_hex: None,
-            ml_dsa_65_sig_hex: None,
+            ml_dsa_87_sig_hex: None,
         };
 
-        let digest: [u8; 32] = Sha256::digest(manifest.canonical_signing_bytes()).into();
+        let digest: [u8; 64] = Sha512::digest(manifest.canonical_signing_bytes()).into();
         manifest.ed25519_sig_hex = Some(hex::encode(ed_sk.sign(&digest).to_bytes()));
         let pqc_sig = pqc_sk
-            .try_sign(&digest, b"flapguard-v3-model-manifest")
+            .try_sign(&digest, b"flapguard-v3-cnsa2-model-manifest")
             .expect("pqc sign");
-        manifest.ml_dsa_65_sig_hex = Some(hex::encode(pqc_sig));
+        manifest.ml_dsa_87_sig_hex = Some(hex::encode(pqc_sig));
 
         manifest
-            .verify_against_weights(fake_sha, Some(&ed_pk_hex), Some(&pqc_pk_hex))
-            .expect("valid dual-signed manifest must pass");
+            .verify_against_weights(
+                fake_sha256,
+                fake_sha512,
+                Some(&ed_pk_hex),
+                Some(&pqc_pk_hex),
+            )
+            .expect("valid CNSA 2.0 dual-signed manifest must pass");
 
-        // Weight hash mismatch MUST fail closed
+        // Weight SHA-512 mismatch MUST fail closed
         assert!(
             manifest
-                .verify_against_weights("ffffffff", Some(&ed_pk_hex), Some(&pqc_pk_hex))
+                .verify_against_weights(
+                    fake_sha256,
+                    "ffffffff",
+                    Some(&ed_pk_hex),
+                    Some(&pqc_pk_hex)
+                )
                 .is_err()
         );
 
@@ -473,7 +485,12 @@ mod tests {
         tampered.mondrian_quantiles[1] = 0.99;
         assert!(
             tampered
-                .verify_against_weights(fake_sha, Some(&ed_pk_hex), Some(&pqc_pk_hex))
+                .verify_against_weights(
+                    fake_sha256,
+                    fake_sha512,
+                    Some(&ed_pk_hex),
+                    Some(&pqc_pk_hex)
+                )
                 .is_err()
         );
 
@@ -482,7 +499,7 @@ mod tests {
         bogus_clinical.clinical_deployment_eligible = true;
         assert!(
             bogus_clinical
-                .verify_against_weights(fake_sha, None, None)
+                .verify_against_weights(fake_sha256, fake_sha512, None, None)
                 .is_err()
         );
     }
