@@ -1,6 +1,6 @@
 [project]
 name = "flapguard-ml"
-version = "3.0.0rc2"
+version = "3.0.0rc3"
 description = "FlapGuard v3 multimodal Deep Learning, Mondrian conformal calibration, ONNX INT8 export & PCCP Replay Lab"
 requires-python = ">=3.11,<3.15"
 dependencies = [

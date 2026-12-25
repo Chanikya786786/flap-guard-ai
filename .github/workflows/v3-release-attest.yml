@@ -62,8 +62,10 @@ jobs:
       - name: Build 16 KB-aligned R8 Android Release APK
         run: |
           set -euo pipefail
-          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" > /dev/null
+          set +o pipefail
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
           (cd v3/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
           python3 v3/scripts/verify_android_16kb.py v3/android/app/build/outputs/apk/release/app-release-unsigned.apk
 
@@ -117,7 +119,7 @@ jobs:
             --deny-self-hosted-runners
           ```
           EOF
-          sed -i "s|\${GITHUB_REF_NAME}|${GITHUB_REF_NAME}|g" release-notes.md
+          sed -i "s|^          ||; s|\${GITHUB_REF_NAME}|${GITHUB_REF_NAME}|g" release-notes.md
           gh release create "${GITHUB_REF_NAME}" release-dist/* \
             --title "FlapGuard ${GITHUB_REF_NAME}" \
             --notes-file release-notes.md \
