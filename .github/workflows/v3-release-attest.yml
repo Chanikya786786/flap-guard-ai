@@ -29,35 +29,47 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Build Rust server (Linux x86_64) & Web WASM PWA artifacts
+      - name: Build Rust server (Linux x86_64), Web WASM PWA & Android UniFFI artifacts
         working-directory: v3
         run: |
+          set -euo pipefail
           rustup show
           rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+
+          mkdir -p target/tools
+          curl -fsSL https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz -o target/tools/wasm-bindgen.tar.gz
+          tar -xzf target/tools/wasm-bindgen.tar.gz -C target/tools
+          WASM_BINDGEN="./target/tools/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen"
+
           cargo install cargo-ndk --version 4.1.2 --locked
 
           cargo build --release -p flapguard-server --locked
           cargo build -p flapguard-wasm --target wasm32-unknown-unknown --release --locked
-          wasm-bindgen --target web --out-dir web/src/wasm/pkg target/wasm32-unknown-unknown/release/flapguard_wasm.wasm
+          "$WASM_BINDGEN" --target web --out-dir web/src/wasm-pkg target/wasm32-unknown-unknown/release/flapguard_wasm.wasm
 
-          cd web && npm ci && npm run typecheck && npm run build && cd ..
+          (cd web && npm ci && npm run typecheck && npm run build)
 
           cargo build -p flapguard-mobile --release --locked
           cargo run -p flapguard-mobile --features bindgen-cli --bin uniffi-bindgen -- \
             generate --no-format -l kotlin -o android/app/src/main/java target/release/libflapguard_mobile.so
+          test -s android/app/src/main/java/com/flapguard/v3/core/flapguard_mobile.kt
+
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o android/app/src/main/jniLibs build -p flapguard-mobile --release --locked
+          test -s android/app/src/main/jniLibs/arm64-v8a/libflapguard_mobile.so
+          test -s android/app/src/main/jniLibs/x86_64/libflapguard_mobile.so
 
       - name: Build 16 KB-aligned R8 Android Release APK
         run: |
+          set -euo pipefail
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" > /dev/null
-          cd v3/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
-          python3 ../scripts/verify_android_16kb.py app/build/outputs/apk/release/app-release-unsigned.apk
+          (cd v3/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
+          python3 v3/scripts/verify_android_16kb.py v3/android/app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Package release artifacts, CycloneDX 1.7 SBOM+CBOM & CNSA 2.0 SHA-512 checksums
         run: |
+          set -euo pipefail
           mkdir -p release-dist
           cp v3/target/release/flapguard-server "release-dist/flapguard-server-${GITHUB_REF_NAME}-linux-x86_64"
           tar -czf "release-dist/flapguard-web-pwa-${GITHUB_REF_NAME}.tar.gz" -C v3/web/dist .
@@ -87,10 +99,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           cat > release-notes.md <<'EOF'
           ## FlapGuard v3 Release (${GITHUB_REF_NAME})
 
-          > **Clinical Governance Notice:** Engineering verification, formal proofs, CNSA 2.0 Level 5 cryptography, and container/supply-chain gates are automated end-to-end. Neural weights remain locked to `clinical_deployment_eligible: false` pending external IRB multi-center cohort validation and regulatory clearance.
+          > **Clinical Governance Notice:** Engineering verification, 6 Kani formal proofs, CNSA 2.0 Level 5 cryptography, Distroless + Caddy TLS 1.3 container E2E, Trivy scanning, and supply-chain attestations are automated end-to-end. Neural weights remain locked to `clinical_deployment_eligible: false` pending external IRB multi-center cohort validation and regulatory clearance.
 
           ### Cryptographic Verification
           ```bash

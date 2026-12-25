@@ -11,8 +11,8 @@ android {
         applicationId = "com.flapguard.v3"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "3.0.0-rc.1"
+        versionCode = 5
+        versionName = "3.0.0-rc.2"
 
         // Ship only 64-bit ABIs matched by our compiled Rust libflapguard_mobile.so & ORT 1.31.1
         ndk {
