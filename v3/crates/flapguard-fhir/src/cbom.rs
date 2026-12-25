@@ -216,8 +216,10 @@ pub fn generate_cyclonedx_1_7_cbom(ctx: &CbomContext) -> Value {
     dependencies.extend(crypto_providers);
 
     json!({
+        "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
         "bomFormat": "CycloneDX",
         "specVersion": CYCLONEDX_SPEC_VERSION,
+        "serialNumber": "urn:uuid:f1a960a3-3004-4c5a-9b07-000000000007",
         "version": 1,
         "metadata": {
             "component": {
@@ -252,7 +254,7 @@ mod tests {
     #[test]
     fn cyclonedx_1_7_cbom_embeds_full_cargo_lock_and_cnsa2_level5_crypto_assets() {
         let bom = generate_cyclonedx_1_7_cbom(&CbomContext {
-            app_version: "3.0.0-rc.3".to_owned(),
+            app_version: "3.0.0-rc.4".to_owned(),
             inference_model_id: "ort-multimodal-fp32:d21c121dc77c".to_owned(),
             ed25519_public_key_hex: "aa11bb22".to_owned(),
             ml_dsa_87_public_key_sha512: "cc33dd44".to_owned(),

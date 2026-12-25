@@ -1,4 +1,5 @@
 from __future__ import annotations
+import uuid
 
 import argparse
 import json
@@ -165,15 +166,17 @@ def build_repository_cyclonedx_1_7(v3_root: Path) -> dict[str, object]:
     })
     all_components = rust_pkgs + npm_pkgs + py_pkgs + crypto_assets
     return {
+        "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
         "bomFormat": "CycloneDX",
         "specVersion": "1.7",
+        "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'https://github.com/Chanikya786786/flap-guard-ai/sbom/3.0.0-rc.4/1.7')}",
         "version": 1,
         "metadata": {
             "component": {
                 "type": "application",
                 "bom-ref": "app-flapguard-v3-monorepo",
                 "name": "flapguard-v3",
-                "version": "3.0.0-rc.3",
+                "version": "3.0.0-rc.4",
                 "properties": [
                     {"name": "flapguard:rust_crates", "value": str(len(rust_pkgs))},
                     {"name": "flapguard:npm_packages", "value": str(len(npm_pkgs))},
