@@ -181,8 +181,10 @@ jobs:
             -keyout "$TMP_DIR/tls/privkey.pem" -out "$TMP_DIR/tls/fullchain.pem" \
             -days 1 -nodes -subj "/CN=127.0.0.1" \
             -addext "subjectAltName=IP:127.0.0.1,DNS:localhost"
+          chmod 755 "$TMP_DIR" "$TMP_DIR/tls"
+          chmod 644 "$TMP_DIR/tls/privkey.pem" "$TMP_DIR/tls/fullchain.pem"
 
-          docker run --rm -v "$TMP_DIR/tls:/etc/flapguard/tls:ro" \
+          docker run --rm --cap-drop=ALL -v "$TMP_DIR/tls:/etc/flapguard/tls:ro" \
             flapguard-edge:ci caddy validate --config /etc/caddy/Caddyfile
 
           KEY_PAIR="$(uv run --with cryptography python -c "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; from cryptography.hazmat.primitives import serialization; sk=Ed25519PrivateKey.generate(); print(sk.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()).hex(), sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex())")"
@@ -190,6 +192,15 @@ jobs:
           JWT_PUB_HEX="$(echo "$KEY_PAIR" | awk '{print $2}')"
 
           cleanup() {
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "=== docker ps -a ==="
+              docker ps -a || true
+              echo "=== flapguard-server logs ==="
+              docker logs flapguard-server 2>&1 || true
+              echo "=== fg-ci-edge logs ==="
+              docker logs fg-ci-edge 2>&1 || true
+            fi
             docker rm -f fg-ci-edge flapguard-server 2>/dev/null || true
             docker network rm fg-ci-net 2>/dev/null || true
             rm -rf "$TMP_DIR"
@@ -198,7 +209,7 @@ jobs:
 
           docker network create fg-ci-net
           docker run -d --name flapguard-server --network fg-ci-net \
-            --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+            --read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true \
             -v "$TMP_DIR/data:/var/lib/flapguard" \
             -e FLAPGUARD_BIND="0.0.0.0:8080" \
             -e FLAPGUARD_PUBLIC_URL="https://127.0.0.1:18443" \
@@ -209,7 +220,7 @@ jobs:
 
           docker run -d --name fg-ci-edge --network fg-ci-net \
             --read-only --cap-drop=ALL --cap-add=NET_BIND_SERVICE --security-opt=no-new-privileges:true \
-            --tmpfs /data --tmpfs /config \
+            --tmpfs /data --tmpfs /config --tmpfs /tmp \
             -p 18443:443 \
             -v "$TMP_DIR/tls:/etc/flapguard/tls:ro" \
             flapguard-edge:ci

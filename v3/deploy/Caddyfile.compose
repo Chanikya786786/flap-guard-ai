@@ -1,36 +1,35 @@
-# Internal Docker Compose Edge Proxy — Caddy 2.11.6+ (Go 1.26 Post-Quantum Hybrid TLS 1.3)
-# Leaving `curves` unset inherits Go 1.26's native PQC hybrid group defaults
-# (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) without restricting negotiation.
+# Internal Docker Compose Edge Proxy — Caddy 2.11.9+ (Go 1.26 Post-Quantum Hybrid TLS 1.3)
+# Leaving `curves` unset inherits Go 1.26 native PQC hybrid defaults (X25519MLKEM768, SecP384r1MLKEM1024).
 {
-    auto_https off
+	auto_https off
 }
 
 :443 {
-    tls /etc/flapguard/tls/fullchain.pem /etc/flapguard/tls/privkey.pem {
-        protocols tls1.3
-    }
+	tls /etc/flapguard/tls/fullchain.pem /etc/flapguard/tls/privkey.pem {
+		protocols tls1.3
+	}
 
-    header {
-        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "no-referrer"
-        Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-        Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
-        Cross-Origin-Opener-Policy "same-origin"
-        Cross-Origin-Resource-Policy "same-origin"
-        -Server
-    }
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+	}
 
-    @sse path /v3/stream
-    reverse_proxy @sse flapguard-server:8080 {
-        flush_interval -1
-    }
+	@sse path /v3/stream
+	reverse_proxy @sse flapguard-server:8080 {
+		flush_interval -1
+	}
 
-    @api path /v3/* /fhir/* /.well-known/* /health /metrics
-    reverse_proxy @api flapguard-server:8080
+	@api path /v3/* /fhir/* /.well-known/* /health /metrics
+	reverse_proxy @api flapguard-server:8080
 
-    root * /srv/flapguard-web
-    file_server
-    try_files {path} /index.html
+	root * /srv/flapguard-web
+	file_server
+	try_files {path} /index.html
 }
