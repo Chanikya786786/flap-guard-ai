@@ -1,0 +1,111 @@
+name: FlapGuard v3 Signed Release & SLSA v1 Attestation
+
+on:
+  push:
+    tags:
+      - "v3.*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-attest-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: v3/web/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build Rust server (Linux x86_64) & Web WASM PWA artifacts
+        working-directory: v3
+        run: |
+          rustup show
+          rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+          cargo build --release -p flapguard-server --locked
+          cargo build -p flapguard-wasm --target wasm32-unknown-unknown --release --locked
+          wasm-bindgen --target web --out-dir web/src/wasm/pkg target/wasm32-unknown-unknown/release/flapguard_wasm.wasm
+
+          cd web && npm ci && npm run typecheck && npm run build && cd ..
+
+          cargo build -p flapguard-mobile --release --locked
+          cargo run -p flapguard-mobile --features bindgen-cli --bin uniffi-bindgen -- \
+            generate --no-format -l kotlin -o android/app/src/main/java target/release/libflapguard_mobile.so
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o android/app/src/main/jniLibs build -p flapguard-mobile --release --locked
+
+      - name: Build 16 KB-aligned R8 Android Release APK
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" > /dev/null
+          cd v3/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+          python3 ../scripts/verify_android_16kb.py app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Package release artifacts, CycloneDX 1.7 SBOM+CBOM & CNSA 2.0 SHA-512 checksums
+        run: |
+          mkdir -p release-dist
+          cp v3/target/release/flapguard-server "release-dist/flapguard-server-${GITHUB_REF_NAME}-linux-x86_64"
+          tar -czf "release-dist/flapguard-web-pwa-${GITHUB_REF_NAME}.tar.gz" -C v3/web/dist .
+          cp v3/android/app/build/outputs/apk/release/app-release-unsigned.apk "release-dist/flapguard-android-${GITHUB_REF_NAME}-release-unsigned.apk"
+          python3 v3/scripts/generate_sbom_cbom.py --check --out "release-dist/flapguard-${GITHUB_REF_NAME}-cyclonedx-1.7.cdx.json"
+          (cd release-dist && sha512sum * > SHA512SUMS.txt)
+          ls -lh release-dist
+
+      - name: Generate keyless SLSA v1 Build Provenance Attestation (actions/attest@v4)
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            release-dist/flapguard-server-*
+            release-dist/flapguard-web-pwa-*.tar.gz
+            release-dist/flapguard-android-*.apk
+
+      - name: Attach signed CycloneDX 1.7 SBOM+CBOM Attestation (actions/attest@v4)
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            release-dist/flapguard-server-*
+            release-dist/flapguard-web-pwa-*.tar.gz
+            release-dist/flapguard-android-*.apk
+          sbom-path: "release-dist/flapguard-${{ github.ref_name }}-cyclonedx-1.7.cdx.json"
+
+      - name: Publish GitHub Release with SHA-512 checksums & verification instructions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## FlapGuard v3 Release (${GITHUB_REF_NAME})
+
+          > **Clinical Governance Notice:** Engineering verification, formal proofs, CNSA 2.0 Level 5 cryptography, and container/supply-chain gates are automated end-to-end. Neural weights remain locked to `clinical_deployment_eligible: false` pending external IRB multi-center cohort validation and regulatory clearance.
+
+          ### Cryptographic Verification
+          ```bash
+          # 1. Verify CNSA 2.0 SHA-512 artifact checksums
+          sha512sum -c SHA512SUMS.txt
+
+          # 2. Verify keyless Sigstore SLSA v1 provenance & CycloneDX 1.7 SBOM attestation
+          gh attestation verify flapguard-server-*.linux-x86_64 \
+            --repo Chanikya786786/flap-guard-ai \
+            --signer-workflow Chanikya786786/flap-guard-ai/.github/workflows/v3-release-attest.yml \
+            --deny-self-hosted-runners
+          ```
+          EOF
+          sed -i "s|\${GITHUB_REF_NAME}|${GITHUB_REF_NAME}|g" release-notes.md
+          gh release create "${GITHUB_REF_NAME}" release-dist/* \
+            --title "FlapGuard ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            --prerelease

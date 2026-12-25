@@ -12,8 +12,32 @@ use flapguard_server::{
     AppState, CalibratedBaselinePort, InferencePort, OnnxInferencePort, build_router,
 };
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// 8 MiB stack for both bootstrap and every Tokio worker thread so CNSA 2.0 Level 5
+/// `ML-DSA-87` lattice keygen/signing + `Argon2id` never overflow Windows' 1 MiB default main stack.
+const SERVER_THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let handle = std::thread::Builder::new()
+        .name("flapguard-main".to_owned())
+        .stack_size(SERVER_THREAD_STACK_BYTES)
+        .spawn(|| -> Result<(), String> {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(SERVER_THREAD_STACK_BYTES)
+                .build()
+                .map_err(|e| format!("Failed building Tokio runtime: {e}"))?;
+            rt.block_on(run_server()).map_err(|e| e.to_string())
+        })
+        .map_err(|e| format!("Failed spawning FlapGuard main thread: {e}"))?;
+
+    match handle.join() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(msg)) => Err(msg.into()),
+        Err(_) => Err("FlapGuard main runtime thread panicked".into()),
+    }
+}
+
+async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let bind_addr = std::env::var("FLAPGUARD_BIND").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
     let public_base_url =
         std::env::var("FLAPGUARD_PUBLIC_URL").unwrap_or_else(|_| format!("http://{bind_addr}"));

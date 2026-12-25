@@ -656,3 +656,56 @@ mod tests {
         }
     }
 }
+
+#[cfg(any(test, kani))]
+fn assert_next_best_check_sound(mask: ClassMask, avail_bits: u8) {
+    if let Some(check) = recommend_next_best_check(mask, avail_bits) {
+        match check {
+            RecommendedCheck::CaptureVideoRppg => {
+                assert_eq!(avail_bits & modality_bits::VIDEO_RPPG, 0);
+            }
+            RecommendedCheck::CaptureDopplerAudio => {
+                assert_eq!(avail_bits & modality_bits::DOPPLER_AUDIO, 0);
+            }
+            RecommendedCheck::CaptureRawFlapPhoto => {
+                assert_eq!(avail_bits & modality_bits::RAW_PHOTO, 0);
+            }
+            RecommendedCheck::MeasureBilateralTemp => {
+                assert_eq!(avail_bits & modality_bits::BILATERAL_TEMP, 0);
+            }
+            RecommendedCheck::MeasureTissueSpo2 => {
+                assert_eq!(avail_bits & modality_bits::TISSUE_SPO2, 0);
+            }
+            RecommendedCheck::UrgentBedsideSurgeonExam => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod m14_exhaustive_tests {
+    use super::*;
+
+    #[test]
+    fn exhaustive_next_best_check_never_recommends_existing_modality_across_all_2048_states() {
+        for raw_mask in 0_u8..8_u8 {
+            let mask = ClassMask(raw_mask);
+            for avail_bits in 0_u8..=u8::MAX {
+                assert_next_best_check_sound(mask, avail_bits);
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod m14_kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_next_best_check_never_recommends_existing_modality() {
+        let raw_mask: u8 = kani::any();
+        kani::assume(raw_mask < 8);
+        let avail_bits: u8 = kani::any();
+        let mask = ClassMask(raw_mask);
+        assert_next_best_check_sound(mask, avail_bits);
+    }
+}
