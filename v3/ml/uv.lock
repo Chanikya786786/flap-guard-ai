@@ -63,7 +63,7 @@ wheels = [
 
 [[package]]
 name = "flapguard-ml"
-version = "3.0.0b1"
+version = "3.0.0b2"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
