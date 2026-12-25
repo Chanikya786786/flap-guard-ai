@@ -14,22 +14,32 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
-		Cross-Origin-Opener-Policy "same-origin"
-		Cross-Origin-Resource-Policy "same-origin"
 		-Server
 	}
 
-	@sse path /v3/stream
-	reverse_proxy @sse flapguard-server:8080 {
-		flush_interval -1
+	handle /v3/stream {
+		reverse_proxy flapguard-server:8080 {
+			flush_interval -1
+		}
 	}
 
-	@api path /v3/* /fhir/* /.well-known/* /health /metrics
-	reverse_proxy @api flapguard-server:8080
+	@api {
+		path /v3/* /fhir/* /.well-known/* /health /metrics
+		not path /v3/stream
+	}
+	handle @api {
+		reverse_proxy flapguard-server:8080
+	}
 
-	root * /srv/flapguard-web
-	file_server
-	try_files {path} /index.html
+	handle {
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+			Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
+			Cross-Origin-Opener-Policy "same-origin"
+			Cross-Origin-Resource-Policy "same-origin"
+		}
+		root * /srv/flapguard-web
+		try_files {path} /index.html
+		file_server
+	}
 }

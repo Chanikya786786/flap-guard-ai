@@ -63,7 +63,12 @@ def wait_for_health(base_url: str, ssl_ctx: ssl.SSLContext | None, retries: int 
         try:
             code, hdrs, raw = http_req(f"{base_url}/health", ssl_ctx=ssl_ctx)
             if code == 200:
-                return json.loads(raw), hdrs
+                try:
+                    return json.loads(raw), hdrs
+                except json.JSONDecodeError as je:
+                    last_err = f"HTTP 200 non-JSON ({je}): {raw[:160]!r}"
+                    time.sleep(1.0)
+                    continue
             last_err = f"HTTP {code}: {raw[:120]}"
         except Exception as exc:
             last_err = str(exc)
