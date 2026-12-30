@@ -10,9 +10,10 @@ members = [
     "crates/flapguard-wasm",
     "crates/flapguard-mobile",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 edition = "2024"
 license = "MIT"
 rust-version = "1.100"

@@ -9,6 +9,15 @@ description = "FlapGuard v3 Axum clinical safety, AES-256-GCM sealed redb 5.0 AC
 [lints]
 workspace = true
 
+[[bin]]
+name = "flapguard-server"
+path = "src/main.rs"
+required-features = ["onnx-runtime"]
+
+[features]
+default = ["onnx-runtime"]
+onnx-runtime = ["flapguard-inference/onnx-runtime"]
+
 [dependencies]
 aes-gcm = { version = "0.11.1", features = ["zeroize"] }
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }

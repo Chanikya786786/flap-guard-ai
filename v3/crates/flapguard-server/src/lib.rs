@@ -38,6 +38,7 @@ use flapguard_fhir::r4::{
 };
 use flapguard_fhir::validator::build_validated_perfusion_fhir_bundle;
 use flapguard_inference::manifest::ModelReleaseManifest;
+#[cfg(feature = "onnx-runtime")]
 use flapguard_inference::{MultimodalTensors, OnnxMultimodalEngine};
 use futures_util::StreamExt as _;
 use observability::{RateLimiter, ServerMetrics};
@@ -148,10 +149,12 @@ impl InferencePort for CalibratedBaselinePort {
 
 /// Production ONNX Runtime adapter executing exported PyTorch multimodal neural networks
 /// inside the Rust Axum server behind `flapguard-core` formal safety guards.
+#[cfg(feature = "onnx-runtime")]
 pub struct OnnxInferencePort {
     engine: OnnxMultimodalEngine,
 }
 
+#[cfg(feature = "onnx-runtime")]
 impl OnnxInferencePort {
     pub fn from_file(model_path: impl AsRef<FsPath>, image_size: usize) -> Result<Self, String> {
         let engine = OnnxMultimodalEngine::from_file(model_path, image_size)
@@ -174,6 +177,7 @@ impl OnnxInferencePort {
     }
 }
 
+#[cfg(feature = "onnx-runtime")]
 impl InferencePort for OnnxInferencePort {
     fn model_id(&self) -> &str {
         self.engine.model_tag()
@@ -246,6 +250,7 @@ pub fn env_flag_enabled(name: &str) -> bool {
 /// Fail-closed ONNX inference loader supporting `FLAPGUARD_REQUIRE_ONNX=1` and
 /// `FLAPGUARD_REQUIRE_SIGNED_MANIFEST=1` so production deployments never silently
 /// downgrade to heuristic baseline scoring when neural artifacts are missing.
+#[cfg(feature = "onnx-runtime")]
 pub fn resolve_inference_port(
     candidate_manifest: &FsPath,
     candidate_model: &FsPath,

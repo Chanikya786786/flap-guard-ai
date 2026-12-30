@@ -11,12 +11,18 @@ android {
         applicationId = "com.flapguard.v3"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "3.0.0-rc.4"
+        versionCode = 8
+        versionName = "3.0.0-rc.5"
 
-        // Ship only 64-bit ABIs matched by our compiled Rust libflapguard_mobile.so & ORT 1.31.1
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+    }
+
+    // Emit dedicated 64-bit ABI-split APKs (~half download size on ARM64 clinical devices)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
         }
     }
 

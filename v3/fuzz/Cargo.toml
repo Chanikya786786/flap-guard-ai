@@ -1,0 +1,46 @@
+[package]
+name = "flapguard-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+flapguard-core = { path = "../crates/flapguard-core" }
+flapguard-dsp = { path = "../crates/flapguard-dsp" }
+flapguard-inference = { path = "../crates/flapguard-inference", default-features = false }
+flapguard-server = { path = "../crates/flapguard-server", default-features = false }
+libfuzzer-sys = "0.4.13"
+serde_json = "1"
+
+[[bin]]
+name = "fuzz_image_decode"
+path = "fuzz_targets/fuzz_image_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_jwt_verify"
+path = "fuzz_targets/fuzz_jwt_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_dsp_rppg_doppler"
+path = "fuzz_targets/fuzz_dsp_rppg_doppler.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_core_safety_gate"
+path = "fuzz_targets/fuzz_core_safety_gate.rs"
+test = false
+doc = false
+bench = false

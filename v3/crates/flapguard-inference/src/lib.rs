@@ -7,19 +7,29 @@
 pub mod image_prep;
 pub mod manifest;
 
+#[cfg(feature = "onnx-runtime")]
 use std::fs;
+#[cfg(feature = "onnx-runtime")]
 use std::path::Path;
+#[cfg(feature = "onnx-runtime")]
 use std::sync::{Mutex, OnceLock};
+#[cfg(feature = "onnx-runtime")]
 use std::time::Instant;
 
 use flapguard_core::ValidatedVitals;
 use image_prep::decode_rgb_nchw;
+#[cfg(feature = "onnx-runtime")]
 use manifest::ModelReleaseManifest;
+#[cfg(feature = "onnx-runtime")]
 use ort::environment::Environment;
+#[cfg(feature = "onnx-runtime")]
 use ort::session::Session;
+#[cfg(feature = "onnx-runtime")]
 use ort::session::builder::GraphOptimizationLevel;
+#[cfg(feature = "onnx-runtime")]
 use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "onnx-runtime")]
 use sha2::{Digest, Sha256, Sha512};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,10 +157,12 @@ pub struct MultimodalOutput {
     pub latency_ms: f64,
 }
 
+#[cfg(feature = "onnx-runtime")]
 static ORT_ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
 
 /// Returns the single process-wide ONNX Runtime `Environment` (thread-safe across
 /// concurrent sessions, hot-reloads, and parallel test threads) with telemetry disabled.
+#[cfg(feature = "onnx-runtime")]
 fn shared_ort_env() -> Result<&'static Environment, InferenceError> {
     let res = ORT_ENV.get_or_init(|| {
         ort::init()
@@ -167,6 +179,7 @@ fn shared_ort_env() -> Result<&'static Environment, InferenceError> {
 
 /// Thread-safe Rust ONNX Runtime engine holding the compiled session, SHA-256 provenance,
 /// and optional verified release manifest metadata.
+#[cfg(feature = "onnx-runtime")]
 pub struct OnnxMultimodalEngine {
     session: Mutex<Session>,
     image_size: usize,
@@ -175,6 +188,7 @@ pub struct OnnxMultimodalEngine {
     manifest: Option<ModelReleaseManifest>,
 }
 
+#[cfg(feature = "onnx-runtime")]
 impl OnnxMultimodalEngine {
     pub fn from_file(
         model_path: impl AsRef<Path>,

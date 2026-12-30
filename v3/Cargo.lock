@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "flapguard-audit"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "ed25519-dalek",
  "fips204",
@@ -702,14 +702,14 @@ dependencies = [
 
 [[package]]
 name = "flapguard-core"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "flapguard-dsp"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "rustfft",
  "serde",
@@ -717,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "flapguard-fhir"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "flapguard-core",
  "serde",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "flapguard-inference"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "ed25519-dalek",
  "fips204",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "flapguard-mobile"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "flapguard-core",
  "flapguard-dsp",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "flapguard-server"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "flapguard-wasm"
-version = "3.0.0-rc.4"
+version = "3.0.0-rc.5"
 dependencies = [
  "flapguard-core",
  "flapguard-dsp",

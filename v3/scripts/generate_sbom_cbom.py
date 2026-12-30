@@ -257,14 +257,14 @@ def build_repository_cyclonedx_1_7(v3_root: Path) -> dict[str, object]:
         "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
         "bomFormat": "CycloneDX",
         "specVersion": "1.7",
-        "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'https://github.com/Chanikya786786/flap-guard-ai/sbom/3.0.0-rc.4/1.7')}",
+        "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'https://github.com/Chanikya786786/flap-guard-ai/sbom/3.0.0-rc.5/1.7')}",
         "version": 1,
         "metadata": {
             "component": {
                 "type": "application",
                 "bom-ref": "app-flapguard-v3-monorepo",
                 "name": "flapguard-v3",
-                "version": "3.0.0-rc.4",
+                "version": "3.0.0-rc.5",
                 "properties": [
                     {"name": "flapguard:rust_crates", "value": str(len(rust_pkgs))},
                     {"name": "flapguard:npm_packages", "value": str(len(npm_pkgs))},

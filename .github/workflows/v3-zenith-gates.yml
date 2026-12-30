@@ -128,13 +128,17 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          test -s app/build/outputs/apk/release/app-release-unsigned.apk
           test -s app/build/outputs/mapping/release/mapping.txt
-          python3 ../scripts/verify_android_16kb.py app/build/outputs/apk/debug/app-debug.apk
-          python3 ../scripts/verify_android_16kb.py app/build/outputs/apk/release/app-release-unsigned.apk
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk
+          for abi in arm64-v8a x86_64; do
+            dbg="app/build/outputs/apk/debug/app-${abi}-debug.apk"
+            rel="app/build/outputs/apk/release/app-${abi}-release-unsigned.apk"
+            test -s "$dbg"
+            test -s "$rel"
+            python3 ../scripts/verify_android_16kb.py "$dbg"
+            python3 ../scripts/verify_android_16kb.py "$rel"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$dbg"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$rel"
+          done
 
   supply-chain-security-audit:
     runs-on: ubuntu-latest
@@ -253,3 +257,19 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "CRITICAL,HIGH"
+
+  parser-fuzzing-smoke-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run coverage-guided libFuzzer + ASan smoke gates (cargo-fuzz 0.13.2 across 4 untrusted parsers)
+        working-directory: v3/fuzz
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --version 0.13.2 --locked
+          for target in fuzz_image_decode fuzz_jwt_verify fuzz_dsp_rppg_doppler fuzz_core_safety_gate; do
+            echo "=== Fuzzing $target (LLVM ASan, 10s smoke) ==="
+            cargo +nightly fuzz run "$target" --fuzz-dir . -- -max_total_time=10 -max_len=65536 -rss_limit_mb=2048
+          done
