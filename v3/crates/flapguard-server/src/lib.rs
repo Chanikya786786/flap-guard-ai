@@ -237,11 +237,74 @@ pub struct ClinicalLedgerState {
     pub idempotency_cache: HashMap<String, IdempotencyRecord>,
 }
 
+pub fn env_flag_enabled(name: &str) -> bool {
+    std::env::var(name)
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+}
+
+/// Fail-closed ONNX inference loader supporting `FLAPGUARD_REQUIRE_ONNX=1` and
+/// `FLAPGUARD_REQUIRE_SIGNED_MANIFEST=1` so production deployments never silently
+/// downgrade to heuristic baseline scoring when neural artifacts are missing.
+pub fn resolve_inference_port(
+    candidate_manifest: &FsPath,
+    candidate_model: &FsPath,
+    image_size: usize,
+    req_ed_pk: Option<&str>,
+    req_pqc_pk: Option<&str>,
+    require_onnx: bool,
+    require_signed_manifest: bool,
+) -> Result<(Arc<dyn InferencePort>, String), String> {
+    if candidate_manifest.exists() {
+        let port = OnnxInferencePort::from_manifest(candidate_manifest, req_ed_pk, req_pqc_pk)?;
+        let cal = port.calibration_policy();
+        let msg = format!(
+            "Mounted manifest-verified ONNX model: {} (provenance={}, clinical_eligible={}, q={:?}, ood_max={:.2})",
+            port.model_id(),
+            cal.data_provenance,
+            cal.clinical_deployment_eligible,
+            cal.mondrian_quantiles,
+            cal.ood_distance_threshold
+        );
+        return Ok((Arc::new(port), msg));
+    }
+    if require_signed_manifest {
+        return Err(format!(
+            "Refusing to boot: FLAPGUARD_REQUIRE_SIGNED_MANIFEST=1 requires a dual-signed manifest at {}",
+            candidate_manifest.display()
+        ));
+    }
+    if candidate_model.exists() {
+        let port = OnnxInferencePort::from_file(candidate_model, image_size)?;
+        let msg = format!(
+            "Mounted live ONNX multimodal neural network: {} ({})",
+            port.model_id(),
+            candidate_model.display()
+        );
+        return Ok((Arc::new(port), msg));
+    }
+    if require_onnx {
+        return Err(format!(
+            "Refusing to boot: FLAPGUARD_REQUIRE_ONNX=1 forbids baseline fallback and no ONNX model was found at {} (or manifest at {})",
+            candidate_model.display(),
+            candidate_manifest.display()
+        ));
+    }
+    Ok((
+        Arc::new(CalibratedBaselinePort),
+        format!(
+            "No ONNX artifact found at {}; using calibrated baseline port.",
+            candidate_model.display()
+        ),
+    ))
+}
+
 pub struct AppState {
     pub inference: Arc<dyn InferencePort>,
     pub clinical: Mutex<ClinicalLedgerState>,
     pub store: Option<ClinicalStore>,
     pub keystore_mode: String,
+    pub phi_at_rest_encryption: String,
     pub events_tx: broadcast::Sender<WardEvent>,
     pub mondrian_quantiles: [f64; 3],
     pub ood_distance_threshold: f64,
@@ -294,6 +357,7 @@ impl AppState {
             }),
             store: None,
             keystore_mode: "ephemeral-in-memory".to_owned(),
+            phi_at_rest_encryption: "ephemeral-in-memory".to_owned(),
             events_tx,
             mondrian_quantiles: cal.mondrian_quantiles,
             ood_distance_threshold: cal.ood_distance_threshold,
@@ -381,6 +445,7 @@ impl AppState {
         let public_base_url = std::env::var("FLAPGUARD_PUBLIC_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
 
+        let phi_at_rest_encryption = store.phi_encryption_mode().to_owned();
         let cal = inference.calibration_policy();
         Ok(Arc::new(Self {
             inference,
@@ -393,6 +458,7 @@ impl AppState {
             }),
             store: Some(store),
             keystore_mode: kek.mode_label().to_owned(),
+            phi_at_rest_encryption,
             events_tx,
             mondrian_quantiles: cal.mondrian_quantiles,
             ood_distance_threshold: cal.ood_distance_threshold,
@@ -507,6 +573,7 @@ pub struct HealthResponse {
     pub clinical_deployment_eligible: bool,
     pub persistence: String,
     pub keystore_mode: String,
+    pub phi_at_rest_encryption: String,
     pub auth_mode: String,
     pub pqc_audit: String,
     pub audit_entries: usize,
@@ -932,6 +999,7 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse
             "in-memory".to_owned()
         },
         keystore_mode: state.keystore_mode.clone(),
+        phi_at_rest_encryption: state.phi_at_rest_encryption.clone(),
         auth_mode: state.auth_policy.mode_label().to_owned(),
         pqc_audit: "SHA-512 + Ed25519 + NIST-FIPS-204-ML-DSA-87 (CNSA 2.0 Level 5)".to_owned(),
         audit_entries: entries,
@@ -3511,6 +3579,344 @@ mod tests {
                 &bad_kek,
                 3600,
                 RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .is_err()
+        );
+    }
+    #[tokio::test]
+    async fn encrypted_redb_stores_zero_plaintext_phi_on_disk_and_survives_restart() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("phi_zero_leak.redb");
+        let kek = KeystoreKek::from_passphrase("Zero-Leak-PHI-At-Rest-2026!").expect("pass");
+
+        let secret_patient = "PAT-ZERO-LEAK-9942";
+        let secret_actor = "dr-zero-leak-microsurgeon";
+        let secret_note = "Pedicle-decompressed-unique-clinical-note-7741";
+        let secret_idemp = "019b4f00-0000-7000-8000-994277419942";
+
+        {
+            let state1 = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_path,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot 1 encrypted");
+            assert_eq!(
+                state1.phi_at_rest_encryption,
+                "hkdf-sha512-aes-256-gcm-aead-blind-index"
+            );
+            let app1 = build_router(state1);
+
+            let eval_res = app1
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .header("idempotency-key", secret_idemp)
+                        .body(Body::from(
+                            serde_json::json!({
+                                "patient_id": secret_patient,
+                                "actor_id": secret_actor,
+                                "hours_post_op": 16.0,
+                                "flap_temp_c": 33.8,
+                                "control_temp_c": 36.5,
+                                "tissue_spo2_pct": 74.0,
+                                "doppler_flow_cms": 8.4
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(eval_res.status(), StatusCode::OK);
+
+            let resolve_res = app1
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!("/v3/patients/{secret_patient}/alerts/resolve"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "actor_id": secret_actor,
+                                "clinical_note": secret_note
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(resolve_res.status(), StatusCode::OK);
+        }
+
+        // Raw byte scan of the entire .redb file: ZERO plaintext PHI strings may appear on disk
+        let raw_db_bytes = std::fs::read(&db_path).expect("read raw redb file");
+        for needle in [
+            secret_patient,
+            secret_actor,
+            secret_note,
+            secret_idemp,
+            "RiskAssessment",
+            "VenousCompromise",
+        ] {
+            let found = raw_db_bytes
+                .windows(needle.len())
+                .any(|w| w == needle.as_bytes());
+            assert!(
+                !found,
+                "Plaintext PHI token '{needle}' leaked in raw encrypted .redb file!"
+            );
+        }
+
+        // Reboot with correct passphrase restores every clinical & audit view cleanly
+        let state2 = AppState::with_redb_full(
+            Arc::new(CalibratedBaselinePort),
+            &db_path,
+            AuthPolicy::LocalDevLoopbackOnly,
+            SecurityConfig::default(),
+            &kek,
+            3600,
+            RateLimiter::new(100, Duration::from_secs(60)),
+        )
+        .expect("boot 2 encrypted");
+        let app2 = build_router(state2);
+
+        let health_res = app2
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        let health: HealthResponse = serde_json::from_slice(
+            &health_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("health");
+        assert_eq!(
+            health.phi_at_rest_encryption,
+            "hkdf-sha512-aes-256-gcm-aead-blind-index"
+        );
+        assert_eq!(health.audit_entries, 2);
+
+        let hist_res = app2
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v3/patients/{secret_patient}/assessments"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        let hist: PatientHistoryResponse = serde_json::from_slice(
+            &hist_res
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("hist");
+        assert_eq!(hist.total_assessments, 1);
+        assert_eq!(hist.open_alerts, 0);
+
+        let fhir_res = app2
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/fhir/Patient/{secret_patient}/$perfusion-bundle"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(fhir_res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn encrypted_redb_fails_closed_on_row_tamper_and_cross_patient_ciphertext_swap() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_swap = dir.path().join("swap.redb");
+        let db_tamper = dir.path().join("tamper.redb");
+        let kek = KeystoreKek::from_hex(
+            "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+        )
+        .expect("kek");
+
+        // 1. Cross-patient FHIR ciphertext swap MUST fail closed via row-key AAD + blind-index check
+        {
+            let st = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_swap,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot swap");
+            let app = build_router(st);
+            for pid in ["PAT-SWAP-A", "PAT-SWAP-B"] {
+                let res = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/v3/assessments/evaluate")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "patient_id": pid,
+                                    "actor_id": "dr-alden",
+                                    "hours_post_op": 12.0,
+                                    "flap_temp_c": 36.1,
+                                    "control_temp_c": 36.5,
+                                    "tissue_spo2_pct": 95.0,
+                                    "doppler_flow_cms": 19.0
+                                })
+                                .to_string(),
+                            ))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(res.status(), StatusCode::OK);
+            }
+        }
+        {
+            let raw = ClinicalStore::open(&db_swap).expect("open raw");
+            raw.swap_first_two_sealed_fhir_rows_for_test()
+                .expect("swap rows");
+        }
+        assert!(
+            AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_swap,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .is_err(),
+            "Cross-patient ciphertext swap MUST fail AES-256-GCM AAD verification"
+        );
+
+        // 2. 1-bit tamper in an encrypted audit row MUST fail closed on reboot
+        {
+            let st = AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_tamper,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .expect("boot tamper");
+            let app = build_router(st);
+            let res = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/v3/assessments/evaluate")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "patient_id": "PAT-TAMPER-1",
+                                "actor_id": "dr-alden",
+                                "hours_post_op": 8.0,
+                                "flap_temp_c": 36.1,
+                                "control_temp_c": 36.5,
+                                "tissue_spo2_pct": 95.0,
+                                "doppler_flow_cms": 19.0
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+        {
+            let raw = ClinicalStore::open(&db_tamper).expect("open raw");
+            raw.tamper_sealed_audit_row_for_test(1)
+                .expect("tamper audit row 1");
+        }
+        assert!(
+            AppState::with_redb_full(
+                Arc::new(CalibratedBaselinePort),
+                &db_tamper,
+                AuthPolicy::LocalDevLoopbackOnly,
+                SecurityConfig::default(),
+                &kek,
+                3600,
+                RateLimiter::new(100, Duration::from_secs(60)),
+            )
+            .is_err(),
+            "1-bit tamper in encrypted audit row MUST fail closed"
+        );
+    }
+
+    #[test]
+    fn resolve_inference_port_fails_closed_when_onnx_or_signed_manifest_required() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing_manifest = dir.path().join("missing_manifest.json");
+        let missing_model = dir.path().join("missing.onnx");
+
+        // Default allows calibrated baseline fallback
+        let (port, _) = resolve_inference_port(
+            &missing_manifest,
+            &missing_model,
+            128,
+            None,
+            None,
+            false,
+            false,
+        )
+        .expect("baseline fallback allowed");
+        assert_eq!(port.model_id(), "calibrated-baseline-port-v3.0");
+
+        // FLAPGUARD_REQUIRE_ONNX=1 fails closed when missing
+        assert!(
+            resolve_inference_port(
+                &missing_manifest,
+                &missing_model,
+                128,
+                None,
+                None,
+                true,
+                false,
+            )
+            .is_err()
+        );
+
+        // FLAPGUARD_REQUIRE_SIGNED_MANIFEST=1 fails closed when manifest missing
+        assert!(
+            resolve_inference_port(
+                &missing_manifest,
+                &missing_model,
+                128,
+                None,
+                None,
+                false,
+                true,
             )
             .is_err()
         );

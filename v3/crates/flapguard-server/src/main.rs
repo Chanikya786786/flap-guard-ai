@@ -2,15 +2,12 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use flapguard_server::observability::RateLimiter;
 use flapguard_server::security::{
     SecurityConfig, resolve_auth_policy_for_bind, resolve_keystore_kek_for_bind,
 };
-use flapguard_server::{
-    AppState, CalibratedBaselinePort, InferencePort, OnnxInferencePort, build_router,
-};
+use flapguard_server::{AppState, build_router, env_flag_enabled, resolve_inference_port};
 
 /// 8 MiB stack for both bootstrap and every Tokio worker thread so CNSA 2.0 Level 5
 /// `ML-DSA-87` lattice keygen/signing + `Argon2id` never overflow Windows' 1 MiB default main stack.
@@ -72,38 +69,19 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let req_pqc_pk = std::env::var("FLAPGUARD_MODEL_SIGNING_MLDSA87_PUB_HEX")
         .ok()
         .filter(|s| !s.trim().is_empty());
+    let require_onnx = env_flag_enabled("FLAPGUARD_REQUIRE_ONNX");
+    let require_signed_manifest = env_flag_enabled("FLAPGUARD_REQUIRE_SIGNED_MANIFEST");
 
-    let inference: Arc<dyn InferencePort> = if candidate_manifest.exists() {
-        let port = OnnxInferencePort::from_manifest(
-            &candidate_manifest,
-            req_ed_pk.as_deref(),
-            req_pqc_pk.as_deref(),
-        )?;
-        let cal = port.calibration_policy();
-        println!(
-            "Mounted manifest-verified ONNX model: {} (provenance={}, clinical_eligible={}, q={:?}, ood_max={:.2})",
-            port.model_id(),
-            cal.data_provenance,
-            cal.clinical_deployment_eligible,
-            cal.mondrian_quantiles,
-            cal.ood_distance_threshold
-        );
-        Arc::new(port)
-    } else if candidate_model.exists() {
-        let port = OnnxInferencePort::from_file(&candidate_model, image_size)?;
-        println!(
-            "Mounted live ONNX multimodal neural network: {} ({})",
-            port.model_id(),
-            candidate_model.display()
-        );
-        Arc::new(port)
-    } else {
-        println!(
-            "No ONNX artifact found at {}; using calibrated baseline port.",
-            candidate_model.display()
-        );
-        Arc::new(CalibratedBaselinePort)
-    };
+    let (inference, inference_msg) = resolve_inference_port(
+        &candidate_manifest,
+        &candidate_model,
+        image_size,
+        req_ed_pk.as_deref(),
+        req_pqc_pk.as_deref(),
+        require_onnx,
+        require_signed_manifest,
+    )?;
+    println!("{inference_msg}");
 
     let state = AppState::with_redb_full(
         inference,
@@ -116,15 +94,18 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let restored_entries = state.audit_entry_count();
     println!(
-        "Opened verified redb 5.0 ACID clinical ledger at {} ({restored_entries} verified entries, keystore={})",
+        "Opened verified redb 5.0 ACID clinical ledger at {} ({restored_entries} verified entries, keystore={}, phi_at_rest={})",
         db_path.display(),
-        state.keystore_mode
+        state.keystore_mode,
+        state.phi_at_rest_encryption
     );
     println!(
-        "Security posture: auth={} | cors_origins={:?} | idempotency_ttl={}s",
+        "Security posture: auth={} | cors_origins={:?} | idempotency_ttl={}s | require_onnx={} | require_signed_manifest={}",
         auth_policy.mode_label(),
         security_config.allowed_origins,
-        idempotency_ttl_secs
+        idempotency_ttl_secs,
+        require_onnx,
+        require_signed_manifest
     );
 
     let app = build_router(state);
