@@ -92,3 +92,22 @@ dependencies {
     testImplementation("net.java.dev.jna:jna:5.19.1")
     testImplementation("junit:junit:4.13.2")
 }
+
+dependencyLocking {
+    lockMode = LockMode.STRICT
+}
+
+val lockedAndroidAppConfigs = setOf(
+    "debugCompileClasspath",
+    "debugRuntimeClasspath",
+    "releaseCompileClasspath",
+    "releaseRuntimeClasspath",
+    "debugUnitTestCompileClasspath",
+    "debugUnitTestRuntimeClasspath",
+)
+
+configurations.configureEach {
+    if (name in lockedAndroidAppConfigs) {
+        resolutionStrategy.activateDependencyLocking()
+    }
+}

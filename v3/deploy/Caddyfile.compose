@@ -1,10 +1,12 @@
-# Internal Docker Compose Edge Proxy — Caddy 2.11.9+ (Go 1.26 Post-Quantum Hybrid TLS 1.3)
-# Leaving `curves` unset inherits Go 1.26 native PQC hybrid defaults (X25519MLKEM768, SecP384r1MLKEM1024).
+# Internal Docker Compose Edge Proxy — Caddy v2.11.9 compiled with Go 1.27.5 on Distroless static-debian13:nonroot
+# Runs as UID 65532 on unprivileged :8443 (mapped to host :443) with zero Linux capabilities (--cap-drop=ALL).
+# Leaving `curves` unset + GODEBUG=tlskex=no256ecc enforces Go 1.27.5 PQC hybrids (X25519MLKEM768, SecP384r1MLKEM1024).
 {
 	auto_https off
+	admin off
 }
 
-:443 {
+:8443 {
 	tls /etc/flapguard/tls/fullchain.pem /etc/flapguard/tls/privkey.pem {
 		protocols tls1.3
 	}

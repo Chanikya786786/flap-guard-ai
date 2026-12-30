@@ -18,13 +18,13 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: v3/web/package-lock.json
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "21"
@@ -38,6 +38,7 @@ jobs:
 
           mkdir -p target/tools
           curl -fsSL https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz -o target/tools/wasm-bindgen.tar.gz
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  target/tools/wasm-bindgen.tar.gz" | sha256sum -c -
           tar -xzf target/tools/wasm-bindgen.tar.gz -C target/tools
           WASM_BINDGEN="./target/tools/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen"
 
@@ -80,16 +81,16 @@ jobs:
           (cd release-dist && sha512sum * > SHA512SUMS.txt)
           ls -lh release-dist
 
-      - name: Generate keyless SLSA v1 Build Provenance Attestation (actions/attest@v4)
-        uses: actions/attest@v4
+      - name: Generate keyless SLSA v1 Build Provenance Attestation (actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: |
             release-dist/flapguard-server-*
             release-dist/flapguard-web-pwa-*.tar.gz
             release-dist/flapguard-android-*.apk
 
-      - name: Attach signed CycloneDX 1.7 SBOM+CBOM Attestation (actions/attest@v4)
-        uses: actions/attest@v4
+      - name: Attach signed CycloneDX 1.7 SBOM+CBOM Attestation (actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: |
             release-dist/flapguard-server-*

@@ -1,7 +1,7 @@
 # Multi-stage FlapGuard v3 Rust Clinical Server -> Google Distroless Debian 13 (nonroot)
 # Statically links ONNX Runtime 1.31 (ort 2.0.0-rc.15); zero shell, zero package manager, UID 65532.
 
-FROM rust:1.100.1-trixie AS builder
+FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS builder
 WORKDIR /src/v3
 
 RUN apt-get update \
@@ -15,7 +15,7 @@ COPY v3/crates ./crates
 RUN cargo build --release -p flapguard-server --locked \
  && mkdir -p /var/lib/flapguard
 
-FROM gcr.io/distroless/cc-debian13:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 WORKDIR /app
 
 COPY --from=builder /src/v3/target/release/flapguard-server /usr/local/bin/flapguard-server
