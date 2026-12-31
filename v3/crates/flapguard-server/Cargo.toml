@@ -28,7 +28,7 @@ flapguard-audit = { path = "../flapguard-audit" }
 flapguard-core = { path = "../flapguard-core" }
 flapguard-dsp = { path = "../flapguard-dsp" }
 flapguard-fhir = { path = "../flapguard-fhir" }
-flapguard-inference = { path = "../flapguard-inference" }
+flapguard-inference = { path = "../flapguard-inference", default-features = false }
 futures-util = "0.3"
 getrandom = "0.4"
 hex = "0.4"

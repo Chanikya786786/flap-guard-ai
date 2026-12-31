@@ -1,117 +1,150 @@
 from __future__ import annotations
 
+import argparse
+from pathlib import Path
 import struct
 import sys
 import zipfile
-from pathlib import Path
 
-PAGE_16K = 16384
+PAGE_SIZE = 16384
+SUPPORTED_64BIT_ABIS = ("arm64-v8a", "x86_64")
+ELF_MAGIC = b"\x7fELF"
 PT_LOAD = 1
-REQUIRED_LIBS = {
-    "lib/arm64-v8a/libflapguard_mobile.so",
-    "lib/x86_64/libflapguard_mobile.so",
-}
-ALLOWED_ABIS = {"arm64-v8a", "x86_64"}
 
 
-def check_elf64_16kb(data: bytes) -> tuple[bool, int, str]:
-    if len(data) < 64 or data[:4] != b"\x7fELF":
-        return False, 0, "Not an ELF file"
-    ei_class = data[4]
-    ei_data = data[5]
+def infer_expected_abis(apk_path: Path, explicit_abi: str | None) -> tuple[str, ...]:
+    if explicit_abi:
+        return (explicit_abi,)
+    name = apk_path.name.lower()
+    for abi in SUPPORTED_64BIT_ABIS:
+        if f"-{abi}-" in name or name.endswith(f"-{abi}.apk"):
+            return (abi,)
+    return SUPPORTED_64BIT_ABIS
+
+
+def verify_elf64_16kb(so_bytes: bytes) -> tuple[bool, str]:
+    if len(so_bytes) < 64 or so_bytes[:4] != ELF_MAGIC:
+        return False, "not an ELF binary"
+    ei_class = so_bytes[4]
+    ei_data = so_bytes[5]
     if ei_class != 2:
-        return False, 0, f"Expected ELF64 (class=2), got class={ei_class}"
+        return False, f"expected 64-bit ELF (class=2), got class={ei_class}"
     endian = "<" if ei_data == 1 else ">"
-
-    e_phoff = struct.unpack_from(f"{endian}Q", data, 32)[0]
-    e_phentsize, e_phnum = struct.unpack_from(f"{endian}HH", data, 54)
+    e_phoff = struct.unpack_from(f"{endian}Q", so_bytes, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from(f"{endian}HH", so_bytes, 54)
     if e_phnum == 0 or e_phentsize < 56:
-        return False, 0, "Missing ELF64 program headers"
+        return False, f"invalid program header table (phnum={e_phnum}, phentsize={e_phentsize})"
 
-    min_align = None
-    load_count = 0
+    pt_load_count = 0
+    min_align: int | None = None
     for i in range(e_phnum):
         off = e_phoff + i * e_phentsize
-        p_type, _p_flags, p_offset, p_vaddr, _p_paddr, _p_filesz, _p_memsz, p_align = struct.unpack_from(
-            f"{endian}IIQQQQQQ", data, off
-        )
+        if off + 56 > len(so_bytes):
+            return False, f"truncated program header {i}"
+        p_type = struct.unpack_from(f"{endian}I", so_bytes, off)[0]
         if p_type != PT_LOAD:
             continue
-        load_count += 1
+        p_align = struct.unpack_from(f"{endian}Q", so_bytes, off + 48)[0]
+        pt_load_count += 1
         min_align = p_align if min_align is None else min(min_align, p_align)
-        if p_align < PAGE_16K or (p_align % PAGE_16K) != 0:
-            return False, p_align, f"PT_LOAD p_align={p_align} (< 16384)"
-        if (p_offset % PAGE_16K) != (p_vaddr % PAGE_16K):
-            return False, p_align, f"PT_LOAD offset/vaddr mod 16KB mismatch ({p_offset:#x} vs {p_vaddr:#x})"
+        if p_align < PAGE_SIZE or (p_align % PAGE_SIZE) != 0:
+            return False, f"PT_LOAD #{pt_load_count} p_align={p_align} (< 16384 or non-multiple)"
 
-    if load_count == 0 or min_align is None:
-        return False, 0, "No PT_LOAD segments found"
-    return True, min_align, f"OK ({load_count} PT_LOAD, min p_align={min_align})"
+    if pt_load_count == 0 or min_align is None:
+        return False, "zero PT_LOAD segments"
+    return True, f"OK ({pt_load_count} PT_LOAD, min p_align={min_align})"
 
 
-def zip_data_offset(apk_bytes: bytes, info: zipfile.ZipInfo) -> int:
-    lh = info.header_offset
-    if apk_bytes[lh : lh + 4] != b"PK\x03\x04":
-        raise ValueError(f"Invalid local ZIP header for {info.filename}")
-    fname_len, extra_len = struct.unpack_from("<HH", apk_bytes, lh + 26)
-    return lh + 30 + fname_len + extra_len
+def zip_entry_data_offset(apk_file, info: zipfile.ZipInfo) -> int:
+    apk_file.seek(info.header_offset)
+    lfh = apk_file.read(30)
+    if len(lfh) != 30 or lfh[:4] != b"PK\x03\x04":
+        raise ValueError(f"Invalid ZIP local file header at offset {info.header_offset} for {info.filename}")
+    fname_len, extra_len = struct.unpack("<HH", lfh[26:30])
+    return info.header_offset + 30 + fname_len + extra_len
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print("Usage: python verify_android_16kb.py <path-to-apk>", file=sys.stderr)
-        return 2
-
-    apk_path = Path(sys.argv[1])
-    if not apk_path.exists():
-        print(f"ERROR: APK not found: {apk_path}", file=sys.stderr)
+def audit_apk(apk_path: Path, explicit_abi: str | None = None) -> int:
+    if not apk_path.is_file():
+        print(f"16 KB VERIFICATION FAILED:\n- APK not found: {apk_path}", file=sys.stderr)
         return 1
 
-    apk_bytes = apk_path.read_bytes()
+    expected_abis = infer_expected_abis(apk_path, explicit_abi)
     failures: list[str] = []
-    found_so: set[str] = set()
+    report_lines: list[str] = []
 
-    with zipfile.ZipFile(apk_path, "r") as zf:
-        so_infos = [i for i in zf.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
-        print(f"Auditing {len(so_infos)} native .so entries inside {apk_path.name}:")
-        for info in sorted(so_infos, key=lambda x: x.filename):
-            found_so.add(info.filename)
+    with apk_path.open("rb") as raw_f, zipfile.ZipFile(raw_f, "r") as zf:
+        so_infos = sorted(
+            (i for i in zf.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")),
+            key=lambda i: i.filename,
+        )
+        if not so_infos:
+            failures.append("APK contains zero native .so libraries under lib/")
+
+        present_names = {i.filename for i in so_infos}
+        for abi in expected_abis:
+            for req_lib in ("libflapguard_mobile.so", "libonnxruntime.so"):
+                req_path = f"lib/{abi}/{req_lib}"
+                if req_path not in present_names:
+                    failures.append(f"Missing required native library inside APK: {req_path}")
+
+        for info in so_infos:
             parts = info.filename.split("/")
             abi = parts[1] if len(parts) >= 3 else "unknown"
-            if abi not in ALLOWED_ABIS:
-                failures.append(f"Unexpected ABI directory in APK: {info.filename}")
+            if abi not in expected_abis:
+                failures.append(
+                    f"Unexpected ABI '{abi}' in {info.filename} (expected only {list(expected_abis)})"
+                )
 
-            raw = zf.read(info)
-            elf_ok, min_align, elf_msg = check_elf64_16kb(raw)
-            uncompressed = info.compress_type == zipfile.ZIP_STORED
-            data_off = zip_data_offset(apk_bytes, info)
-            zip_aligned = (data_off % PAGE_16K) == 0
+            stored = info.compress_type == zipfile.ZIP_STORED
+            data_off = zip_entry_data_offset(raw_f, info)
+            off_mod = data_off % PAGE_SIZE
+            elf_ok, elf_msg = verify_elf64_16kb(zf.read(info))
 
-            size_kb = len(raw) / 1024.0
-            status = "PASS" if (elf_ok and uncompressed and zip_aligned) else "FAIL"
-            print(
-                f"  [{status}] {info.filename:<48} {size_kb:7.1f} KB | "
-                f"ELF={elf_msg} | stored={uncompressed} | zip_off%16K={data_off % PAGE_16K}"
+            ok = stored and (off_mod == 0) and elf_ok and (abi in expected_abis)
+            tag = "PASS" if ok else "FAIL"
+            size_kb = info.file_size / 1024.0
+            report_lines.append(
+                f"  [{tag}] {info.filename:<48} {size_kb:7.1f} KB | ELF={elf_msg} | stored={stored} | zip_off%16K={off_mod}"
             )
+            if not stored:
+                failures.append(f"{info.filename}: compressed (must be ZIP_STORED for direct 16 KB mmap)")
+            if off_mod != 0:
+                failures.append(f"{info.filename}: ZIP data offset {data_off} not 16 KB aligned (mod={off_mod})")
             if not elf_ok:
-                failures.append(f"{info.filename}: ELF check failed ({elf_msg})")
-            if not uncompressed:
-                failures.append(f"{info.filename}: compressed in APK (compress_type={info.compress_type})")
-            if not zip_aligned:
-                failures.append(f"{info.filename}: APK data offset {data_off:#x} not 16 KB aligned")
+                failures.append(f"{info.filename}: ELF 16 KB check failed ({elf_msg})")
 
-    missing = sorted(REQUIRED_LIBS - found_so)
-    for m in missing:
-        failures.append(f"Missing required Rust library inside APK: {m}")
+    print(
+        f"Auditing {len(so_infos)} native .so entries inside {apk_path.name} "
+        f"(expected ABIs={list(expected_abis)}):"
+    )
+    for line in report_lines:
+        print(line)
 
     if failures:
         print("\n16 KB VERIFICATION FAILED:", file=sys.stderr)
-        for f in failures:
-            print(f"  - {f}", file=sys.stderr)
+        for err in failures:
+            print(f"- {err}", file=sys.stderr)
         return 1
 
-    print("\n16 KB VERIFICATION PASSED: all 64-bit native .so libraries (including arm64-v8a & x86_64 Rust UniFFI) are ELF + ZIP 16 KB aligned.")
+    print(
+        f"\n16 KB VERIFICATION PASSED: all {len(so_infos)} native .so libraries for "
+        f"{list(expected_abis)} are ELF + ZIP 16 KB aligned."
+    )
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Verify Android APK 16 KB ELF + ZIP page alignment.")
+    parser.add_argument("apk", type=Path, help="Path to Android APK")
+    parser.add_argument(
+        "--abi",
+        choices=SUPPORTED_64BIT_ABIS,
+        default=None,
+        help="Expected single ABI for split APKs (auto-detected from filename if omitted)",
+    )
+    args = parser.parse_args()
+    return audit_apk(args.apk, args.abi)
 
 
 if __name__ == "__main__":

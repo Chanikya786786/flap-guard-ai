@@ -134,8 +134,8 @@ jobs:
             rel="app/build/outputs/apk/release/app-${abi}-release-unsigned.apk"
             test -s "$dbg"
             test -s "$rel"
-            python3 ../scripts/verify_android_16kb.py "$dbg"
-            python3 ../scripts/verify_android_16kb.py "$rel"
+            python3 ../scripts/verify_android_16kb.py --abi "$abi" "$dbg"
+            python3 ../scripts/verify_android_16kb.py --abi "$abi" "$rel"
             "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$dbg"
             "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$rel"
           done
