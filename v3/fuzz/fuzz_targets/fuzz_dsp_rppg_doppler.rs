@@ -46,7 +46,7 @@ fuzz_target!(|data: &[u8]| {
         let reference = vec![rgb_frames[half..half * 2].to_vec()];
         if let Ok(rep) = analyze_aether_grid(&flap, &reference, fps) {
             assert!(rep.rppg_features.iter().all(|v| v.is_finite()));
-            assert!(rep.heart_rate_bpm.is_finite());
+            assert!(rep.dominant_bpm.is_finite());
         }
     }
 });
